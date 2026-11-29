@@ -7,6 +7,7 @@ Reference implementation: none yet. The first rule written this way becomes it, 
 ## Core rule: derive, don't store
 
 - Store only **facts**: raw data from a server, the device, the agent or the user. Never store conclusions ("isExpired", "isLockedOut", "canOpenWallet").
+- "Completed" is usually a conclusion. Store what the user did (agreed to terms version 3), not that a step is done; `isTermsComplete` in `onboarding.ts` already works this way, so a new terms version reopens the step without anything being reset.
 - Compute conclusions on read. A stored conclusion goes stale and disagrees with its facts.
 - When a conclusion moves into a rule, delete the actions, reducer cases, persisted fields and launch-time resets that only existed to hold it.
 - A stored value that mixes facts with conclusions is split into one fact per source; the conclusions move into the rule.
@@ -31,6 +32,7 @@ A package cannot assume where an app keeps its state. When a rule needs facts th
 - The rule stays a pure `get<Concept>(facts, now)` in the package. It is the shared part.
 - The app does the selector's job: it reads its own store, builds `<Concept>Facts`, and calls the rule. The package may ship a selector for its own store as the default.
 - A feature that needs the result takes it, or the facts, as an argument (see [`mvvm.md`](mvvm.md)). It does not read a store the app may not have.
+- A feature that changes an app-owned fact reports the change through a callback. The app writes it, and the feature sees the new value on its next read.
 
 ## Facts outside any store
 

@@ -24,9 +24,11 @@ A screen that names a route, or reaches into a parent navigator, only works insi
 2. **Give the app the data, not the route params.** A callback carries ids and results the app can use with any route. It does not carry another screen's params shape.
 3. **Say when the result is final.** If a progress view shows before an operation finishes, report completion when it finishes. State in the callback's documentation what has and has not happened when it fires.
 4. **Ask and wait for an answer.** A step that returns a value into the feature (pick a different credential, confirm a choice) is a callback returning a promise. Do not pass a function through route params.
-5. **Mid-flow actions are actions too.** Opening details and coming back is reported like any other action. The feature keeps working when the user returns.
-6. **A change of app phase is a change to a fact.** A feature that ends a phase (finishes onboarding, signs out, locks) changes or reports the fact. It does not navigate to another stack. The app's root maps the current phase to a route. See [`derived-state.md`](derived-state.md).
-7. **A wait that ends in an action stays on the screen.** Spin the pressed control and lock the inputs while waiting, then report. Don't report from a view the user has already left unless the report is the only record of what the wait did.
+5. **Every question can go unanswered.** The reply type includes "cancelled", for when the user backs out. The feature also decides what happens if the wallet locks or the exchange ends while it is waiting, and it ignores a reply that arrives after it has finished.
+6. **Mid-flow actions are actions too.** Opening details and coming back is reported like any other action. The feature keeps working when the user returns.
+7. **A change of app phase is a change to a fact.** A feature that ends a phase (finishes onboarding, signs out, locks) changes or reports the fact. It does not navigate to another stack. The app's root maps the current phase to a route. See [`derived-state.md`](derived-state.md).
+8. **One layer shows a failure.** A failed operation produces exactly one user-visible error. If the feature reports `onFailed` to the app, it does not also raise the error itself.
+9. **A wait that ends in an action stays on the screen.** Spin the pressed control and lock the inputs while waiting, then report. Don't report from a view the user has already left unless the report is the only record of what the wait did.
 
 ## Existing code
 
@@ -46,4 +48,6 @@ _Proposed._ A lint rule rejects a new `@react-navigation` import or route-name r
 - [ ] Each callback is named for what happened and carries data, not route params.
 - [ ] Each callback documents when it fires and what is final at that point.
 - [ ] A step that needs an answer is a promise-returning callback, not a function in route params.
+- [ ] Each such step handles cancel, lock, the operation ending while it waits, and a late reply.
+- [ ] A failure is shown to the user once.
 - [ ] A phase change is a fact, not a navigation.
