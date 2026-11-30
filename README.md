@@ -31,7 +31,7 @@ Bifold is now hosted by LF Decentralized Trust, and our community lives on the L
 1. Join the server at https://discord.gg/hyperledger
 2. Open the [Bifold channel](https://discord.com/channels/905194001349627914/1572643187519004753)
 
-The Bifold channel is our main discussion space for everything Bifold wallet related. Since Bifold uses Credo extensively, you might also want to join the `#credo` channel on the [OpenWallet Foundation Discord](https://discord.gg/openwalletfoundation) for deeper technical conversations. We can't wait to see you there!
+The Bifold channel is our main discussion space for everything Bifold wallet related. Since Bifold uses Credo extensively, you might also want to join the `#credo` channel on the same server for deeper technical conversations. We can't wait to see you there!
 
 Additionally, we hold a bi-weekly user group meeting. You can find the updated schedule, past agendas, and meeting recordings on this [wiki page](https://wiki.openwallet.foundation/display/BIFOLD/).
 
