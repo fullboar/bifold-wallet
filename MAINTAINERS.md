@@ -2,7 +2,7 @@
 
 ## Active Maintainers
 
-Active maintainers can be found [here](https://github.com/orgs/openwallet-foundation/teams/bifold-wallet-maintainers) as defined in OWF governance [here](https://github.com/openwallet-foundation/governance)
+Active maintainers can be found [here](https://github.com/orgs/digital-credential-frameworks/teams/bifold-maintainers) as defined in LF Decentralized Trust governance [here](https://github.com/digital-credential-frameworks/governance)
 
 ## Emeritus Maintainers
 
@@ -17,7 +17,7 @@ Active maintainers can be found [here](https://github.com/orgs/openwallet-founda
 
 ## Becoming a Maintainer
 
-Bifold Wallet, part of the OpenWallet Foundation community, encourages contributions.
+Bifold Wallet, part of the LF Decentralized Trust community, encourages contributions.
 
 Contributors can become maintainers by following these steps, listed in their general order:
 
