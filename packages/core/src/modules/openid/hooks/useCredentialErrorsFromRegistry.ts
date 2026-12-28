@@ -54,10 +54,10 @@ export function useCredentialErrorsFromRegistry(
 
   // Merge: propErrors + derived “invalid” → map to existing enum (Revoked)
   const merged = useMemo(() => {
-    const base = Array.isArray(propErrors) ? [...propErrors] : []
-    const withoutRevoked = base.filter((e) => e !== CredentialErrors.Revoked)
+    // Never drop a caller-supplied error (e.g. an AnonCreds revocation); only add Revoked when needed.
+    const base = Array.isArray(propErrors) ? propErrors : []
     const shouldMarkInvalid = isInvalidByRegistry || isInvalidByMetadata
-    return shouldMarkInvalid ? [...withoutRevoked, CredentialErrors.Revoked] : withoutRevoked
+    return shouldMarkInvalid && !base.includes(CredentialErrors.Revoked) ? [...base, CredentialErrors.Revoked] : base
   }, [propErrors, isInvalidByRegistry, isInvalidByMetadata])
 
   return merged

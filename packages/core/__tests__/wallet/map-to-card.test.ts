@@ -166,4 +166,56 @@ describe('mapCredentialTypeToCard', () => {
     expect(result?.branding.backgroundSliceUri).toBeUndefined()
     expect(result?.branding.watermark).toBe('SHOWCASE')
   })
+
+  describe('AnonCreds revocation', () => {
+    const resolver = {
+      getBrandingOverlayType: () => BrandingOverlayType.Branding10,
+      resolveAllBundles: jest.fn().mockResolvedValue({ bundle: {}, brandingOverlay: {}, metaOverlay: {} }),
+    } as any
+    const colorPalette = { grayscale: { lightGrey: '#eeeeee', white: '#ffffff' } } as any
+    const record = (revocationDate?: string) =>
+      ({
+        id: 'cred-id',
+        credentialAttributes: [],
+        metadata: { get: () => ({ schemaId: 'schema-id', credentialDefinitionId: 'cred-def-id' }) },
+        revocationNotification: revocationDate ? { revocationDate, comment: '' } : undefined,
+      }) as any
+
+    test('marks a revoked wallet credential with an error status from its revocation notification', async () => {
+      const result = await mapCredentialTypeToCard({
+        credential: record('2026-11-30T00:00:00Z'),
+        bundleResolver: resolver,
+        colorPalette,
+        unknownIssuerName: 'Unknown Contact',
+      })
+
+      expect(result?.revoked).toBe(true)
+      expect(result?.status).toBe('error')
+    })
+
+    test('leaves a non-revoked wallet credential without a status', async () => {
+      const result = await mapCredentialTypeToCard({
+        credential: record(),
+        bundleResolver: resolver,
+        colorPalette,
+        unknownIssuerName: 'Unknown Contact',
+      })
+
+      expect(result?.revoked).toBe(false)
+      expect(result?.status).toBeUndefined()
+    })
+
+    test('does not infer revocation from the record in a proof context', async () => {
+      const result = await mapCredentialTypeToCard({
+        credential: record('2026-11-30T00:00:00Z'),
+        bundleResolver: resolver,
+        colorPalette,
+        unknownIssuerName: 'Unknown Contact',
+        proof: true,
+      })
+
+      expect(result?.revoked).toBe(false)
+      expect(result?.status).toBeUndefined()
+    })
+  })
 })

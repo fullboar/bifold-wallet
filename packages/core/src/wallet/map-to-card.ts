@@ -370,7 +370,11 @@ export async function mapCredentialTypeToCard({
   // Without a record we still resolve branding from bare identifiers (missing proof-request credential).
   if (!rec && !credDefId && !schemaId) return undefined
 
-  const isRevoked = !!credentialErrors?.includes(CredentialErrors.Revoked)
+  // Outside proofs the record itself is the source of truth for revocation, so wallet cards don't
+  // depend on every caller passing `credentialErrors`. Proofs decide revocation against the
+  // requested non-revoked interval, so there we only trust what the caller passes.
+  const isRevoked =
+    !!credentialErrors?.includes(CredentialErrors.Revoked) || (!proof && !!rec?.revocationNotification?.revocationDate)
   const notInWallet = !!credentialErrors?.includes(CredentialErrors.NotInWallet)
 
   const params: any = {

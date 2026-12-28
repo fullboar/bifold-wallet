@@ -1,5 +1,11 @@
 # @bifold/core
 
+## 3.1.6
+
+### Patch Changes
+
+- 3c1844e: Fixed revocation badges
+
 ## 3.1.5
 
 ### Patch Changes
