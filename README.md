@@ -18,7 +18,7 @@ The Bifold Wallet is an open-source project designed to enhance the way we inter
 
 # Current Status
 
-Currently, we're updating Bifold's architecture to make it easier to maintain and customize for various use cases. Check out our [design roadmap issue](https://github.com/openwallet-foundation/bifold-wallet/issues/754) for more information, and we welcome your feedback.
+Currently, we're updating Bifold's architecture to make it easier to maintain and customize for various use cases. Check out our [design roadmap issue](https://github.com/digital-credential-frameworks/bifold-wallet/issues/754) for more information, and we welcome your feedback.
 
 ## Contributing
 
@@ -26,17 +26,16 @@ We warmly welcome contributions to the Bifold project! If you're interested in j
 
 ## Community
 
-Joining the Bifold community on OpenWallet Foundation Discord is a breeze:
+Bifold is now hosted by LF Decentralized Trust, and our community lives on the LF Decentralized Trust Discord:
 
-1. Head to https://discord.gg/openwalletfoundation
-2. Click on 'Accept the invite'
-3. Dive into the various channels!
+1. Join the server at https://discord.gg/hyperledger
+2. Open the [Bifold channel](https://discord.com/channels/905194001349627914/1572643187519004753)
 
-`#bifold` is our main discussion channel for everything Bifold wallet related. And since Bifold uses Credo (formerly Aries Framework Javascript) extensively, you might also want to join the `#credo` channel for deeper technical conversations. We can't wait to see you there!
+The Bifold channel is our main discussion space for everything Bifold wallet related. Since Bifold uses Credo extensively, you might also want to join the `#credo` channel on the same server for deeper technical conversations. We can't wait to see you there!
 
 Additionally, we hold a bi-weekly user group meeting. You can find the updated schedule, past agendas, and meeting recordings on this [wiki page](https://wiki.openwallet.foundation/display/BIFOLD/).
 
-Please note, being part of the OpenWallet Foundation, we expect all interactions to adhere to the [Antitrust Policy](https://wiki.hyperledger.org/download/attachments/29034696/Antitrustnotice.png?version=1&modificationDate=1581695654000&api=v2) and [Code of Conduct][code-of-conduct].
+Please note, being part of LF Decentralized Trust, we expect all interactions to adhere to the [Antitrust Policy](https://wiki.hyperledger.org/download/attachments/29034696/Antitrustnotice.png?version=1&modificationDate=1581695654000&api=v2) and [Code of Conduct][code-of-conduct].
 
 # Developers Guide
 
@@ -198,7 +197,7 @@ mise install
 Start by cloning the repository:
 
 ```sh
-git clone https://github.com/openwallet-foundation/bifold-wallet.git bifold \ &&
+git clone https://github.com/digital-credential-frameworks/bifold-wallet.git bifold \ &&
 cd bifold
 ```
 

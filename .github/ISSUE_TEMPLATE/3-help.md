@@ -10,7 +10,7 @@ about: Let us know where you're getting stuck
 ### Steps taken to solve
 
 - [ ] Read through docs in this repo
-- [ ] Posted in Hyperledger Discord
+- [ ] Posted in the [Bifold channel](https://discord.com/channels/905194001349627914/1572643187519004753) on the LF Decentralized Trust Discord
 
 ### Screenshots and/or log output
 
