@@ -1,0 +1,43 @@
+name: Task
+description: Work that is neither a bug nor a feature, such as tests, tooling, refactoring or documentation.
+type: Task
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+      description: What will change?
+      placeholder: >-
+        Add tests that check what happens when a credential offer is accepted or declined.
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What does this make possible, or what goes wrong without it?
+      placeholder: >-
+        Today's tests still pass when the Accept button does nothing, so they would not catch
+        a mistake when the screen is reworked.
+    validations:
+      required: true
+
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: A short list that someone else can check.
+      placeholder: |
+        - Accepting and declining are each checked against the right exchange.
+        - Breaking either button makes a test fail.
+    validations:
+      required: true
+
+  - type: textarea
+    id: depends
+    attributes:
+      label: Depends on
+      description: Optional. Issues that must be finished first.
+    validations:
+      required: false

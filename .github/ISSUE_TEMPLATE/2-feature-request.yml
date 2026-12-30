@@ -1,0 +1,45 @@
+name: Feature request
+description: Suggest a new feature or an improvement to the Bifold packages or the reference wallet.
+type: Feature
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What do you want to be able to do?
+      description: Describe it from the point of view of someone using a wallet, or building one on the packages.
+      placeholder: >-
+        Replace the credential offer screen with my own, and keep Bifold's logic for accepting
+        and declining the offer.
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does this matter?
+      description: What is hard, slow or impossible today without it?
+      placeholder: >-
+        The screen decides where to go next, so using it in a wallet with a different flow
+        means forking it or translating its navigation.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How will we know this is finished? A short list is fine.
+      placeholder: |
+        - My screen shows the offer and can accept or decline it.
+        - My app decides which screen comes next.
+        - The existing screen still works with no changes.
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Wireframes, screenshots, or links
+      description: Optional.
+    validations:
+      required: false
