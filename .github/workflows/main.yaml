@@ -3,20 +3,11 @@ name: Native Build
 env:
   cacheId: '12' # increment to expire the cache
 
+# Too slow for every pull request. Start it by hand on a branch that changes native code.
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/main.yaml'
-      - '.github/workflows/publish.yaml'
-      - '.github/actions/setup-node/action.yaml'
-      - 'packages/**'
-      - 'samples/**'
-      - 'package.json'
-      - 'yarn.lock'
-    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   build-ios:
