@@ -27,7 +27,7 @@ A screen that names a route, or reaches into a parent navigator, only works insi
 5. **Every question can go unanswered.** The reply type includes "cancelled", for when the user backs out. The feature also decides what happens if the wallet locks or the exchange ends while it is waiting, and it ignores a reply that arrives after it has finished.
 6. **Mid-flow actions are actions too.** Opening details and coming back is reported like any other action. The feature keeps working when the user returns.
 7. **A change of app phase is a change to a fact.** A feature that ends a phase (finishes onboarding, signs out, locks) changes or reports the fact. It does not navigate to another stack. The app's root maps the current phase to a route. See [`derived-state.md`](derived-state.md).
-8. **One layer shows a failure.** A failed operation produces exactly one user-visible error. If the feature reports `onFailed` to the app, it does not also raise the error itself.
+8. **One layer shows a failure.** A failed operation produces exactly one user-visible error. If the feature reports `onFailed` to the app, it does not also raise the error itself. See [`error-handling.md`](error-handling.md).
 9. **A wait that ends in an action stays on the screen.** Spin the pressed control and lock the inputs while waiting, then report. Don't report from a view the user has already left unless the report is the only record of what the wait did.
 
 ## Existing code

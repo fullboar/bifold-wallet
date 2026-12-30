@@ -42,7 +42,7 @@ Conclusions computed from state (`isExpired`, a phase, which notice to show) do 
 - **It says when its result is final.** If the view shows progress before an operation finishes, the "accepted" callback fires when the operation has finished, not when the button was pressed.
 - **Where it needs an answer back, it asks and waits.** A step that returns a value into the feature, such as choosing a different credential, is a callback that returns a promise, not a navigation. The answer can be "cancelled", and it can arrive after the feature has finished; handle both.
 - **It writes app-owned state through a callback.** If the feature changes a value the app owns, such as a "tour seen" flag, it takes the value as an argument and reports the change. It does not dispatch to a store the app may not have.
-- **It does not show its own failures if it reports them.** One layer presents a failure. See [`navigation.md`](navigation.md).
+- **It does not show its own failures if it reports them.** One layer presents a failure. See [`error-handling.md`](error-handling.md).
 - Return a flat object of display values and handlers: `headerText`, `sections`, `isLoading`, `handleAccept`. Handlers are `handle<Action>`.
 - Memoize derived values with `useMemo` and handlers with `useCallback` so their references stay stable.
 
