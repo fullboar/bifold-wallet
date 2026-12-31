@@ -1,12 +1,19 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useNavigation } from '@react-navigation/native'
+import { useAgent, useConnections, useCredentialById, useProofById } from '@bifold/react-hooks'
+import { CommonActions, useNavigation } from '@react-navigation/native'
 import { fireEvent, render, waitFor, act } from '@testing-library/react-native'
 import React from 'react'
+import Toast from 'react-native-toast-message'
+import { container } from 'tsyringe'
 
+import { ToastType } from '../../src/components/toast/BaseToast'
+import { TOKENS } from '../../src/container-api'
+import { MainContainer } from '../../src/container-impl'
 import ConnectionModal from '../../src/screens/Connection'
+import { Screens, Stacks, TabStacks } from '../../src/types/navigators'
 import { testIdWithKey } from '../../src/utils/testable'
 import timeTravel from '../helpers/timetravel'
-import { BasicAppContext } from '../helpers/app'
+import { BasicAppContext, CustomBasicAppContext } from '../helpers/app'
 
 jest.useFakeTimers({ legacyFakeTimers: true })
 
@@ -59,155 +66,248 @@ describe('Connection Screen', () => {
     expect(navigation.getParent()?.dispatch).toBeCalledTimes(0)
   })
 
-  test('No connection, show to proof', async () => {
-    const oobRecordId = '548ee21c-5b98-4eeb-8fe0-5a5019a5f4a5'
-    const navigation = useNavigation()
+  describe('where the user goes after connecting', () => {
+    // The shared mock gives the screen and its parent the same functions, so the block brings its own.
+    const own = {
+      navigate: jest.fn(),
+      dispatch: jest.fn(),
+      replace: jest.fn(),
+      reset: jest.fn(),
+      setOptions: jest.fn(),
+    }
+    const parent = { navigate: jest.fn(), dispatch: jest.fn(), replace: jest.fn(), reset: jest.fn() }
+    const navigation = { ...own, getParent: () => parent } as any
+    const shared = useNavigation() as any
+    const resetAction = jest.mocked(CommonActions.reset)
+    const showToast = jest.spyOn(Toast, 'show')
+    const { agent } = useAgent()
+    const findOob = jest.mocked(agent!.modules.didcomm.oob.findById)
+    const getAllConnections = jest.mocked(agent!.modules.didcomm.connections.getAll)
+    const listedConnections = useConnections()
+    const getFormatData = agent!.modules.didcomm.proofs.getFormatData as jest.Mock
+    const getCredentials = agent!.modules.didcomm.proofs.getCredentialsForRequest as jest.Mock
 
-    const element = (
-      <BasicAppContext>
-        <ConnectionModal navigation={useNavigation()} route={{ params: { oobRecordId } } as any} />
-      </BasicAppContext>
-    )
-
-    const tree = render(element)
-
-    await act(async () => {
-      timeTravel(1000)
+    beforeEach(() => {
+      // The shared mock's reset returns undefined, which leaves no destination to check.
+      resetAction.mockImplementation((state) => ({ type: 'RESET', payload: state }) as any)
+      showToast.mockImplementation(jest.fn())
     })
 
-    // Wait for state transition to proof request loading
-    const view = await tree.findByTestId(testIdWithKey('ProofRequestLoading'), { timeout: 5000 }).catch(() => {
-      // If ProofRequestLoading not found, check if we're still at ConnectionLoading (which is also valid)
-      return tree.findByTestId(testIdWithKey('ConnectionLoading'))
+    afterEach(() => {
+      resetAction.mockReset()
+      jest.mocked(useConnections).mockReturnValue(listedConnections)
+      getFormatData.mockReset()
+      getCredentials.mockReset()
     })
 
-    expect(view).not.toBeNull()
-    expect(navigation.navigate).toBeCalledTimes(0)
-    // @ts-expect-error This is a mock object and the fn exists
-    expect(navigation.replace).toBeCalledTimes(0)
-    expect(navigation.getParent()?.dispatch).toBeCalledTimes(0)
-  })
-
-  test('Connection, no goal code navigation to chat', async () => {
-    const oobRecordId = 'd1036d48-4b88-4f63-9d7e-b4b0476f8108'
-    const navigation = useNavigation()
-    const element = (
-      <BasicAppContext>
-        <ConnectionModal navigation={useNavigation()} route={{ params: { oobRecordId } } as any} />
-      </BasicAppContext>
-    )
-
-    render(element)
-
-    await act(async () => {
-      timeTravel(1000)
+    afterAll(() => {
+      showToast.mockRestore()
     })
 
-    await waitFor(() => {
-      expect(navigation.getParent()?.dispatch).toBeCalledTimes(1)
+    const chatOff = () => {
+      const context = new MainContainer(container.createChildContainer()).init()
+      const config = context.resolve(TOKENS.CONFIG)
+      context.container.registerInstance(TOKENS.CONFIG, { ...config, enableChat: false })
+      return context
+    }
+
+    const chat = (connectionId: string) => ({
+      type: 'RESET',
+      payload: { index: 1, routes: [{ name: Stacks.TabStack }, { name: Screens.Chat, params: { connectionId } }] },
     })
 
-    expect(navigation.navigate).toBeCalledTimes(0)
-  })
+    const expectNoNavigation = (...except: unknown[]) => {
+      const actions = [own, parent, shared].flatMap(({ navigate, dispatch, replace, reset }) => [
+        navigate,
+        dispatch,
+        replace,
+        reset,
+      ])
+      actions.filter((action) => !except.includes(action)).forEach((action) => expect(action).not.toHaveBeenCalled())
+    }
 
-  test('Valid goal code aries.vc.issue extracted, show to offer accept', async () => {
-    const oobRecordId = 'b8aaa6fe-47c9-4ed8-8cb9-96299e4e0109'
-    const navigation = useNavigation()
-    const element = (
-      <BasicAppContext>
-        <ConnectionModal navigation={useNavigation()} route={{ params: { oobRecordId } } as any} />
-      </BasicAppContext>
-    )
+    const expectOnlyAskedFor = (lookup: unknown, id: string) => {
+      const { calls } = (lookup as jest.Mock).mock
+      expect(calls.length).toBeGreaterThan(0)
+      calls.forEach((call: unknown[]) => expect(call[0]).toBe(id))
+    }
 
-    const tree = render(element)
+    // Without these answers the proof screen still renders, saying the user cannot respond.
+    const answerProofLookups = (proofId: string) => {
+      const answer = async (id: string, value: object) => {
+        if (id !== proofId) {
+          throw new Error('unexpected proof id')
+        }
+        return value
+      }
+      const match = { credentialId: 'matching-credential', credentialInfo: { attributes: { email: 'a@b.ca' } } }
 
-    await act(async () => {
-      timeTravel(1000)
+      getFormatData.mockImplementation((id: string) =>
+        answer(id, { request: { indy: { requested_attributes: { email: { name: 'email' } } } } })
+      )
+      getCredentials.mockImplementation(({ proofExchangeRecordId }) =>
+        answer(proofExchangeRecordId, { proofFormats: { indy: { attributes: { email: [match] }, predicates: {} } } })
+      )
+    }
+
+    const connect = async (oobRecordId: string, context?: ReturnType<typeof chatOff>) => {
+      const screen = <ConnectionModal navigation={navigation} route={{ params: { oobRecordId } } as any} />
+      const tree = render(
+        context ? (
+          <CustomBasicAppContext container={context}>{screen}</CustomBasicAppContext>
+        ) : (
+          <BasicAppContext>{screen}</BasicAppContext>
+        )
+      )
+
+      expectNoNavigation()
+      expect(showToast).not.toHaveBeenCalled()
+      expect(tree.getByTestId(testIdWithKey('ConnectionLoading'))).toBeTruthy()
+
+      await act(async () => {})
+
+      expectOnlyAskedFor(findOob, oobRecordId)
+      return tree
+    }
+
+    const later = async () => {
+      await act(async () => {
+        jest.advanceTimersByTime(1000)
+      })
+    }
+
+    const expectLoadingGone = (tree: ReturnType<typeof render>) => {
+      expect(tree.queryByTestId(testIdWithKey('ConnectionLoading'))).toBeNull()
+    }
+
+    const expectChatOnce = (connectionId: string) => {
+      expect(resetAction).toHaveBeenCalledTimes(1)
+      expect(parent.dispatch).toHaveBeenCalledTimes(1)
+      expect(parent.dispatch).toHaveBeenCalledWith(chat(connectionId))
+      expectNoNavigation(parent.dispatch)
+      expect(own.setOptions).not.toHaveBeenCalled()
+      expect(showToast).not.toHaveBeenCalled()
+    }
+
+    const expectHomeOnce = () => {
+      expect(parent.navigate).toHaveBeenCalledTimes(1)
+      expect(parent.navigate).toHaveBeenCalledWith(TabStacks.HomeStack, { screen: Screens.Home })
+      expectNoNavigation(parent.navigate)
+      expect(resetAction).not.toHaveBeenCalled()
+      expect(showToast).toHaveBeenCalledTimes(1)
+      expect(showToast).toHaveBeenCalledWith({ type: ToastType.Success, text1: 'Connection.ConnectionCompleted' })
+    }
+
+    const expectShownInPlace = (
+      tree: ReturnType<typeof render>,
+      title: 'Screens.CredentialOffer' | 'Screens.ProofRequest'
+    ) => {
+      expectNoNavigation()
+      expect(resetAction).not.toHaveBeenCalled()
+      expect(showToast).not.toHaveBeenCalled()
+      expect(own.setOptions).toHaveBeenCalledTimes(1)
+      expect(own.setOptions).toHaveBeenCalledWith({ title })
+      expectLoadingGone(tree)
+    }
+
+    const expectOffer = (tree: ReturnType<typeof render>, credentialId: string) => {
+      expect(tree.getByTestId(testIdWithKey('AcceptCredentialOffer'))).toBeTruthy()
+      expect(tree.getByTestId(testIdWithKey('HeaderText'))).toBeTruthy()
+      expect(tree.queryByTestId(testIdWithKey('RecordLoading'))).toBeNull()
+      expectOnlyAskedFor(useCredentialById, credentialId)
+      expect(useProofById).not.toHaveBeenCalled()
+      expectShownInPlace(tree, 'Screens.CredentialOffer')
+    }
+
+    const expectProofRequest = (tree: ReturnType<typeof render>, proofId: string) => {
+      expect(tree.getByTestId(testIdWithKey('HeaderText'))).toBeTruthy()
+      expect(tree.queryByTestId(testIdWithKey('ProofRequestLoading'))).toBeNull()
+      expect(tree.queryByText('ProofRequest.YouCantRespond', { exact: false })).toBeNull()
+      expectOnlyAskedFor(useProofById, proofId)
+      expect(useCredentialById).not.toHaveBeenCalled()
+      expectShownInPlace(tree, 'Screens.ProofRequest')
+    }
+
+    describe.each([
+      ['no goal code', 'd1036d48-4b88-4f63-9d7e-b4b0476f8108', '3712d956-7731-428b-bcbb-127c0f6d615d'],
+      [
+        'a goal code the wallet does not handle',
+        '6e739679-db69-4228-9fdf-d1b8cc2431aa',
+        'c426f2dc-0ffc-4252-b7d6-2304755f84d9',
+      ],
+    ])('%s', (_, oobRecordId, connectionId) => {
+      test('with chat on, opens the chat with the new contact', async () => {
+        const tree = await connect(oobRecordId)
+
+        expectChatOnce(connectionId)
+        expect(getAllConnections).not.toHaveBeenCalled()
+        expectLoadingGone(tree)
+        await later()
+        expectChatOnce(connectionId)
+      })
+
+      test('with chat off, goes home and says the connection is complete', async () => {
+        const tree = await connect(oobRecordId, chatOff())
+
+        expectHomeOnce()
+        expectLoadingGone(tree)
+        await later()
+        expectHomeOnce()
+      })
     })
 
-    // to ensure we're rendering the correct component
-    const button = await tree.findByTestId(testIdWithKey('AcceptCredentialOffer'), { timeout: 5000 })
+    test('with chat on, a connection the hook has not listed yet is found through the agent', async () => {
+      const noneListed = { records: [] } as any
+      jest.mocked(useConnections).mockReturnValue(noneListed)
 
-    expect(button).not.toBeNull()
-    expect(navigation.navigate).toBeCalledTimes(0)
-    // @ts-expect-error This is a mock object and the fn exists
-    expect(navigation.replace).toBeCalledTimes(0)
-    expect(navigation.getParent()?.dispatch).toBeCalledTimes(0)
-  })
+      const tree = await connect('d1036d48-4b88-4f63-9d7e-b4b0476f8108')
 
-  test('Valid goal code aries.vc.verify extracted, show to proof request', async () => {
-    const oobRecordId = 'bc37583b-cee1-43aa-96f4-b7087b71fbc5'
-    const navigation = useNavigation()
-
-    const element = (
-      <BasicAppContext>
-        <ConnectionModal navigation={useNavigation()} route={{ params: { oobRecordId } } as any} />
-      </BasicAppContext>
-    )
-
-    const tree = render(element)
-    await act(async () => {
-      timeTravel(1000)
+      expect(getAllConnections).toHaveBeenCalled()
+      expectChatOnce('3712d956-7731-428b-bcbb-127c0f6d615d')
+      expectLoadingGone(tree)
+      await later()
+      expectChatOnce('3712d956-7731-428b-bcbb-127c0f6d615d')
     })
 
-    const loading = tree.queryByTestId(testIdWithKey('ProofRequestLoading'))
-    const cantRespond = tree.queryByText('ProofRequest.YouCantRespond', { exact: false })
-    const view = loading || cantRespond
+    test('an offer goal code shows the offer from the new contact and goes nowhere', async () => {
+      const tree = await connect('b8aaa6fe-47c9-4ed8-8cb9-96299e4e0109')
 
-    expect(view).not.toBeNull()
-    // expect(tree).toMatchSnapshot()
-    expect(navigation.navigate).toBeCalledTimes(0)
-    // @ts-expect-error This is a mock object and the fn exists
-    expect(navigation.replace).toBeCalledTimes(0)
-    expect(navigation.getParent()?.dispatch).toBeCalledTimes(0)
-  })
-  // f
-  test('Valid goal code aries.vc.verify.once extracted, show to proof request', async () => {
-    const oobRecordId = '27cfe0f6-253d-4105-a87e-2d8b1b0234c3'
-    const navigation = useNavigation()
-
-    const element = (
-      <BasicAppContext>
-        <ConnectionModal navigation={useNavigation()} route={{ params: { oobRecordId } } as any} />
-      </BasicAppContext>
-    )
-
-    const tree = render(element)
-    await act(async () => {
-      timeTravel(1000)
+      expectOffer(tree, '99bbf805-fc82-44dc-82eb-e3eb1e7f8ab7')
+      await later()
+      expectOffer(tree, '99bbf805-fc82-44dc-82eb-e3eb1e7f8ab7')
     })
 
-    const loading = tree.queryByTestId(testIdWithKey('ProofRequestLoading'))
-    const cantRespond = tree.queryByText('ProofRequest.YouCantRespond', { exact: false })
-    const view = loading || cantRespond
+    test.each([
+      ['aries.vc.verify', 'bc37583b-cee1-43aa-96f4-b7087b71fbc5', 'c54dfe4e-925d-4b9a-9f2c-2adeb308c5de'],
+      ['aries.vc.verify.once', '27cfe0f6-253d-4105-a87e-2d8b1b0234c3', 'bbbf9c83-7930-4c97-944f-9b6adbbc8f49'],
+    ])('%s shows the proof request from the new contact and goes nowhere', async (_, oobRecordId, proofId) => {
+      answerProofLookups(proofId)
+      const tree = await connect(oobRecordId)
 
-    expect(view).not.toBeNull()
-    // expect(tree).toMatchSnapshot()
-    expect(navigation.navigate).toBeCalledTimes(0)
-    // @ts-expect-error This is a mock object and the fn exists
-    expect(navigation.replace).toBeCalledTimes(0)
-    expect(navigation.getParent()?.dispatch).toBeCalledTimes(0)
-  })
-
-  test('Invalid goal code, navigate to chat', async () => {
-    const oobRecordId = '6e739679-db69-4228-9fdf-d1b8cc2431aa'
-    const navigation = useNavigation()
-    const element = (
-      <BasicAppContext>
-        <ConnectionModal navigation={useNavigation()} route={{ params: { oobRecordId } } as any} />
-      </BasicAppContext>
-    )
-
-    render(element)
-
-    await act(async () => {
-      timeTravel(1000)
+      expectProofRequest(tree, proofId)
+      await later()
+      expectProofRequest(tree, proofId)
     })
 
-    await waitFor(() => {
-      expect(navigation.getParent()?.dispatch).toBeCalledTimes(1)
-    })
+    test('a proof request with no connection is shown and goes nowhere', async () => {
+      const record = await agent!.modules.didcomm.oob.findById('548ee21c-5b98-4eeb-8fe0-5a5019a5f4a5')
+      // The fixture's request loses its thread id under Jest, so nothing else ties the proof to it (#59).
+      const tags = record!.getTags()
+      const getTags = jest
+        .spyOn(record!, 'getTags')
+        .mockReturnValue({ ...tags, invitationRequestsThreadIds: ['dbc57c37-63b8-40ed-bb14-4b58e86db4ec'] })
+      findOob.mockClear()
+      answerProofLookups('5658ee3f-04dc-487a-8524-3e070c820b8e')
 
-    expect(navigation.navigate).toBeCalledTimes(0)
+      try {
+        const tree = await connect('548ee21c-5b98-4eeb-8fe0-5a5019a5f4a5')
+
+        expectProofRequest(tree, '5658ee3f-04dc-487a-8524-3e070c820b8e')
+        await later()
+        expectProofRequest(tree, '5658ee3f-04dc-487a-8524-3e070c820b8e')
+      } finally {
+        getTags.mockRestore()
+      }
+    })
   })
 })
