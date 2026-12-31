@@ -1,4 +1,4 @@
-import { Attribute, Predicate } from '@bifold/oca/build/legacy'
+import { Attribute, DefaultOCABundleResolver, Predicate } from '@bifold/oca/build/legacy'
 import {
   AnonCredsCredentialsForProofRequest,
   AnonCredsRequestedAttributeMatch,
@@ -24,6 +24,7 @@ import {
   getCredentialFields,
   getCredentialsByOwnership,
   getShareBlockers,
+  hasFlaggedAttribute,
   hasMatchForEveryItem,
   hasRevocationOffense,
   isShareBlocked,
@@ -711,5 +712,95 @@ describe('a presentation exchange request, from matches to blockers', () => {
       blockers: { ...noBlockers, ...errors },
       blocked,
     })
+  })
+})
+
+describe('hasFlaggedAttribute', () => {
+  const field = (name: string, label?: string) => new Attribute({ name, label, value: '' })
+  const lockerCode = [field('locker_code')]
+  const shoeSize = [field('shoe_size')]
+
+  const onInnerBundle = (flaggedAttributes: unknown) => ({ bundle: { bundle: { flaggedAttributes } } })
+  const onBundle = (flaggedAttributes: unknown) => ({ bundle: { flaggedAttributes } })
+  const onCaptureBase = (flaggedAttributes: unknown) => ({ bundle: { captureBase: { flaggedAttributes } } })
+
+  const asStrings = ['locker_code']
+  const asObjects = [{ name: 'locker_code' }]
+  const mixed = ['locker_code', { name: 'shoe_size' }]
+  const innerWithoutList = {
+    bundle: {
+      bundle: {},
+      flaggedAttributes: ['locker_code'],
+      captureBase: { flaggedAttributes: ['shoe_size'] },
+    },
+  }
+
+  test.each([
+    { name: 'objects on the inner bundle', overlay: onInnerBundle(asObjects), expected: true },
+    { name: 'strings on the inner bundle', overlay: onInnerBundle(asStrings), expected: true },
+    { name: 'objects on the resolved bundle', overlay: onBundle(asObjects), expected: true },
+    { name: 'strings on the resolved bundle', overlay: onBundle(asStrings), expected: true },
+    { name: 'objects on the capture base', overlay: onCaptureBase(asObjects), expected: true },
+    { name: 'strings on the capture base', overlay: onCaptureBase(asStrings), expected: true },
+    {
+      name: 'an empty inner list, which the capture base does not replace',
+      overlay: { bundle: { bundle: { flaggedAttributes: [] }, captureBase: { flaggedAttributes: asStrings } } },
+      expected: false,
+    },
+    { name: 'an inner bundle with no list, past the resolved bundle', overlay: innerWithoutList, expected: false },
+    {
+      name: 'an inner bundle with no list, to the capture base',
+      overlay: innerWithoutList,
+      attributes: shoeSize,
+      expected: true,
+    },
+    { name: 'a string in a mixed list', overlay: onInnerBundle(mixed), expected: false },
+    { name: 'an object in a mixed list', overlay: onInnerBundle(mixed), attributes: shoeSize, expected: true },
+    { name: 'a list that is not an array', overlay: onInnerBundle('locker_code'), expected: false },
+    { name: 'only entries with no name', overlay: onInnerBundle([{}, null]), expected: false },
+    {
+      name: 'a name after entries with no name',
+      overlay: onInnerBundle([{}, null, ...asObjects]),
+      expected: true,
+    },
+    { name: "another credential's attribute", overlay: onInnerBundle(['shoe_size']), expected: false },
+    {
+      name: 'a label that is flagged',
+      overlay: onInnerBundle(asStrings),
+      attributes: [field('code', 'locker_code')],
+      expected: true,
+    },
+    { name: 'an empty list', overlay: onInnerBundle([]), expected: false },
+    { name: 'no list', overlay: onInnerBundle(undefined), expected: false },
+    { name: 'no bundle', overlay: { bundle: undefined }, expected: false },
+    { name: 'no overlay', overlay: undefined, expected: false },
+    { name: 'no attributes', overlay: onInnerBundle(asStrings), attributes: undefined, expected: false },
+    { name: 'empty attributes', overlay: onInnerBundle(asStrings), attributes: [], expected: false },
+  ])('$name: $expected', (row) => {
+    const attributes = 'attributes' in row ? row.attributes : lockerCode
+
+    expect(hasFlaggedAttribute(attributes, row.overlay)).toBe(row.expected)
+  })
+
+  test('reads what the stock resolver returns', async () => {
+    const resolver = new DefaultOCABundleResolver({
+      [credDefId]: {
+        capture_base: {
+          type: 'spec/capture_base/1.0',
+          classification: '',
+          attributes: { given_name: 'Text' },
+          flagged_attributes: ['given_name'],
+        },
+        overlays: [],
+      },
+    })
+    const isFlaggedFor = async (credentialDefinitionId: string) =>
+      hasFlaggedAttribute(
+        [field('given_name')],
+        await resolver.resolveAllBundles({ identifiers: { credentialDefinitionId } })
+      )
+
+    await expect(isFlaggedFor(credDefId)).resolves.toBe(true)
+    await expect(isFlaggedFor('Issuer222222222222222:3:CL:2:other')).resolves.toBe(false)
   })
 })
