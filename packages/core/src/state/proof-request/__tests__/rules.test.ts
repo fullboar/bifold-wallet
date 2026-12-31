@@ -374,17 +374,17 @@ describe('hasRevocationOffense', () => {
       expected: true,
     },
     {
-      name: 'an item with an empty attribute list uses that list',
-      wallet: [revoked],
-      chosen: ['a'],
-      active: [item('a', { attributes: [], predicates: [predicate('a', '>=', 19, lateTo)] })],
-      expected: false,
-    },
-    {
       name: 'a presentation exchange item, whose fields have no intervals',
       wallet: [walletRecord({ bindings: [w3c(w3cId)], revokedAt })],
       chosen: [w3cId],
       active: [item(w3cId, { attributes: [attribute(w3cId)], predicates: [predicate(w3cId, '<=', 18)] })],
+      expected: false,
+    },
+    {
+      name: 'an interval on another chosen credential',
+      wallet: [revoked, walletRecord({ bindings: [anoncreds('b')] })],
+      chosen: ['a', 'b'],
+      active: [item('a', { attributes: [attribute('a')] }), item('b', { attributes: [attribute('b', lateTo)] })],
       expected: false,
     },
   ])('$name: $expected', ({ wallet, chosen, active, expected }) => {

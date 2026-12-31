@@ -30,14 +30,6 @@ import { useTour } from '../contexts/tour/tour-context'
 import { useOutOfBandByConnectionId } from '../hooks/connections'
 import { useOutOfBandByReceivedInvitationId } from '../hooks/oob'
 import { useAllCredentialsForProof } from '../hooks/proofs'
-import { AttestationEventTypes } from '../types/attestation'
-import { CredentialProvisioningEventTypes } from '../types/auto-credential'
-import { BifoldError } from '../types/error'
-import { Screens, Stacks, TabStacks } from '../types/navigators'
-import { CredentialDataForProof, ProofCredentialItems } from '../types/proof-items'
-import { ModalUsage } from '../types/remove'
-import { useAppAgent } from '../utils/agent'
-import { DescriptorMetadata } from '../utils/anonCredsProofRequestMapper'
 import {
   arePredicatesSatisfied,
   getActiveCredentials,
@@ -52,6 +44,14 @@ import {
   isShareBlocked,
   ShareBlockReason,
 } from '../state/proof-request/rules'
+import { AttestationEventTypes } from '../types/attestation'
+import { CredentialProvisioningEventTypes } from '../types/auto-credential'
+import { BifoldError } from '../types/error'
+import { Screens, Stacks, TabStacks } from '../types/navigators'
+import { CredentialDataForProof, ProofCredentialItems } from '../types/proof-items'
+import { ModalUsage } from '../types/remove'
+import { useAppAgent } from '../utils/agent'
+import { DescriptorMetadata } from '../utils/anonCredsProofRequestMapper'
 import { evaluatePredicates, Fields, getConnectionName } from '../utils/helpers'
 import { testIdWithKey } from '../utils/testable'
 
