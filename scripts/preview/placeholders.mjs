@@ -11,11 +11,13 @@ import {
   PACKAGES,
   REGISTRY_ARGS,
   REPOSITORY_URL,
+  STAGE_VERSION,
   isMain,
   lookupPackage,
   lookupTags,
   print,
   run as runCommand,
+  waitForNpm,
 } from './packages.mjs'
 
 const VERSION = '0.0.0'
@@ -51,25 +53,75 @@ async function describeTags(name, { fetch, wait }) {
 
 // Also true after a run that stopped between publishing and deprecating.
 function needsDeprecation(existing) {
-  if (!existing) return true
+  if (!existing || existing.tags.latest === STAGE_VERSION) return true
   const placeholder = existing.versions[VERSION]
   return Boolean(placeholder) && !placeholder.deprecated
 }
 
+// `npm deprecate` succeeds without changing anything when it cannot see 0.0.0.
+const canDeprecate = (existing) => Boolean(existing?.versions[VERSION]) && existing.tags.latest !== STAGE_VERSION
+
 function createOne(pkg, existing, { forReal, run }) {
   if (existing) print(`${pkg.name} already exists`)
   else publishPlaceholder(pkg, { forReal, run })
+}
 
-  if (!needsDeprecation(existing)) return
-  if (forReal) run('npm', ['deprecate', `${pkg.name}@${VERSION}`, DEPRECATION, ...REGISTRY_ARGS])
-  else print(`would deprecate ${pkg.name}@${VERSION}`)
+function rehearse(found, run) {
+  for (const [index, pkg] of PACKAGES.entries()) {
+    createOne(pkg, found[index], { forReal: false, run })
+    if (needsDeprecation(found[index])) print(`would deprecate ${pkg.name}@${VERSION}`)
+  }
+}
+
+// A failure does not stop the rest: npm also refuses a name that an earlier run has staged.
+function publishMissing(found, run) {
+  let failed = false
+  for (const [index, pkg] of PACKAGES.entries()) {
+    try {
+      createOne(pkg, found[index], { forReal: true, run })
+    } catch {
+      failed = true
+    }
+  }
+  if (failed) {
+    print(
+      "A publish failed; npm's error is above. A name an earlier run staged will still appear. " +
+        'It is safe to stop with Ctrl-C and run this again.'
+    )
+  }
+  return failed
+}
+
+function checkLogin(run) {
+  try {
+    run('npm', ['whoami', ...REGISTRY_ARGS])
+  } catch (error) {
+    throw new Error('npm could not confirm your login; run `npm login`, then run this again', { cause: error })
+  }
+}
+
+async function createAll(found, { run, look, wait }) {
+  const failed = publishMissing(found, run)
+  const names = PACKAGES.filter((_, index) => needsDeprecation(found[index])).map(({ name }) => name)
+  const { waiting } = await waitForNpm(names, async (name) => canDeprecate(await look(name).catch(() => null)), wait)
+  for (const name of names.filter((name) => !waiting.includes(name))) {
+    run('npm', ['deprecate', `${name}@${VERSION}`, DEPRECATION, ...REGISTRY_ARGS])
+  }
+  if (waiting.length === 0) return
+  const next = failed
+    ? "A publish failed: fix npm's error above, then run this again"
+    : 'Run this again in a few minutes'
+  throw new Error(`Not finished; npm still does not have: ${waiting.join(', ')}. ${next}; that is safe.`)
 }
 
 export async function createPlaceholders({ forReal = false, run, fetch = globalThis.fetch, wait = sleep }) {
+  if (forReal) checkLogin(run)
+  const look = (name) => lookupPackage(name, fetch, { fresh: true })
   // Every name is looked up before anything is written, so an unclear answer changes nothing.
   const found = []
-  for (const { name } of PACKAGES) found.push(await lookupPackage(name, fetch))
-  for (const [index, pkg] of PACKAGES.entries()) createOne(pkg, found[index], { forReal, run })
+  for (const { name } of PACKAGES) found.push(await look(name))
+  if (forReal) await createAll(found, { run, look, wait })
+  else rehearse(found, run)
 
   print('')
   for (const [index, { name }] of PACKAGES.entries()) {
