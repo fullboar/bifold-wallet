@@ -50,7 +50,6 @@ const locker = madeUpCard('locker', 'locker_code', 'LOCKER-42')
 const library = madeUpCard('library', 'reading_level', 'shelf-nine')
 const garden = madeUpCard('garden', 'plot_number', 'PLOT-7')
 
-// Named on the second card only as a predicate.
 const predicateName = 'shoe_size'
 
 const recordFor = (card: Card) => {
@@ -157,7 +156,6 @@ describe('proof request sensitive information warning', () => {
     </Providers>
   )
 
-  // One requested attribute per card, and optionally a predicate answered by one of them.
   const share = (cards: Card[], predicateOn?: Card) => {
     const predicates = predicateOn ? { size: { name: predicateName, p_type: '>=', p_value: 1 } } : {}
     const request = {
