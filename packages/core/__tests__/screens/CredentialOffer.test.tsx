@@ -140,6 +140,7 @@ describe('CredentialOffer Screen', () => {
     expect(errors).toHaveLength(0)
     expect(parentNavigate).not.toHaveBeenCalled()
     expect(ownNavigate).not.toHaveBeenCalled()
+    expect(useNavigation().navigate).not.toHaveBeenCalled()
   })
 
   // Pins #31: the pending modal should not stay up after a failed accept.
@@ -160,9 +161,11 @@ describe('CredentialOffer Screen', () => {
     expect(tree.getByTestId(testIdWithKey('BackToHome'))).toBeTruthy()
     expect(tree.queryByTestId(testIdWithKey('Done'))).toBeNull()
     expect(parentNavigate).not.toHaveBeenCalled()
+    expect(useNavigation().navigate).not.toHaveBeenCalled()
 
     await press(tree, 'BackToHome')
 
+    expect(useNavigation().navigate).toHaveBeenCalledTimes(1)
     expect(useNavigation().navigate).toHaveBeenCalledWith(TabStacks.HomeStack, { screen: Screens.Home })
   })
 
@@ -178,6 +181,8 @@ describe('CredentialOffer Screen', () => {
 
     expect(tree.queryByTestId(testIdWithKey('ConfirmDeclineButton'))).toBeNull()
     expect(declineOffer).not.toHaveBeenCalled()
+    expect(acceptOffer).not.toHaveBeenCalled()
+    expect(sendProblemReport).not.toHaveBeenCalled()
     expect(parentNavigate).not.toHaveBeenCalled()
   })
 
@@ -207,6 +212,8 @@ describe('CredentialOffer Screen', () => {
     await press(tree, 'DeclineCredentialOffer')
     await press(tree, 'ConfirmDeclineButton')
 
+    expect(declineOffer).toHaveBeenCalledTimes(1)
+    expect(declineOffer).toHaveBeenCalledWith({ credentialExchangeRecordId: credentialRecord.id })
     expect(sendProblemReport).toHaveBeenCalledTimes(1)
     expect(sendProblemReport).toHaveBeenCalledWith({
       credentialExchangeRecordId: credentialRecord.id,
@@ -220,7 +227,7 @@ describe('CredentialOffer Screen', () => {
   })
 
   test('a failed decline reports error 1025, stays put and can be retried', async () => {
-    findById.mockResolvedValueOnce(connectionRecord)
+    findById.mockResolvedValueOnce(connectionRecord).mockResolvedValueOnce(connectionRecord)
     declineOffer.mockRejectedValueOnce(new Error('decline failed'))
     const tree = await renderOffer()
 
@@ -228,7 +235,12 @@ describe('CredentialOffer Screen', () => {
     await press(tree, 'ConfirmDeclineButton')
 
     expect(errors).toHaveLength(1)
-    expect(errors[0]).toMatchObject({ code: 1025, title: 'Error.Title1025', description: 'Error.Message1025' })
+    expect(errors[0]).toMatchObject({
+      code: 1025,
+      title: 'Error.Title1025',
+      description: 'Error.Message1025',
+      message: 'decline failed',
+    })
     expect(sendProblemReport).not.toHaveBeenCalled()
     expect(parentNavigate).not.toHaveBeenCalled()
     expect(tree.getByTestId(testIdWithKey('ConfirmDeclineButton'))).toBeTruthy()
@@ -237,6 +249,14 @@ describe('CredentialOffer Screen', () => {
     await press(tree, 'ConfirmDeclineButton')
 
     expect(declineOffer).toHaveBeenCalledTimes(2)
+    expect(declineOffer).toHaveBeenNthCalledWith(1, { credentialExchangeRecordId: credentialRecord.id })
+    expect(declineOffer).toHaveBeenNthCalledWith(2, { credentialExchangeRecordId: credentialRecord.id })
+    expect(sendProblemReport).toHaveBeenCalledTimes(1)
+    expect(sendProblemReport).toHaveBeenCalledWith({
+      credentialExchangeRecordId: credentialRecord.id,
+      description: 'CredentialOffer.Declined',
+    })
+    expect(parentNavigate).toHaveBeenCalledTimes(1)
     expect(parentNavigate).toHaveBeenCalledWith(TabStacks.HomeStack, { screen: Screens.Home })
     expect(errors).toHaveLength(1)
   })
@@ -252,7 +272,12 @@ describe('CredentialOffer Screen', () => {
 
     expect(declineOffer).toHaveBeenCalledTimes(1)
     expect(errors).toHaveLength(1)
-    expect(errors[0]).toMatchObject({ code: 1025, title: 'Error.Title1025', description: 'Error.Message1025' })
+    expect(errors[0]).toMatchObject({
+      code: 1025,
+      title: 'Error.Title1025',
+      description: 'Error.Message1025',
+      message: 'report failed',
+    })
     expect(parentNavigate).not.toHaveBeenCalled()
     expect(tree.getByTestId(testIdWithKey('ConfirmDeclineButton'))).toBeTruthy()
   })
