@@ -1,0 +1,289 @@
+import type { FC, PropsWithChildren } from 'react'
+
+import {
+  DidCommCredentialExchangeRecord,
+  DidCommCredentialRole,
+  DidCommCredentialState,
+  DidCommProofExchangeRecord,
+  DidCommProofRole,
+  DidCommProofState,
+} from '@credo-ts/didcomm'
+
+import CredentialFormatDataProvider, { useCredentialsFormatData } from '../src/CredentialFormatDataProvider'
+import ProofFormatDataProvider, { useProofsFormatData } from '../src/ProofFormatDataProvider'
+
+import { fakeAgent, FakeAgent, notFound, renderProvider, settle } from './helpers'
+
+interface Case {
+  name: string
+  Provider: FC<PropsWithChildren<{ agent: never }>>
+  useData: () => { loading: boolean; formattedData: Array<{ id: string; request?: unknown }> }
+  make: (id: string) => DidCommCredentialExchangeRecord | DidCommProofExchangeRecord
+}
+
+const cases: Case[] = [
+  {
+    name: 'CredentialFormatDataProvider',
+    Provider: CredentialFormatDataProvider,
+    useData: useCredentialsFormatData,
+    make: (id) =>
+      new DidCommCredentialExchangeRecord({
+        id,
+        threadId: id,
+        protocolVersion: 'v2',
+        role: DidCommCredentialRole.Holder,
+        state: DidCommCredentialState.OfferReceived,
+      }),
+  },
+  {
+    name: 'ProofFormatDataProvider',
+    Provider: ProofFormatDataProvider,
+    useData: useProofsFormatData,
+    make: (id) =>
+      new DidCommProofExchangeRecord({
+        id,
+        threadId: id,
+        protocolVersion: 'v2',
+        role: DidCommProofRole.Prover,
+        state: DidCommProofState.RequestReceived,
+      }),
+  },
+]
+
+describe.each(cases)('$name', ({ Provider, useData, make }) => {
+  const setup = () => {
+    const fake = fakeAgent()
+    const view = renderProvider(Provider, useData, fake)
+    // Fetches are numbered in the order they were started.
+    const finish = (index: number, version = 'v1', from: FakeAgent = fake) =>
+      settle(() => from.fetches[index]?.resolve({ request: { version } }))
+
+    return {
+      ...view,
+      fake,
+      finish,
+      read: (...ids: string[]) => settle(() => fake.reads[0].resolve(ids.map(make))),
+      listed: () =>
+        view.latest.current.formattedData.map(
+          (entry) => `${entry.id}:${(entry.request as { version: string }).version}`
+        ),
+    }
+  }
+
+  const loaded = async (...ids: string[]) => {
+    const view = setup()
+    await view.read(...ids)
+    for (let index = 0; index < ids.length; index++) await view.finish(index)
+
+    return view
+  }
+
+  it('loads the stored records', async () => {
+    const { latest, listed } = await loaded('a', 'b')
+
+    expect(latest.current.loading).toBe(false)
+    expect(listed()).toEqual(['a:v1', 'b:v1'])
+  })
+
+  describe('two events before a re-render', () => {
+    it('keeps both saved records', async () => {
+      const { fake, listed } = await loaded()
+      await settle(() => {
+        fake.save(make('a'))
+        fake.save(make('b'))
+      })
+
+      await settle(() => {
+        fake.fetches[0].resolve({ request: { version: 'v1' } })
+        fake.fetches[1].resolve({ request: { version: 'v1' } })
+      })
+
+      expect(listed()).toEqual(['b:v1', 'a:v1'])
+    })
+  })
+
+  describe('events during a fetch', () => {
+    it('does not undo a removal made during the fetch of another record', async () => {
+      const { fake, finish, listed } = await loaded('a')
+
+      await settle(() => fake.save(make('b')))
+      await settle(() => fake.remove(make('a')))
+      await finish(1)
+
+      expect(listed()).toEqual(['b:v1'])
+    })
+
+    it('leaves out a record deleted before the fetch for its save finishes', async () => {
+      const { fake, finish, listed } = await loaded()
+
+      await settle(() => fake.save(make('a')))
+      await settle(() => fake.remove(make('a')))
+      await finish(0)
+
+      expect(listed()).toEqual([])
+    })
+
+    it('leaves out a record deleted before the fetch for its update finishes', async () => {
+      const { fake, finish, listed } = await loaded('a')
+
+      await settle(() => fake.update(make('a')))
+      await settle(() => fake.remove(make('a')))
+      await finish(1, 'v2')
+
+      expect(listed()).toEqual([])
+    })
+
+    it.each(['save', 'update'] as const)(
+      'carries on when the fetch for a %s fails because the record is already deleted',
+      async (event) => {
+        const { fake, listed } = await loaded()
+
+        await settle(() => fake[event](make('a')))
+        await settle(() => {
+          fake.deleteFromStorage('a')
+          fake.fetches[0].reject(notFound('a'))
+        })
+        await settle(() => fake.remove(make('a')))
+
+        expect(listed()).toEqual([])
+      }
+    )
+
+    it.each([
+      ['save', 'update'],
+      ['update', 'save'],
+    ])('lists a saved then updated record once when the %s fetch finishes first', async (first) => {
+      const { fake, finish, listed } = await loaded()
+      await settle(() => fake.save(make('a')))
+      await settle(() => fake.update(make('a')))
+
+      const fetches = [
+        { index: 0, version: 'v1' },
+        { index: 1, version: 'v2' },
+      ]
+      for (const { index, version } of first === 'save' ? fetches : fetches.reverse()) await finish(index, version)
+
+      expect(listed()).toEqual(['a:v2'])
+    })
+
+    it('keeps the newer data when two updates finish in reverse order', async () => {
+      const { fake, finish, listed } = await loaded('a')
+      await settle(() => fake.update(make('a')))
+      await settle(() => fake.update(make('a')))
+
+      await finish(2, 'v3')
+      await finish(1, 'v2')
+
+      expect(listed()).toEqual(['a:v3'])
+    })
+  })
+
+  describe('events during the first load', () => {
+    it('lists a record saved while format data is being fetched', async () => {
+      const { fake, read, finish, listed } = setup()
+      await read('a')
+
+      await settle(() => fake.save(make('b')))
+      await finish(1)
+      await finish(0)
+
+      expect(listed()).toEqual(['b:v1', 'a:v1'])
+    })
+
+    it.each(['while', 'after'])('leaves out a record removed %s its data is fetched', async (when) => {
+      const { fake, read, finish, listed } = setup()
+      await read('a', 'b')
+
+      if (when === 'after') await finish(0)
+      await settle(() => fake.remove(make('a')))
+      if (when === 'while') await finish(0)
+      await finish(1)
+
+      expect(listed()).toEqual(['b:v1'])
+    })
+
+    it.each([
+      ['load', 'update'],
+      ['update', 'load'],
+    ])('lists an updated record once when the %s fetch finishes first', async (first) => {
+      const { fake, read, finish, listed } = setup()
+      await read('a')
+      await settle(() => fake.update(make('a')))
+
+      const fetches = [
+        { index: 0, version: 'v1' },
+        { index: 1, version: 'v2' },
+      ]
+      for (const { index, version } of first === 'load' ? fetches : fetches.reverse()) await finish(index, version)
+
+      expect(listed()).toEqual(['a:v2'])
+    })
+
+    it.each(['before', 'after'])(
+      'finishes loading when a record is deleted and its removal event arrives %s the fetch fails',
+      async (when) => {
+        const { fake, latest, read, finish, listed } = setup()
+        await read('a', 'b', 'c')
+
+        await settle(() => (when === 'before' ? fake.remove(make('b')) : fake.deleteFromStorage('b')))
+        await finish(0)
+        await finish(1)
+        if (when === 'after') await settle(() => fake.remove(make('b')))
+
+        expect(latest.current.loading).toBe(false)
+        expect(listed()).toEqual(['a:v1', 'c:v1'])
+
+        await settle(() => fake.save(make('d')))
+        await finish(2)
+
+        expect(listed()).toEqual(['d:v1', 'a:v1', 'c:v1'])
+      }
+    )
+  })
+
+  describe('lifecycle', () => {
+    it('ignores events and fetches of a replaced agent', async () => {
+      const { fake, setAgent, finish, listed } = await loaded('a')
+      await settle(() => fake.save(make('b')))
+      await settle(() => fake.save(make('c')))
+      const next = fakeAgent()
+      setAgent(next)
+
+      await finish(1)
+      expect(listed()).toEqual(['a:v1'])
+
+      await settle(() => next.reads[0].resolve([make('d')]))
+      await finish(0, 'v1', next)
+      await finish(2)
+      await settle(() => fake.save(make('e')))
+
+      expect(listed()).toEqual(['d:v1'])
+      expect(fake.listenerCount()).toBe(0)
+    })
+
+    it('stops the first load of a replaced agent', async () => {
+      const { fake, setAgent, read, finish, listed } = setup()
+      await read('a', 'b')
+      const next = fakeAgent()
+      setAgent(next)
+
+      await settle(() => next.reads[0].resolve([make('c')]))
+      await finish(0, 'v1', next)
+      await finish(0)
+      await finish(1)
+
+      expect(fake.requested).toEqual(['a'])
+      expect(listed()).toEqual(['c:v1'])
+    })
+
+    it.each(['while loading', 'after loading'])('leaves no listener when unmounted %s', async (when) => {
+      const { fake, unmount, read, finish } = setup()
+      await read('a')
+      if (when === 'after loading') await finish(0)
+
+      unmount()
+
+      expect(fake.listenerCount()).toBe(0)
+    })
+  })
+})
