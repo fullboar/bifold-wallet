@@ -34,31 +34,39 @@ A screen that names a route, or reaches into a parent navigator, only works insi
 
 Much of `@bifold/core` still navigates, and exports its navigators and route names. Those exports keep working. New code does not add to them.
 
-`yarn lint` rejects an import of `@react-navigation` or `@react-navigation/*` in `packages/*` unless the exception list allows it. Every form counts: `import`, `import type`, `export … from`, `import()`, `require()` and a deep path. Route names are not checked by lint yet, so review covers them.
+`yarn lint` rejects two things in `packages/*` unless an exception list allows them:
 
-Two places are exempt:
+- **A navigation import:** `@react-navigation` or `@react-navigation/*`. Every form counts: `import`, `import type`, `export … from`, `import()`, `require()` and a deep path.
+- **A route name:** `Screens`, `Stacks` or `TabStacks`, imported from any module under any name. `Screens.Chat` and `Screens['Chat']` count as that route, as a value or a type. Any other use, such as `Screens[x]`, `Object.values(Screens)`, destructuring or `export { Screens }`, counts as the whole enum.
 
-- `packages/core/src/navigators/`: navigators are the part of `@bifold/core` that is meant to use the library. A navigator outside this folder, such as `HistoryStack.tsx`, is listed like any other file.
+Two places are exempt from both:
+
+- `packages/core/src/navigators/`: navigators are the part of `@bifold/core` that is meant to use the library, and they register each screen under its route name. A navigator outside this folder, such as `HistoryStack.tsx`, is listed like any other file.
 - Tests and mocks (`__tests__/`, `__mocks__/` and `*.test.*`): they don't ship, and the wrapper tests under [Testing](#testing) have to assert navigation.
 
-### The exception list
+### The exception lists
 
-[`eslint-rules/navigation-import-exceptions.mjs`](../../eslint-rules/navigation-import-exceptions.mjs) holds one line per file, module and imported name. To remove a line, delete the import and the line in the same change. Never add one, except when a listed file is moved or renamed: rewrite its lines to the new path in the same change. That is the only reason a line may be added. If the file moves into an exempt place, delete its lines instead.
+[`eslint-rules/navigation-import-exceptions.mjs`](../../eslint-rules/navigation-import-exceptions.mjs) holds one line per file, module and imported name. [`eslint-rules/route-name-exceptions.mjs`](../../eslint-rules/route-name-exceptions.mjs) holds one line per file and route name. To remove a line, delete the use and the line in the same change. Never add one, except when a listed file is moved or renamed: rewrite its lines, in every list that names it, to the new path in the same change. That is the only reason a line may be added. If the file moves into an exempt place, delete its lines instead.
 
 Lint enforces this much:
 
-- A line allows one name from one module in one file. A name of `*` is not a wildcard: it matches only an import of the whole module. There is no count, so deleting a line makes no room for another import.
-- A line that matches no import fails in the file it names, and so does any line naming an exempt file.
+- A line allows one name in one file, any number of times: a second use of a listed route passes, because it adds no new dependency. There is no count, so deleting a line makes no room for another name.
+- No line is a wildcard. A navigation name of `*` matches only an import of the whole module. A line for `Screens` doesn't allow `Screens.Chat`, though it does allow any computed use of the enum in that file.
+- A line that matches nothing fails in the file it names, and so does any line naming an exempt file.
 - A line whose file was deleted, renamed or moved fails in the list, and so does a duplicate.
 
-Lint cannot tell an old line from a new one, so **review has to catch a newly added exception**: any added line in the list that isn't a moved or renamed file's old line with its new path. Review also has to catch:
+Lint cannot tell an old line from a new one, so **review has to catch a newly added exception**: any added line in a list that isn't a moved or renamed file's old line with its new path. Review also has to catch:
 
-- an `eslint-disable` comment for `bifold/no-navigation-imports`;
-- a wider exemption in `eslint-rules/no-navigation-imports.mjs`, or a new `ignores` in `eslint.config.mjs`;
+- an `eslint-disable` comment for `bifold/no-navigation-imports` or `bifold/no-route-names`;
+- a wider exemption in `eslint-rules/exception-list.mjs`, or a new `ignores` in `eslint.config.mjs`;
 - a file that isn't a navigator placed in `navigators/`;
 - a new feature test that imports navigation;
 - a line naming a file ESLint doesn't lint, such as a JSON file or build output: it allows nothing, but lint never reports it;
-- navigation reached through another module's re-export, a `navigation` prop or a computed module name.
+- navigation reached through another module's re-export, a `navigation` prop or a computed module name;
+- new navigation to a route that a listed file already names;
+- a route named without its enum: a string (`navigate('Chat')`), a param-list type (`keyof ContactStackParams`, `ContactStackParams['Chat']`) or a local copy of the names;
+- an enum reached through a namespace import (`nav.Screens.Chat`), a dynamic import, a type-level `import()` or `export *`;
+- a new name added to `Screens`, `Stacks` or `TabStacks`.
 
 ## Testing
 
@@ -67,7 +75,7 @@ Lint cannot tell an old line from a new one, so **review has to catch a newly ad
 
 ## Checklist
 
-- [ ] No new import from a navigation library, and no new route name, in a package. `yarn lint` rejects an unlisted `@react-navigation` import; check by eye for route names and added exception lines.
+- [ ] No new import from a navigation library, and no new route name, in a package. `yarn lint` rejects an unlisted one; check by eye for added exception lines and for what review has to catch under [The exception lists](#the-exception-lists).
 - [ ] No `getParent()` and no `useNavigation()` in a feature or shared component.
 - [ ] Each callback is named for what happened and carries data, not route params.
 - [ ] Each callback documents when it fires and what is final at that point.
