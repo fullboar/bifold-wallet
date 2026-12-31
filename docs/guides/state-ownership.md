@@ -208,16 +208,16 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 
 ## By screen
 
-What each reworked screen takes in and reports. Numbers are entries.
+What each reworked screen takes in and reports. Numbers are entries. Names, types and timing are in [`feature-actions.md`](feature-actions.md).
 
 | Reworked screen         | State it takes in                                                                          | What it reports                                                                                                                |
 | ----------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `Connection`            | Its ids (10), records (7), workflow in progress (5), the app's notification list (6)       | The outcome. The wrapper writes history (4).                                                                                   |
+| `Connection`            | Its ids (10), records (7), workflow in progress (5), the app's notification list (6)       | The outcome, and the timeout. The wrapper writes history (4).                                                                  |
 | `CredentialOffer`       | Credential id (7). The metadata service (8). It keeps the offer's attributes itself (9).   | Accepted or declined. The wrapper writes history (4) and handles the tour (3).                                                 |
 | `CredentialOfferAccept` | Credential id (7), the metadata service (8), the delay setting, `confirmationOnly` (11)    | Done, or the user left before the credential arrived                                                                           |
 | `ProofRequest`          | Proof id (7), contact names (1), workflow in progress (5), optional view-JSON callback (2) | Shared, declined, cancelled, or ended elsewhere. A request to choose a credential, which waits (10). The wrapper does 3 and 4. |
-| `ProofRequestAccept`    | Proof id (7), `confirmationOnly` (11)                                                      | The user left                                                                                                                  |
-| `ProofChangeCredential` | Proof id (7), the current choice and the alternatives (10)                                 | The chosen stored credential id, or cancelled                                                                                  |
+| `ProofRequestAccept`    | Proof id (7), `confirmationOnly` (11)                                                      | Done, or the user left while sending                                                                                           |
+| `ProofChangeCredential` | Proof id (7), the current choice and the alternatives (10)                                 | The chosen stored credential id. "Cancelled" is the app's answer.                                                              |
 
 ## Settings and services
 
