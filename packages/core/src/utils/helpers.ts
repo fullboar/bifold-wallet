@@ -501,6 +501,10 @@ const evaluateOperation = (attribute: number, pValue: number, pType: AnonCredsPr
   return false
 }
 
+// Number('') and Number('  ') are 0, so a blank string must not reach the comparison.
+const isComparable = (value: unknown): boolean =>
+  typeof value === 'string' ? value.trim() !== '' : value === 0 || Boolean(value)
+
 /**
  * Given proof credential items, evaluate and return its predicates, setting `satisfied` property.
  * @param proofCredentialsItems
@@ -527,7 +531,7 @@ export const evaluatePredicates =
       if (field) {
         const attribute = (credentialAttributes.find((attr) => attr[field] != undefined) ?? {})[field]
 
-        if (attribute && pValue) {
+        if (isComparable(attribute) && isComparable(pValue)) {
           satisfied = evaluateOperation(Number(attribute), Number(pValue), pType as AnonCredsPredicateType)
         }
       }
