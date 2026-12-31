@@ -53,6 +53,15 @@ export function addedLines(base, head, isFileInHead) {
   })
 }
 
+function addedMessage(list, { line, number, movedFrom }, isNew) {
+  let message =
+    `${list}:${number}: adds '${line}'. A pull request can't add an exception: ` +
+    'delete this line and the code that needs it. See docs/guides/navigation.md#the-exception-lists.'
+  if (movedFrom) message += ` The same entry was removed for '${movedFrom}', but that file still exists.`
+  if (isNew) message += " This list isn't on the base branch. A new or renamed list can't bring exceptions with it."
+  return message
+}
+
 function main([base, head = 'HEAD']) {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' })
   // An unknown revision throws here. Without `--full-tree`, a subdirectory would hide the lists.
@@ -75,14 +84,8 @@ function main([base, head = 'HEAD']) {
       continue
     }
 
-    for (const { line, number, movedFrom } of addedLines(before, after, (file) => headFiles.has(file))) {
-      let problem =
-        `${list}:${number}: adds '${line}'. A pull request can't add an exception: ` +
-        'delete this line and the code that needs it. See docs/guides/navigation.md#the-exception-lists.'
-      if (movedFrom) problem += ` The same entry was removed for '${movedFrom}', but that file still exists.`
-      if (isNew) problem += " This list isn't on the base branch. A new or renamed list can't bring exceptions with it."
-      problems.push(problem)
-    }
+    const added = addedLines(before, after, (file) => headFiles.has(file))
+    problems.push(...added.map((item) => addedMessage(list, item, isNew)))
   }
 
   process.stdout.write(`${problems.join('\n') || 'No new lines in the lint exception lists.'}\n`)
