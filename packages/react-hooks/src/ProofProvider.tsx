@@ -1,7 +1,7 @@
 import type { RecordsState } from './recordUtils'
 import type { PropsWithChildren } from 'react'
 import { DidCommProofState, DidCommProofExchangeRecord } from '@credo-ts/didcomm'
-import { useState, createContext, useContext, useEffect, useMemo, useCallback } from 'react'
+import { useState, createContext, useContext, useEffect, useMemo } from 'react'
 import * as React from 'react'
 
 import {
@@ -10,8 +10,8 @@ import {
   recordsAddedByType,
   removeRecord,
   updateRecord,
-  addRecord,
 } from './recordUtils'
+import { bufferUntilLoaded, upsertRecord } from './recordState'
 import { BifoldAgent } from './agent'
 
 const ProofContext = createContext<RecordsState<DidCommProofExchangeRecord> | undefined>(undefined)
@@ -79,40 +79,43 @@ const ProofProvider: React.FC<PropsWithChildren<Props>> = ({ agent, children }) 
     loading: true,
   })
 
-  const setInitialState = useCallback(async () => {
+  useEffect(() => {
     if (!agent) {
       setState({ records: [], loading: true })
       return
     }
-    const records = await agent.modules.didcomm.proofs.getAll()
-    setState({ records, loading: false })
-  }, [agent])
 
-  useEffect(() => {
-    setInitialState()
-  }, [setInitialState])
-
-  useEffect(() => {
-    if (!agent || state.loading) return
+    let active = true
+    const changes = bufferUntilLoaded(setState)
 
     const proofAdded$ = recordsAddedByType(agent, DidCommProofExchangeRecord).subscribe((record) =>
-      setState(addRecord(record, state))
+      changes.apply((current) => upsertRecord(record, current))
     )
 
     const proofUpdated$ = recordsUpdatedByType(agent, DidCommProofExchangeRecord).subscribe((record) =>
-      setState(updateRecord(record, state))
+      changes.apply((current) => updateRecord(record, current))
     )
 
     const proofRemoved$ = recordsRemovedByType(agent, DidCommProofExchangeRecord).subscribe((record) =>
-      setState(removeRecord(record, state))
+      changes.apply((current) => removeRecord(record, current))
     )
 
+    const load = async () => {
+      const records = await agent.modules.didcomm.proofs.getAll()
+      if (active) changes.loaded({ records, loading: false })
+    }
+    void load().catch((error) => {
+      changes.discard()
+      throw error
+    })
+
     return () => {
+      active = false
       proofAdded$?.unsubscribe()
       proofUpdated$?.unsubscribe()
       proofRemoved$?.unsubscribe()
     }
-  }, [state, agent])
+  }, [agent])
 
   return <ProofContext.Provider value={state}>{children}</ProofContext.Provider>
 }

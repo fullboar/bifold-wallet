@@ -1,7 +1,7 @@
 import type { RecordsState } from './recordUtils'
 import type { PropsWithChildren } from 'react'
 import { DidCommBasicMessageRecord } from '@credo-ts/didcomm'
-import { useState, createContext, useContext, useEffect, useMemo, useCallback } from 'react'
+import { useState, createContext, useContext, useEffect, useMemo } from 'react'
 import * as React from 'react'
 import {
   recordsAddedByType,
@@ -9,8 +9,8 @@ import {
   recordsUpdatedByType,
   removeRecord,
   updateRecord,
-  addRecord,
 } from './recordUtils'
+import { bufferUntilLoaded, upsertRecord } from './recordState'
 import { BifoldAgent } from './agent'
 
 const BasicMessageContext = createContext<RecordsState<DidCommBasicMessageRecord> | undefined>(undefined)
@@ -28,7 +28,7 @@ export const useBasicMessagesByConnectionId = (connectionId: string): DidCommBas
 
   const messages = useMemo(
     () => basicMessages.filter((m) => m.connectionId === connectionId),
-    [basicMessages, connectionId],
+    [basicMessages, connectionId]
   )
 
   return messages
@@ -44,40 +44,43 @@ const BasicMessageProvider: React.FC<PropsWithChildren<Props>> = ({ agent, child
     loading: true,
   })
 
-  const setInitialState = useCallback(async () => {
+  useEffect(() => {
     if (!agent) {
       setState({ records: [], loading: true })
       return
     }
-    const records = await agent.modules.didcomm.basicMessages.findAllByQuery({})
-    setState({ records, loading: false })
-  }, [agent])
 
-  useEffect(() => {
-    setInitialState()
-  }, [setInitialState])
-
-  useEffect(() => {
-    if (!agent || state.loading) return
+    let active = true
+    const changes = bufferUntilLoaded(setState)
 
     const basicMessageAdded$ = recordsAddedByType(agent, DidCommBasicMessageRecord).subscribe((record) =>
-      setState(addRecord(record, state)),
+      changes.apply((current) => upsertRecord(record, current))
     )
 
     const basicMessageUpdated$ = recordsUpdatedByType(agent, DidCommBasicMessageRecord).subscribe((record) =>
-      setState(updateRecord(record, state)),
+      changes.apply((current) => updateRecord(record, current))
     )
 
     const basicMessageRemoved$ = recordsRemovedByType(agent, DidCommBasicMessageRecord).subscribe((record) =>
-      setState(removeRecord(record, state)),
+      changes.apply((current) => removeRecord(record, current))
     )
 
+    const load = async () => {
+      const records = await agent.modules.didcomm.basicMessages.findAllByQuery({})
+      if (active) changes.loaded({ records, loading: false })
+    }
+    void load().catch((error) => {
+      changes.discard()
+      throw error
+    })
+
     return () => {
+      active = false
       basicMessageAdded$?.unsubscribe()
       basicMessageUpdated$?.unsubscribe()
       basicMessageRemoved$?.unsubscribe()
     }
-  }, [state, agent])
+  }, [agent])
 
   return <BasicMessageContext.Provider value={state}>{children}</BasicMessageContext.Provider>
 }
