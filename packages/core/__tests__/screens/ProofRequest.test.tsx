@@ -1178,6 +1178,51 @@ describe('displays a proof request screen', () => {
         expect(ownNavigate).not.toHaveBeenCalled()
         expect(sharedNavigate).not.toHaveBeenCalled()
       })
+
+      const askForAge = (pType: string) => {
+        const restrictions = [{ cred_def_id: attributeBase.credentialDefinitionId }]
+        const { email, time } = testProofFormatData.request.indy.requested_attributes
+        getFormatData.mockResolvedValue({
+          request: {
+            indy: {
+              requested_attributes: { email, time },
+              requested_predicates: { age: { name: 'age', p_type: pType, p_value: 0, restrictions } },
+            },
+          },
+        } as any)
+      }
+
+      test('shows the 0 in a condition and shares when the claim meets it', async () => {
+        askForAge('>=')
+
+        const tree = await renderRequest()
+        expect(tree.getByText('>= 0')).toBeTruthy()
+        expect(tree.queryByText('Predicate not satisfied')).toBeNull()
+
+        tree.rerender(
+          screens(testProofRequest, {
+            selectedCred: credentialId,
+            altCredentials: [credentialId],
+            proofId: testProofRequest.id,
+            onCredChange: jest.fn(),
+          })
+        )
+        await act(async () => {})
+        expect(tree.getAllByText('>= 0')).toHaveLength(2)
+
+        await press(tree, 'Share')
+        expectOnlyShared(testProofRequest)
+      })
+
+      test('does not offer Share when the claim fails a comparison with 0', async () => {
+        askForAge('<=')
+
+        const tree = await renderRequest()
+
+        expect(tree.getByText('Predicate not satisfied')).toBeTruthy()
+        expect(shown(tree, 'Share')).toBe(false)
+        expectNoOperation()
+      })
     })
   })
 })
