@@ -15,19 +15,19 @@ The pilot screens are `Connection`, `CredentialOffer`, `ProofRequest`, `Credenti
 
 "App" means the wallet built on Bifold. "Package" means the Bifold packages. See [the three layers](README.md#the-three-layers).
 
-| Entry                                                                    | Proposed owner                             | Lives in                     | Survives a restart   | Fact or conclusion   | Pilot readers                                              | Pilot writers                                   |
-| ------------------------------------------------------------------------ | ------------------------------------------ | ---------------------------- | -------------------- | -------------------- | ---------------------------------------------------------- | ----------------------------------------------- |
-| [1. Contact names](#1-alternate-contact-names)                           | App                                        | Store, `preferences`         | Yes                  | Fact                 | `ProofRequest`                                             | None                                            |
-| [2. Developer mode](#2-developer-mode)                                   | App                                        | Store, `preferences`         | Yes                  | Fact                 | `ProofRequest`                                             | None                                            |
-| [3. Tour flags](#3-tour-flags)                                           | App                                        | Store, `tours`; app setting  | Yes                  | Facts; switch mixed  | `CredentialOffer`, `ProofRequest`                          | `CredentialOffer`, `ProofRequest`               |
-| [4. History](#4-history)                                                 | App                                        | Wallet                       | Yes                  | Fact                 | None                                                       | `Connection`, `CredentialOffer`, `ProofRequest` |
-| [5. Workflow in progress](#5-attestation-and-provisioning-in-progress)   | App                                        | App's monitors; screen state | No                   | Conclusion           | `Connection`, `ProofRequest`                               | None                                            |
-| [6. Notification list](#6-the-notification-list)                         | App                                        | Hook                         | No, recomputed       | Conclusion           | `Connection`                                               | None                                            |
-| [7. Credo records](#7-credo-records)                                     | Credo                                      | Wallet                       | Yes                  | Facts                | All six                                                    | `CredentialOffer`, `ProofRequest`               |
-| [8. Credential metadata](#8-cached-credential-metadata)                  | Package                                    | Wallet, on the record        | Yes                  | Cached fact          | `CredentialOffer`, `ProofRequest`, `ProofChangeCredential` | `CredentialOffer`, `CredentialOfferAccept`      |
-| [9. Offer preview attributes](#9-offer-preview-attributes-on-the-record) | Package                                    | Record object in memory      | Only if record saved | Fact                 | `CredentialOffer`                                          | `CredentialOffer`                               |
-| [10. Route params](#10-state-passed-through-route-params)                | App: ids. Package: choice and JSON content | Route params; screen state   | No                   | Facts; JSON computed | `Connection`, `ProofRequest`, `ProofChangeCredential`      | `ProofRequest`, `ProofChangeCredential`         |
-| [11. OpenID touch points](#11-openid-touch-points)                       | Package, OpenID module                     | Refresh registry             | Yes                  | Conclusion           | `CredentialOffer`, `ProofRequest`, `ProofChangeCredential` | None                                            |
+| Entry                                                                    | Proposed owner                             | Lives in                     | Survives a restart                    | Fact or conclusion   | Pilot readers                                                                                                                   | Pilot writers                                   |
+| ------------------------------------------------------------------------ | ------------------------------------------ | ---------------------------- | ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| [1. Contact names](#1-alternate-contact-names)                           | App                                        | Store, `preferences`         | Yes                                   | Fact                 | `ProofRequest`                                                                                                                  | None                                            |
+| [2. Developer mode](#2-developer-mode)                                   | App                                        | Store, `preferences`         | Yes                                   | Fact                 | `ProofRequest`                                                                                                                  | None                                            |
+| [3. Tour flags](#3-tour-flags)                                           | App                                        | Store, `tours`; app setting  | Yes                                   | Facts; switch mixed  | `CredentialOffer`, `ProofRequest`                                                                                               | `CredentialOffer`, `ProofRequest`               |
+| [4. History](#4-history)                                                 | App                                        | Wallet                       | Yes                                   | Fact                 | None                                                                                                                            | `Connection`, `CredentialOffer`, `ProofRequest` |
+| [5. Workflow in progress](#5-attestation-and-provisioning-in-progress)   | App                                        | App's monitors; screen state | No                                    | Conclusion           | `Connection`, `ProofRequest`                                                                                                    | None                                            |
+| [6. Notification list](#6-the-notification-list)                         | App                                        | Hook                         | No, recomputed                        | Conclusion           | `Connection`                                                                                                                    | None                                            |
+| [7. Credo records](#7-credo-records)                                     | Credo                                      | Wallet                       | Yes                                   | Facts                | All six                                                                                                                         | `CredentialOffer`, `ProofRequest`               |
+| [8. Credential metadata](#8-cached-credential-metadata)                  | Package                                    | Wallet, on the record        | Yes                                   | Cached fact          | `CredentialOffer`, `ProofRequest`, `CredentialOfferAccept`, `ProofChangeCredential`                                             | `CredentialOffer`, `CredentialOfferAccept`      |
+| [9. Offer preview attributes](#9-offer-preview-attributes-on-the-record) | Package                                    | Record object in memory      | Only if saved; rebuildable            | Fact                 | `CredentialOffer`, `ProofRequest`, `ProofChangeCredential`                                                                      | `CredentialOffer`                               |
+| [10. Route params](#10-state-passed-through-route-params)                | App: ids. Package: choice and JSON content | Route params; screen state   | No                                    | Facts; JSON computed | `Connection`, `ProofRequest`, `ProofChangeCredential`                                                                           | `ProofRequest`, `ProofChangeCredential`         |
+| [11. OpenID touch points](#11-openid-touch-points)                       | Package, OpenID module                     | Refresh registry             | Registry: yes. `confirmationOnly`: no | Conclusion           | `CredentialOffer`, `ProofRequest`, `ProofChangeCredential`, `Connection` (indirect). The accept screens read `confirmationOnly` | None                                            |
 
 ## Open owner questions
 
@@ -43,7 +43,7 @@ The pilot screens are `Connection`, `CredentialOffer`, `ProofRequest`, `Credenti
 
 The six screens are in `packages/core/src/screens`. `Connection` renders `CredentialOffer` and `ProofRequest`, and those render the two accept screens.
 
-The five screens in `modules/openid/screens` are left out. They are separate flows with their own state, and none of the six pilot screens writes it. [Entry 11](#11-openid-touch-points) records where the two meet. Add the rest when those screens are reworked.
+The five screens in `modules/openid/screens` are left out. They are separate flows with their own state. The pilot screens don't write it directly, but when `openIDUri` is passed, `Connection`'s default notification hook runs the OpenID module's offer flow. [Entry 11](#11-openid-touch-points) records where the two meet. Add the rest when those screens are reworked.
 
 A full entry is state that changes while the app runs, or is saved, and that more than one place reads or writes. These are not entries:
 
@@ -105,7 +105,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read and written elsewhere:** written by `ContactDetails`, `CredentialDetails`, `PINChange` and `ToggleBiometry`. Read by `HistoryPage`. `HistorySettings` reads and writes the user's setting.
 - **Proposed owner and reason:** the app. Which events are kept is an app decision, and an app can already replace the manager through `TOKENS.FN_LOAD_HISTORY`.
 - **A reworked screen receives:** nothing.
-- **A reworked screen reports:** the outcome, with the ids and names a record needs. The offer's record uses a credential name from the OCA bundle the screen resolved, so the callback carries it or the wrapper resolves it again. The request's record uses the comment on the request message. Keep today's conditions: check what surrounds each `saveHistory` call before moving it.
+- **A reworked screen reports:** the outcome, with the ids and names a record needs. The offer's record uses a credential name from the OCA bundle the screen resolved, so the callback carries it or the wrapper resolves it again. The request's record uses the comment on the request message. Keep today's conditions, so the outcome callbacks must let the wrapper tell these cases apart. `CredentialOffer` writes only after its accept or decline calls succeed. `ProofRequest` writes a share only after the accept call succeeds, and writes nothing for a presentation-exchange share or for its Cancel button. It writes a decline, which includes cancelling from the loading view, even if the decline call failed.
 
 ### 5. Attestation and provisioning in progress
 
@@ -135,8 +135,8 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 
 ### 7. Credo records
 
-- **Holds:** connection, out-of-band, credential exchange and proof exchange records.
-- **Lives in:** the wallet. `@bifold/react-hooks` keeps connection, credential and proof records in memory and up to date. Out-of-band records are read from the agent when a hook asks for them.
+- **Holds:** connection, out-of-band, credential exchange and proof exchange records, and the stored credential records (W3C and AnonCreds) used to answer a proof request.
+- **Lives in:** the wallet. `@bifold/react-hooks` keeps connection, credential exchange and proof records in memory and up to date. Out-of-band records are read from the agent when a hook asks for them, and stored credential records when a proof's matches are worked out.
 - **Survives a restart:** yes.
 - **Fact or conclusion:** facts.
 - **Read by (pilot):**
@@ -144,7 +144,8 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
   - Out-of-band record: `Connection`, `CredentialOffer`, `ProofRequest`.
   - Credential exchange record: `CredentialOffer` and `CredentialOfferAccept` read one. `ProofRequest` and `ProofChangeCredential` read all of them, through `useAllCredentialsForProof`. `Connection` reads offers through the notification list.
   - Proof exchange record: `ProofRequest`, `ProofRequestAccept`, `ProofChangeCredential`, and `Connection` through the notification list.
-- **Written by (pilot):** `CredentialOffer` accepts or declines the offer. `ProofRequest` accepts or declines the request, and deletes the connection when the goal code ends in `verify.once`. Declining can also send a problem report. [Entry 8](#8-cached-credential-metadata) covers metadata.
+  - Stored credential record: `ProofRequest` and `ProofChangeCredential`, through `useAllCredentialsForProof`, to match the request. `ProofRequest` submits the chosen ones.
+- **Written by (pilot):** `CredentialOffer` accepts or declines the offer. `ProofRequest` accepts or declines the request, and deletes the connection when the goal code ends in `verify.once`. Declining can also send a problem report. No pilot screen writes a stored credential record itself. [Entry 8](#8-cached-credential-metadata) covers metadata.
 - **Read and written elsewhere:** throughout the package and by apps. This list doesn't follow these records beyond the pilot screens.
 - **Proposed owner and reason:** Credo. This is the protocol layer.
 - **A reworked screen receives:** the record id, plus the agent operations as services.
@@ -156,7 +157,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Lives in:** the credential exchange record, under Credo's AnonCreds metadata key. `ensureCredentialMetadata` adds it and saves the record.
 - **Survives a restart:** yes.
 - **Fact or conclusion:** cached facts.
-- **Read by (pilot):** `CredentialOffer`, to resolve the OCA bundle and name the history record. `ProofRequest` and `ProofChangeCredential`, to match and name credentials. The credential card on all three.
+- **Read by (pilot):** `CredentialOffer`, to resolve the OCA bundle and name the history record. `ProofRequest` and `ProofChangeCredential`, to match and name credentials. The credential card on all three. `CredentialOfferAccept`, through `ensureCredentialMetadata`, which reads what is cached before filling it.
 - **Written by (pilot):** `CredentialOffer` when it loads the offer, and `CredentialOfferAccept` once the credential arrives.
 - **Read and written elsewhere:** Credo writes the ids under the same key. When an offer is accepted it replaces the whole value, which drops the name and tag, so `CredentialOfferAccept` looks them up again. Also written by `CredentialDetails`, and by `parsedCredDefNameFromCredential`, which has no caller in this repository. Read by other credential lists and views.
 - **Proposed owner and reason:** the package. The name and tag are a cache of ledger lookups that only the package writes. The ids come from the offer.
@@ -167,18 +168,18 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 
 - **Holds:** the attribute values from the offer.
 - **Lives in:** `credential.credentialAttributes`, on the record object the provider holds. `CredentialOffer` assigns it, so other readers of that object see it.
-- **Survives a restart:** only if the record is saved afterwards.
+- **Survives a restart:** the field, only if the record is saved afterwards. The preview can still be rebuilt from the saved offer message with `getFormatData`, as `CredentialOffer` does on load.
 - **Fact or conclusion:** fact, copied from the offer.
-- **Read by (pilot):** `CredentialOffer`, to resolve the OCA bundle, and the credential card it shows.
+- **Read by (pilot):** `CredentialOffer`, to resolve the OCA bundle, and the credential card it shows. `ProofRequest` and `ProofChangeCredential`, through `addMissingDisplayAttributes` in `utils/helpers.ts`, which reads the provider's records for attributes that no stored credential satisfies. Only `ProofRequest` shows the result.
 - **Written by (pilot):** `CredentialOffer`.
-- **Read and written elsewhere:** nothing else in this repository assigns it. When the offer is accepted, Credo sets the same field on its own copy of the record and saves it. On saved records it is read by `wallet/map-to-card.ts`, `utils/oca.ts`, `ContactCredentialListItem`, `LocalizedCredential` in `packages/oca`, and `utils/helpers.ts`, which `ProofRequest` and `ProofChangeCredential` use for attributes that no credential satisfies.
-- **Proposed owner and reason:** the package. It is working data for one screen.
-- **A reworked screen receives:** nothing. It keeps the values in its own state and doesn't write to the shared record. The credential card reads them from the record today, so the rework has to hand the card the values another way.
+- **Read and written elsewhere:** nothing else in this repository assigns it. When the offer is accepted, Credo sets the same field on its own copy of the record and saves it. On saved records it is read by `wallet/map-to-card.ts`, `utils/oca.ts`, `ContactCredentialListItem` and `LocalizedCredential` in `packages/oca`.
+- **Proposed owner and reason:** the package. It is working data from the offer, and one screen writes it.
+- **A reworked screen receives:** nothing. It keeps the values in its own state and doesn't write to the shared record. The credential card reads them from the record today, so the rework has to hand the card the values another way. Credo sets the field when an offer is accepted, not when it arrives, so `ProofRequest` would no longer find an unaccepted offer's values there.
 - **A reworked screen reports:** nothing.
 
 ### 10. State passed through route params
 
-- **Holds:** three things. The ids `Connection` takes (`oobRecordId`, `proofId`, `credentialId`, `openIDUri`, `openIDPresentationUri`). The user's choice of credential for a proof. The text for the JSON view.
+- **Holds:** three things. The ids `Connection` takes (`oobRecordId`, `proofId`, `credentialId`, `openIDUri`, `openIDPresentationUri`). The user's choice of credential for a proof, held as stored credential record ids, not exchange record ids. The text for the JSON view.
 - **Lives in:** route params. The choice is also local state in `ProofRequest`.
 - **Survives a restart:** no.
 - **Fact or conclusion:** the ids and the choice are facts. The JSON text is computed from the proof record and the retrieved credentials.
@@ -191,14 +192,14 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 
 ### 11. OpenID touch points
 
-- **Holds:** the ids of credentials a refresh check found expired or invalid. The accept screens also have a mode for OpenID flows, `confirmationOnly`.
+- **Holds:** the ids of credentials a refresh check found expired or invalid. Separately, both accept screens take a prop for OpenID flows, `confirmationOnly`, which isn't part of the registry.
 - **Lives in:** `credentialRegistry`, saved in AsyncStorage as `credential-refresh-storage`.
-- **Survives a restart:** yes.
+- **Survives a restart:** the registry, yes. `confirmationOnly` isn't saved.
 - **Fact or conclusion:** conclusion, the stored result of a check.
-- **Read by (pilot):** the credential card on `CredentialOffer`, `ProofRequest` and `ProofChangeCredential`, through `useCredentialErrorsFromRegistry`. That hook also reads refresh metadata, but only for W3C, SD-JWT and mdoc records, and these screens pass DIDComm exchange records.
+- **Read by (pilot):** the credential card on `CredentialOffer`, `ProofRequest` and `ProofChangeCredential`, through `useCredentialErrorsFromRegistry`. That hook also reads refresh metadata, but only for W3C, SD-JWT and mdoc records, and these screens pass DIDComm exchange records. `Connection` reads the registry indirectly: its default notification hook ([entry 6](#6-the-notification-list)) subscribes to it. `CredentialOfferAccept` and `ProofRequestAccept` read `confirmationOnly`.
 - **Written by (pilot):** none.
 - **Read and written elsewhere:** written by the module's refresh and replacement code and by `OpenIDCredentialDetails`. Read by the module's notification hooks and `OpenIDCredentialCard`, and by the credential card on other screens. `OpenIDCredentialOffer` and `OpenIDProofPresentation` also render the accept screens, with `confirmationOnly`.
-- **Proposed owner and reason:** the package's OpenID module, which is the only writer. No change in the pilot.
+- **Proposed owner and reason:** the package's OpenID module, which is the only writer of the registry. No change in the pilot.
 - **A reworked screen receives:** the accept screens keep taking `confirmationOnly`.
 - **A reworked screen reports:** nothing.
 
@@ -213,7 +214,7 @@ What each reworked screen would take in and report, if the recommendations above
 | `CredentialOfferAccept` | Credential id (7), the metadata service (8), the delay setting, `confirmationOnly` (11)                                            | Done, or the user left before the credential arrived                                                                           |
 | `ProofRequest`          | Proof id (7), contact names (1), workflow in progress (5), optional view-JSON callback (2)                                         | Shared, declined, cancelled, or ended elsewhere. A request to choose a credential, which waits (10). The wrapper does 3 and 4. |
 | `ProofRequestAccept`    | Proof id (7), `confirmationOnly` (11)                                                                                              | The user left                                                                                                                  |
-| `ProofChangeCredential` | Proof id (7), the current choice and the alternatives (10)                                                                         | The chosen credential id, or cancelled                                                                                         |
+| `ProofChangeCredential` | Proof id (7), the current choice and the alternatives (10)                                                                         | The chosen stored credential id, or cancelled                                                                                  |
 
 ## Settings and services
 
@@ -240,13 +241,13 @@ git grep -nE "developerModeEnabled|ENABLE_DEVELOPER_MODE|useDeveloperMode" -- pa
 git grep -nE "store\.tours|seen[A-Za-z]*Tour|UPDATE_SEEN_|ENABLE_TOURS|TOUR_DATA_UPDATED|LocalStorageKeys\.Tours" -- packages samples ':!*__tests__*'
 
 # Record metadata and attributes, history, workflow events, route params
-git grep -nE "metadata\??\.(get|set|add)\(|markProofAsViewed|ensureCredentialMetadata|credentialAttributes" -- packages ':!*__tests__*'
+git grep -nE "metadata\??\.(get|set|add)\(|markProofAsViewed|ensureCredentialMetadata|credentialAttributes|getFormatData" -- packages ':!*__tests__*'
 git grep -nE "saveHistory\(|getHistoryItems\(|HistorySettingsOption" -- packages ':!*__tests__*'
 git grep -nE "AttestationEventTypes\.|CredentialProvisioningEventTypes\.|[Ww]orkflowInProgress" -- packages ':!*__tests__*'
 git grep -nE "onCredChange|jsonBlob|Screens\.Connection" -- packages/core/src ':!*__tests__*'
 
 # Shared hooks and the OpenID registry
-git grep -nE "useNotifications|useAllCredentialsForProof|useCredentialErrorsFromRegistry|credentialRegistry|confirmationOnly" -- packages/core/src ':!*__tests__*'
+git grep -nE "useNotifications|useAllCredentialsForProof|getCredentialsForRequest|getDescriptorMetadata|useCredentialErrorsFromRegistry|credentialRegistry|confirmationOnly" -- packages/core/src ':!*__tests__*'
 
 # Anything saved outside the store, and module-level state
 git grep -nE "AsyncStorage\.|createJSONStorage|PersistentStorage\.(store|fetch|remove)ValueForKey" -- packages/core/src
