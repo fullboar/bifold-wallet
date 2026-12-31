@@ -79,6 +79,20 @@ interface EventRecord {
 
 export const notFound = (id: string) => new RecordNotFoundError(`Record ${id} not found`, { recordType: 'Record' })
 
+// Stands for anything in an error that must not be logged.
+export const MARKER = 'marker-that-must-not-be-logged'
+
+export class AskarError extends Error {
+  readonly detail = { nested: MARKER }
+
+  constructor(
+    readonly cause?: unknown,
+    readonly code?: number
+  ) {
+    super(MARKER)
+  }
+}
+
 // An agent with Credo's own event emitter and storage reads the test settles by hand.
 // The test emits the events a `Repository` would.
 export const fakeAgent = () => {
@@ -109,7 +123,10 @@ export const fakeAgent = () => {
     return next.promise
   }
 
+  const logger = { warn: jest.fn(), error: jest.fn() }
+
   const agent = {
+    config: { logger },
     events,
     modules: {
       didcomm: {
@@ -127,6 +144,7 @@ export const fakeAgent = () => {
 
   return {
     agent,
+    logger,
     reads,
     fetches,
     requested,

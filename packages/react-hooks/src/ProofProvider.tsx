@@ -10,6 +10,7 @@ import {
   recordsAddedByType,
   removeRecord,
   updateRecord,
+  logReadFailure,
 } from './recordUtils'
 import { bufferUntilLoaded, upsertRecord } from './recordState'
 import { BifoldAgent } from './agent'
@@ -106,7 +107,9 @@ const ProofProvider: React.FC<PropsWithChildren<Props>> = ({ agent, children }) 
     }
     void load().catch((error) => {
       changes.discard()
-      throw error
+      if (!active) return
+      setState({ records: [], loading: true })
+      logReadFailure(agent, 'error', 'ProofProvider: first load failed', error)
     })
 
     return () => {

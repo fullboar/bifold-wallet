@@ -5,7 +5,7 @@ import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
 import { useState, createContext, useContext, useEffect } from 'react'
 import * as React from 'react'
 
-import { recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
+import { logReadFailure, recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
 import { bufferUntilLoaded, resultOrder } from './recordState'
 import { BifoldAgent } from './agent'
 
@@ -54,17 +54,21 @@ const removeRecord = (record: DidCommProofExchangeRecord, state: FormattedProofD
 const upsertRecord = (record: ProofFormatData, state: FormattedProofDataState): FormattedProofDataState =>
   state.formattedData.some((r) => r.id === record.id) ? updateRecord(record, state) : addRecord(record, state)
 
-// Resolves undefined when the record was deleted before its data could be read.
+// Resolves undefined when the record was deleted before its data could be read, and null when the read failed.
 const fetchProofInformation = async (
   agent: Agent,
-  record: DidCommProofExchangeRecord
-): Promise<ProofFormatData | undefined> => {
+  record: DidCommProofExchangeRecord,
+  isActive: () => boolean
+): Promise<ProofFormatData | null | undefined> => {
   try {
     const formatData = await agent.modules.didcomm.proofs.getFormatData(record.id)
     return { ...formatData, id: record.id }
   } catch (error) {
     if (error instanceof RecordNotFoundError) return undefined
-    throw error
+    if (isActive()) {
+      logReadFailure(agent, 'warn', "ProofFormatDataProvider: could not read a record's format data", error)
+    }
+    return null
   }
 }
 
@@ -126,7 +130,9 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
     // refresh that was queued before it.
     const refresh = async (record: DidCommProofExchangeRecord) => {
       const number = order.next()
-      const formatData = await fetchProofInformation(agent, record)
+      const formatData = await fetchProofInformation(agent, record, () => active)
+      // Claiming the number would drop an older fetch that works.
+      if (formatData === null) return undefined
       const claimed = active && order.claim(record.id, number)
       if (claimed && formatData) changes.apply((current) => upsertRecord(formatData, current))
       return formatData
@@ -148,7 +154,9 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
     }
     void load().catch((error) => {
       changes.discard()
-      throw error
+      if (!active) return
+      setState({ formattedData: [], loading: true })
+      logReadFailure(agent, 'error', 'ProofFormatDataProvider: first load failed', error)
     })
 
     return () => {

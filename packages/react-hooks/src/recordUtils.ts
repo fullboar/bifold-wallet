@@ -47,7 +47,7 @@ export const updateRecord = <R extends BaseRecordAny>(record: R, state: RecordsS
 
 export const removeRecord = <R extends BaseRecordAny>(
   record: R | { id: string; type: R['type'] },
-  state: RecordsState<R>,
+  state: RecordsState<R>
 ): RecordsState<R> => {
   const newRecordsState = state.records.filter((r) => r.id !== record.id)
   return {
@@ -59,7 +59,7 @@ export const removeRecord = <R extends BaseRecordAny>(
 const filterByType = <R extends BaseRecordAny>(recordClass: RecordClass<R>) => {
   return pipe(
     map((event: BaseEvent) => (event.payload as Record<string, R>).record),
-    filter((record: R) => record.type === recordClass.type),
+    filter((record: R) => record.type === recordClass.type)
   )
 }
 
@@ -77,7 +77,7 @@ export const recordsAddedByType = <R extends BaseRecordAny>(agent: Agent | undef
 
 export const recordsUpdatedByType = <R extends BaseRecordAny>(
   agent: Agent | undefined,
-  recordClass: RecordClass<R>,
+  recordClass: RecordClass<R>
 ) => {
   if (!agent) {
     throw new Error('Agent is required to update record type')
@@ -94,7 +94,7 @@ export const recordsUpdatedByType = <R extends BaseRecordAny>(
 
 export const recordsRemovedByType = <R extends BaseRecordAny>(
   agent: Agent | undefined,
-  recordClass: RecordClass<R>,
+  recordClass: RecordClass<R>
 ) => {
   if (!agent) {
     throw new Error('Agent is required to remove records by type')
@@ -109,11 +109,32 @@ export const recordsRemovedByType = <R extends BaseRecordAny>(
     .pipe(filterByType(recordClass))
 }
 
+// Read from the prototype, because an error's own properties can hold anything.
+const classNameOf = (value: unknown): string =>
+  value instanceof Error ? Object.getPrototypeOf(value).constructor.name : 'unknown'
+
+const askarCodeOf = (value: unknown) => {
+  if (classNameOf(value) !== 'AskarError') return undefined
+  const { code } = value as { code?: unknown }
+  return typeof code === 'number' ? code : undefined
+}
+
+// Record contents must not reach a log, so only class names and Askar's numeric code are logged.
+export const logReadFailure = (agent: Agent, level: 'warn' | 'error', message: string, error: unknown): void => {
+  const cause = error instanceof Error ? (error as { cause?: unknown }).cause : undefined
+
+  agent.config.logger[level](message, {
+    error: classNameOf(error),
+    cause: cause === undefined ? undefined : classNameOf(cause),
+    code: askarCodeOf(error) ?? askarCodeOf(cause),
+  })
+}
+
 export const isModuleRegistered = (agent: Agent | undefined, ModuleClass: Constructor) => {
   if (!agent) return false
 
   const foundModule = Object.values(agent.dependencyManager.registeredModules).find(
-    (module: unknown) => module instanceof ModuleClass,
+    (module: unknown) => module instanceof ModuleClass
   )
 
   return foundModule !== undefined

@@ -3,7 +3,7 @@ import { RecordNotFoundError } from '@credo-ts/core'
 import { DidCommCredentialExchangeRecord } from '@credo-ts/didcomm'
 import React, { useState, createContext, useContext, useEffect } from 'react'
 
-import { recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
+import { logReadFailure, recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
 import { bufferUntilLoaded, resultOrder } from './recordState'
 import { BifoldAgent } from './agent'
 
@@ -54,17 +54,21 @@ const removeRecord = (recordId: string, state: FormattedDataState): FormattedDat
 const upsertRecord = (record: CredentialFormatData, state: FormattedDataState): FormattedDataState =>
   state.formattedData.some((r) => r.id === record.id) ? updateRecord(record, state) : addRecord(record, state)
 
-// Resolves undefined when the record was deleted before its data could be read.
+// Resolves undefined when the record was deleted before its data could be read, and null when the read failed.
 const fetchCredentialInformation = async (
   agent: BifoldAgent,
-  record: DidCommCredentialExchangeRecord
-): Promise<CredentialFormatData | undefined> => {
+  record: DidCommCredentialExchangeRecord,
+  isActive: () => boolean
+): Promise<CredentialFormatData | null | undefined> => {
   try {
     const formatData = await agent.modules.didcomm.credentials.getFormatData(record.id)
     return { ...formatData, id: record.id }
   } catch (error) {
     if (error instanceof RecordNotFoundError) return undefined
-    throw error
+    if (isActive()) {
+      logReadFailure(agent, 'warn', "CredentialFormatDataProvider: could not read a record's format data", error)
+    }
+    return null
   }
 }
 
@@ -126,7 +130,9 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     // refresh that was queued before it.
     const refresh = async (record: DidCommCredentialExchangeRecord) => {
       const number = order.next()
-      const formatData = await fetchCredentialInformation(agent, record)
+      const formatData = await fetchCredentialInformation(agent, record, () => active)
+      // Claiming the number would drop an older fetch that works.
+      if (formatData === null) return undefined
       const claimed = active && order.claim(record.id, number)
       if (claimed && formatData) changes.apply((current) => upsertRecord(formatData, current))
       return formatData
@@ -148,7 +154,9 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     }
     void load().catch((error) => {
       changes.discard()
-      throw error
+      if (!active) return
+      setState({ formattedData: [], loading: true })
+      logReadFailure(agent, 'error', 'CredentialFormatDataProvider: first load failed', error)
     })
 
     return () => {
