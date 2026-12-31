@@ -134,6 +134,22 @@ test('no name is deprecated before npm shows it, and the seven share the wait', 
   assert.equal(waits.length, 4)
 })
 
+test('a registry error or a missing 0.0.0 during the wait means look again', async () => {
+  let down = false
+  const publishing = (name, packages) => {
+    down = true
+    packages[name] = { 'dist-tags': { latest: '0.0.0' }, versions: {} }
+  }
+  const npm = fakeNpm({}, { publishing, answer: () => down && { status: 503 } })
+  const { waits, wait } = fakeWait((count) => {
+    if (count === 2) down = false
+    if (count === 4) NAMES.forEach((name) => appears(name, npm.packages))
+  })
+  await create(npm, { forReal: true, wait })
+  assert.deepEqual(deprecated(npm), specs(NAMES))
+  assert.equal(waits.length, 4)
+})
+
 test('a name found while npm is still creating it is not published, and is deprecated once ready', async () => {
   const name = NAMES[2]
   const npm = fakeNpm({ ...allDeprecated(), [name]: staged() })
@@ -167,10 +183,26 @@ test('publishes that really failed end the run after one ten minute wait', async
   }
   const npm = fakeNpm({}, { publishing })
   const { waits, wait } = fakeWait()
-  await assert.rejects(create(npm, { forReal: true, wait }), /still does not have.*fix npm's error.*run this again/)
+  await assert.rejects(create(npm, { forReal: true, wait }), /still does not have.*fix the error.*run this again/)
   assert.equal(published(npm).length, 7)
   assert.deepEqual(deprecated(npm), [])
   assert.deepEqual(waits, Array(40).fill(15_000))
+})
+
+test('a failure that did not come from npm is printed with the name it stopped', async (t) => {
+  const { TMPDIR } = process.env
+  t.after(() => (TMPDIR === undefined ? delete process.env.TMPDIR : (process.env.TMPDIR = TMPDIR)))
+  process.env.TMPDIR = join(tmpdir(), 'preview-no-such-folder')
+  const npm = fakeNpm()
+  const write = t.mock.method(process.stdout, 'write')
+  await assert.rejects(create(npm, { forReal: true }), /fix the error above/)
+  const lines = write.mock.calls.map((call) => String(call.arguments[0]))
+  for (const name of NAMES)
+    assert.ok(
+      lines.some((line) => line.startsWith(`${name}: ENOENT`)),
+      name
+    )
+  assert.deepEqual(commands(npm), ['whoami'])
 })
 
 test('the names that did publish are deprecated, and the run fails naming the rest', async () => {

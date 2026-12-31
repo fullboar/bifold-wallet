@@ -361,6 +361,14 @@ test('a pilot tag that npm shows only after five minutes is a success', async ()
   assert.equal(waits.length, 20)
 })
 
+test('a registry error during the final check means look again', async () => {
+  let down = false
+  const npm = fakeNpm({ onPublish: () => (down = true), answer: () => down && { status: 503 } })
+  const { waits, wait } = fakeWait((count) => count === 2 && (down = false))
+  await publish(tarballDir(), npm, { wait })
+  assert.equal(waits.length, 2)
+})
+
 const stillCreating = (name, all) => (all[name]['dist-tags'].latest = '0.0.0-stage')
 
 test('a latest of 0.0.0-stage is waited out, not taken for a move', async () => {

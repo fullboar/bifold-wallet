@@ -79,13 +79,15 @@ function publishMissing(found, run) {
   for (const [index, pkg] of PACKAGES.entries()) {
     try {
       createOne(pkg, found[index], { forReal: true, run })
-    } catch {
+    } catch (error) {
+      // npm prints its own errors, but not a failure to write the package's folder.
+      print(`${pkg.name}: ${error.message}`)
       failed = true
     }
   }
   if (failed) {
     print(
-      "A publish failed; npm's error is above. A name an earlier run staged will still appear. " +
+      'A publish failed; the error is above. A name an earlier run staged will still appear. ' +
         'It is safe to stop with Ctrl-C and run this again.'
     )
   }
@@ -108,9 +110,7 @@ async function createAll(found, { run, look, wait }) {
     run('npm', ['deprecate', `${name}@${VERSION}`, DEPRECATION, ...REGISTRY_ARGS])
   }
   if (waiting.length === 0) return
-  const next = failed
-    ? "A publish failed: fix npm's error above, then run this again"
-    : 'Run this again in a few minutes'
+  const next = failed ? 'A publish failed: fix the error above, then run this again' : 'Run this again in a few minutes'
   throw new Error(`Not finished; npm still does not have: ${waiting.join(', ')}. ${next}; that is safe.`)
 }
 
