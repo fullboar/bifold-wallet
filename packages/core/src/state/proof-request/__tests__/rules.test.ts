@@ -24,11 +24,9 @@ import {
   getCredentialFields,
   getCredentialsByOwnership,
   getShareBlockers,
-  getShareBlockReasons,
   hasMatchForEveryItem,
   hasRevocationOffense,
   isShareBlocked,
-  ShareBlockReason,
 } from '../rules'
 
 const schemaId = 'Issuer111111111111111:2:contact:1.0'
@@ -39,6 +37,13 @@ const w3cId = '8eba4449-8a85-4954-b11c-e0590f39cbdb'
 const otherW3cId = '8eba4449-8a85-4954-b11c-e0590f39cbdc'
 const didIndySchemaId = 'did:indy:bcovrin:test:TfuPA6whW681GfU6fj1e3k/anoncreds/v0/SCHEMA/Identity/1.0.0'
 const didIndyCredDefId = 'did:indy:bcovrin:test:TfuPA6whW681GfU6fj1e3k/anoncreds/v0/CLAIM_DEF/462230/latest'
+
+const noBlockers = {
+  hasCredentialError: false,
+  hasSatisfiedPredicateError: false,
+  hasRevokedOffense: false,
+  hasProofStateReceivedError: false,
+}
 
 const item = (credId: string, rest: Partial<ProofCredentialItems> = {}): ProofCredentialItems => ({
   credId,
@@ -518,13 +523,6 @@ describe('share blockers', () => {
     proofState: DidCommProofState.RequestReceived,
   }
 
-  const clear = {
-    hasCredentialError: false,
-    hasSatisfiedPredicateError: false,
-    hasRevokedOffense: false,
-    hasProofStateReceivedError: false,
-  }
-
   test.each([
     { name: 'all clear', facts: {}, expected: {} },
     { name: 'a missing match', facts: { hasMatchForEveryItem: false }, expected: { hasCredentialError: true } },
@@ -535,14 +533,32 @@ describe('share blockers', () => {
     },
     { name: 'a revocation offense', facts: { hasRevocationOffense: true }, expected: { hasRevokedOffense: true } },
     { name: 'no proof record', facts: { proofState: undefined }, expected: { hasProofStateReceivedError: true } },
+    {
+      name: 'all four at once',
+      facts: {
+        hasMatchForEveryItem: false,
+        arePredicatesSatisfied: false,
+        hasRevocationOffense: true,
+        proofState: undefined,
+      },
+      expected: {
+        hasCredentialError: true,
+        hasSatisfiedPredicateError: true,
+        hasRevokedOffense: true,
+        hasProofStateReceivedError: true,
+      },
+    },
   ])('$name', ({ facts, expected }) => {
-    expect(getShareBlockers({ ...clearFacts, ...facts })).toEqual({ ...clear, ...expected })
+    expect(getShareBlockers({ ...clearFacts, ...facts })).toEqual({ ...noBlockers, ...expected })
   })
 
   test.each(Object.values(DidCommProofState).filter((state) => state !== DidCommProofState.RequestReceived))(
     'a proof in %s is in the wrong state',
     (proofState) => {
-      expect(getShareBlockers({ ...clearFacts, proofState })).toEqual({ ...clear, hasProofStateReceivedError: true })
+      expect(getShareBlockers({ ...clearFacts, proofState })).toEqual({
+        ...noBlockers,
+        hasProofStateReceivedError: true,
+      })
     }
   )
 
@@ -553,7 +569,7 @@ describe('share blockers', () => {
       arePredicatesSatisfied: arePredicatesSatisfied([], getCredentialFields(undefined)),
     })
 
-    expect(blockers).toEqual({ ...clear, hasCredentialError: true })
+    expect(blockers).toEqual({ ...noBlockers, hasCredentialError: true })
   })
 
   test('a predicate with no credential is both missing and unsatisfied', () => {
@@ -566,43 +582,27 @@ describe('share blockers', () => {
       arePredicatesSatisfied: arePredicatesSatisfied([placeholder], getCredentialFields(retrieved)),
     })
 
-    expect(blockers).toEqual({ ...clear, hasCredentialError: true, hasSatisfiedPredicateError: true })
+    expect(blockers).toEqual({ ...noBlockers, hasCredentialError: true, hasSatisfiedPredicateError: true })
   })
 
-  const { CredentialMissing, PredicateNotSatisfied, CredentialRevoked, ProofNotInRequestReceived } = ShareBlockReason
-
-  // Flags in the order credential, predicate, revoked, state.
   test.each([
-    { flags: [0, 0, 0, 0], reasons: [] },
-    { flags: [1, 0, 0, 0], reasons: [CredentialMissing] },
-    { flags: [0, 1, 0, 0], reasons: [PredicateNotSatisfied] },
-    { flags: [0, 0, 1, 0], reasons: [CredentialRevoked] },
-    { flags: [0, 0, 0, 1], reasons: [ProofNotInRequestReceived] },
-    { flags: [1, 1, 0, 0], reasons: [CredentialMissing, PredicateNotSatisfied] },
-    { flags: [1, 0, 1, 0], reasons: [CredentialMissing, CredentialRevoked] },
-    { flags: [1, 0, 0, 1], reasons: [CredentialMissing, ProofNotInRequestReceived] },
-    { flags: [0, 1, 1, 0], reasons: [PredicateNotSatisfied, CredentialRevoked] },
-    { flags: [0, 1, 0, 1], reasons: [PredicateNotSatisfied, ProofNotInRequestReceived] },
-    { flags: [0, 0, 1, 1], reasons: [CredentialRevoked, ProofNotInRequestReceived] },
-    { flags: [1, 1, 1, 0], reasons: [CredentialMissing, PredicateNotSatisfied, CredentialRevoked] },
-    { flags: [1, 1, 0, 1], reasons: [CredentialMissing, PredicateNotSatisfied, ProofNotInRequestReceived] },
-    { flags: [1, 0, 1, 1], reasons: [CredentialMissing, CredentialRevoked, ProofNotInRequestReceived] },
-    { flags: [0, 1, 1, 1], reasons: [PredicateNotSatisfied, CredentialRevoked, ProofNotInRequestReceived] },
+    { name: 'nothing', errors: {}, blocked: false },
+    { name: 'a credential error', errors: { hasCredentialError: true }, blocked: true },
+    { name: 'a predicate error', errors: { hasSatisfiedPredicateError: true }, blocked: true },
+    { name: 'a revoked offense', errors: { hasRevokedOffense: true }, blocked: true },
+    { name: 'a proof state error', errors: { hasProofStateReceivedError: true }, blocked: true },
     {
-      flags: [1, 1, 1, 1],
-      reasons: [CredentialMissing, PredicateNotSatisfied, CredentialRevoked, ProofNotInRequestReceived],
+      name: 'all four',
+      errors: {
+        hasCredentialError: true,
+        hasSatisfiedPredicateError: true,
+        hasRevokedOffense: true,
+        hasProofStateReceivedError: true,
+      },
+      blocked: true,
     },
-  ])('flags $flags block with their reasons in order', ({ flags, reasons }) => {
-    const [credential, predicates, revoked, state] = flags.map(Boolean)
-    const blockers = {
-      hasCredentialError: credential,
-      hasSatisfiedPredicateError: predicates,
-      hasRevokedOffense: revoked,
-      hasProofStateReceivedError: state,
-    }
-
-    expect(getShareBlockReasons(blockers)).toEqual(reasons)
-    expect(isShareBlocked(blockers)).toBe(reasons.length > 0)
+  ])('isShareBlocked with $name: $blocked', ({ errors, blocked }) => {
+    expect(isShareBlocked({ ...noBlockers, ...errors })).toBe(blocked)
   })
 })
 
@@ -655,35 +655,44 @@ describe('a presentation exchange request, from matches to blockers', () => {
       active: active.map((activeItem) => activeItem.credId),
       held: owned.userCredentials.map((userItem) => userItem.credId),
       missing: owned.missingCredentials,
+      blockers,
       blocked: isShareBlocked(blockers),
-      reasons: getShareBlockReasons(blockers),
     }
   }
 
   test.each([
-    { name: 'the default choice can be shared', matches: retrieved, selected: [], id: w3cId, reasons: [] },
+    {
+      name: 'the default choice can be shared',
+      matches: retrieved,
+      selected: [],
+      id: w3cId,
+      errors: {},
+      blocked: false,
+    },
     {
       name: 'the other choice fails the predicate',
       matches: retrieved,
       selected: [otherW3cId],
       id: otherW3cId,
-      reasons: [ShareBlockReason.PredicateNotSatisfied],
+      errors: { hasSatisfiedPredicateError: true },
+      blocked: true,
     },
     {
       name: 'an input descriptor with no match is reported as missing',
       matches: { ...retrieved, attributes: { ...retrieved.attributes, passport: [] } },
       selected: [],
       id: w3cId,
-      reasons: [ShareBlockReason.CredentialMissing],
+      errors: { hasCredentialError: true },
+      blocked: true,
     },
-  ])('$name', ({ matches, selected, id, reasons }) => {
+  ])('$name', ({ matches, selected, id, errors, blocked }) => {
     expect(followThrough(matches, selected)).toEqual({
       ids: [id],
       active: [id],
       held: [id],
       missing: [],
-      blocked: reasons.length > 0,
-      reasons,
+      blockers: { ...noBlockers, ...errors },
+      blocked,
     })
   })
 })

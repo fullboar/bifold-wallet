@@ -38,11 +38,9 @@ import {
   getCredentialFields,
   getCredentialsByOwnership,
   getShareBlockers,
-  getShareBlockReasons,
   hasMatchForEveryItem,
   hasRevocationOffense,
   isShareBlocked,
-  ShareBlockReason,
 } from '../state/proof-request/rules'
 import { AttestationEventTypes } from '../types/attestation'
 import { CredentialProvisioningEventTypes } from '../types/auto-credential'
@@ -659,22 +657,19 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
   }
 
   const shareDisabledMessage = useMemo(() => {
-    const reasonText = (reason: ShareBlockReason) => {
-      switch (reason) {
-        case ShareBlockReason.CredentialMissing:
-          return t('ProofRequest.CredentialIsMissing')
-        case ShareBlockReason.PredicateNotSatisfied:
-          return t('ProofRequest.ProofRequestPredicateError')
-        case ShareBlockReason.CredentialRevoked:
-          return t('ProofRequest.CredentialForProofIsRevoked')
-        case ShareBlockReason.ProofNotInRequestReceived:
-          return t('ProofRequest.ProofRequestStateError', { state: proof?.state })
-      }
-    }
-
     let finalMessage = `${t('ProofRequest.YouCantRespondReasons')}\n`
-    for (const reason of getShareBlockReasons(shareDisabledErrors)) {
-      finalMessage += `\n \u2022 ${reasonText(reason)}`
+
+    if (shareDisabledErrors.hasCredentialError) {
+      finalMessage += `\n \u2022 ${t('ProofRequest.CredentialIsMissing')}`
+    }
+    if (shareDisabledErrors.hasSatisfiedPredicateError) {
+      finalMessage += `\n \u2022 ${t('ProofRequest.ProofRequestPredicateError')}`
+    }
+    if (shareDisabledErrors.hasRevokedOffense) {
+      finalMessage += `\n \u2022 ${t('ProofRequest.CredentialForProofIsRevoked')}`
+    }
+    if (shareDisabledErrors.hasProofStateReceivedError) {
+      finalMessage += `\n \u2022 ${t('ProofRequest.ProofRequestStateError', { state: proof?.state })}`
     }
 
     finalMessage += `\n\n${t('ProofRequest.PleaseAddress')}`

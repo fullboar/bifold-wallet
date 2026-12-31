@@ -29,13 +29,6 @@ export type ShareBlockers = {
   hasProofStateReceivedError: boolean
 }
 
-export enum ShareBlockReason {
-  CredentialMissing = 'credential-missing',
-  PredicateNotSatisfied = 'predicate-not-satisfied',
-  CredentialRevoked = 'credential-revoked',
-  ProofNotInRequestReceived = 'proof-not-in-request-received',
-}
-
 // An empty selection means the user has not picked, so default to one credential per item.
 export const getChosenCredentialIds = (
   groupedProof: ProofCredentialItems[],
@@ -205,20 +198,3 @@ export const getShareBlockers = (facts: ProofRequestShareFacts): ShareBlockers =
 })
 
 export const isShareBlocked = (blockers: ShareBlockers): boolean => Object.values(blockers).some((value) => value)
-
-export const getShareBlockReasons = (blockers: ShareBlockers): ShareBlockReason[] => {
-  const reasons: ShareBlockReason[] = []
-  if (blockers.hasCredentialError) {
-    reasons.push(ShareBlockReason.CredentialMissing)
-  }
-  if (blockers.hasSatisfiedPredicateError) {
-    reasons.push(ShareBlockReason.PredicateNotSatisfied)
-  }
-  if (blockers.hasRevokedOffense) {
-    reasons.push(ShareBlockReason.CredentialRevoked)
-  }
-  if (blockers.hasProofStateReceivedError) {
-    reasons.push(ShareBlockReason.ProofNotInRequestReceived)
-  }
-  return reasons
-}
