@@ -54,17 +54,26 @@ const removeRecord = (recordId: string, state: FormattedDataState): FormattedDat
 const upsertRecord = (record: CredentialFormatData, state: FormattedDataState): FormattedDataState =>
   state.formattedData.some((r) => r.id === record.id) ? updateRecord(record, state) : addRecord(record, state)
 
-// Resolves undefined when the record was deleted before its data could be read.
+// Resolves undefined when the record was deleted before its data could be read, and null when the read failed.
 const fetchCredentialInformation = async (
   agent: BifoldAgent,
-  record: DidCommCredentialExchangeRecord
-): Promise<CredentialFormatData | undefined> => {
+  record: DidCommCredentialExchangeRecord,
+  isActive: () => boolean
+): Promise<CredentialFormatData | null | undefined> => {
   try {
     const formatData = await agent.modules.didcomm.credentials.getFormatData(record.id)
     return { ...formatData, id: record.id }
   } catch (error) {
     if (error instanceof RecordNotFoundError) return undefined
-    throw error
+    if (isActive()) {
+      logReadFailure(
+        agent,
+        'warn',
+        'CredentialFormatDataProvider: left out a record whose format data could not be read',
+        error
+      )
+    }
+    return null
   }
 }
 
@@ -126,20 +135,9 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     // refresh that was queued before it.
     const refresh = async (record: DidCommCredentialExchangeRecord) => {
       const number = order.next()
-      let fetched: CredentialFormatData | undefined
-      try {
-        fetched = await fetchCredentialInformation(agent, record)
-      } catch (error) {
-        if (active)
-          logReadFailure(
-            agent,
-            'warn',
-            'CredentialFormatDataProvider: left out a record whose format data could not be read',
-            error
-          )
-        return undefined
-      }
-      const formatData = fetched
+      const formatData = await fetchCredentialInformation(agent, record, () => active)
+      // Claiming the number would drop an older fetch that works.
+      if (formatData === null) return undefined
       const claimed = active && order.claim(record.id, number)
       if (claimed && formatData) changes.apply((current) => upsertRecord(formatData, current))
       return formatData
