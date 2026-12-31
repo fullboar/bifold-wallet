@@ -184,6 +184,16 @@ for (const [title, change, reason] of [
   ['a different version', (get) => (get('oca').version = '3.1.6-pilot.11.1'), /versions differ/],
   ['another repository', (get) => (get('oca').repository.url = 'git+https://github.com/x/y.git'), /repository/],
   ['a Bifold dependency', (get) => (get('oca').dependencies = { '@bifold/core': VERSION }), /dependencies has/],
+  [
+    'a Bifold dev dependency',
+    (get) => (get('oca').devDependencies = { '@bifold/core': VERSION }),
+    /devDependencies has/,
+  ],
+  [
+    'a list of dev dependencies',
+    (get) => (get('oca').devDependencies = ['x@1.0.0']),
+    /devDependencies must be an object/,
+  ],
   ['a loose peer range', (get) => (get('core').peerDependencies['@bifold/react-hooks'] = '^3.0.22'), /peer is not/],
   ['a missing peer', (get) => delete get('remote-logs').peerDependencies, /expected \[@bifold\/core\]/],
   ['an unexpected peer', (get) => (get('oca').peerDependencies = { '@bifold/core': VERSION }), /expected \[\]/],

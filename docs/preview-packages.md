@@ -22,7 +22,28 @@ Alias every Bifold package the wallet uses, all at the same version. The run sum
 "@bifold/verifier": "npm:@fullboar/bifold-verifier@<version>"
 ```
 
-`core` needs `oca`, `verifier` and `react-hooks`. `verifier` needs `react-hooks`. `remote-logs` needs `core`. A `patch:` the wallet carries on a `@bifold` package has to point at the preview instead.
+`core` needs `oca`, `verifier` and `react-hooks`. `verifier` needs `react-hooks`. `remote-logs` needs `core`.
+
+Use a version after `3.1.6-pilot.2.1`. Up to that one, the previews have no `devDependencies`, and a wallet whose Metro config reads that list, as BC Wallet's does, cannot bundle.
+
+If the wallet carries a `patch:` on a `@bifold` package, make the patch again for the preview:
+
+1. Set the package to its plain alias, like the others, and run `yarn install`. `yarn patch` only finds packages that are already installed. Do this for each new preview version too.
+2. Run `yarn patch` with the preview's real name, for example `yarn patch "@fullboar/bifold-remote-logs@npm:<version>"`. The `@bifold` name is not found. Make the same changes in the folder it prints.
+3. Run `yarn patch-commit -s <folder>`. It writes the new file in `.yarn/patches`, but does not add it to `package.json`, and gives no warning.
+4. Set the dependency by hand, then delete the old patch file:
+
+   ```json
+   "@bifold/remote-logs": "patch:@fullboar/bifold-remote-logs@npm%3A<version>#~/.yarn/patches/<new file>.patch"
+   ```
+
+Run `yarn install`, then check the result:
+
+- `yarn info -A -R --name-only | grep bifold` lists each preview once, plus a line for each patch, and no `@bifold/<package>@npm:` line. An unpatched copy listed beside its patch is normal.
+- The patched code is in `node_modules/@bifold/<package>`.
+- If the wallet uses `react-native-attestation`, run `pod install` and commit `Podfile.lock`. Its version and checksum change, and `pod install --deployment` fails until they do.
+
+BC Wallet needed no other change: `package.json`, `yarn.lock`, one patch file and `Podfile.lock`.
 
 With npm, use `--legacy-peer-deps`: some third-party peer ranges conflict, as they do for the `@bifold` packages.
 
