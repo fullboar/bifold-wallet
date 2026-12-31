@@ -133,7 +133,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
   - The item is on the connection this invitation created or reused. A proof request sent without a connection is matched by thread alone.
   - Its type and state fit the invitation's goal: a pending offer for `aries.vc.issue`, a pending proof request for `aries.vc.verify` and `aries.vc.verify.once`. An invitation with no goal code and no connection fits only a pending proof request, matched by thread, as today.
   - If the invitation lists thread ids, the item's thread is one of them, with or without a connection.
-  - If the invitation lists no thread ids, being the only item that fits isn't enough, because an older item may be pending before the new one arrives. The screen doesn't open an item that was already pending before this invitation, and doesn't pick by list order when more than one could fit. How it tells them apart, and whether it keeps waiting or lets the user choose, is left to the rework issue.
+  - If the invitation lists no thread ids, being the only item that fits isn't enough, because an older item may be pending before the new one arrives. The screen doesn't open a pending item that came from something else, and doesn't pick by list order when more than one could fit. An item from this same invitation still counts, even if it was already pending because the user scanned the code before. How it tells them apart, and whether it keeps waiting or lets the user choose, is left to the rework issue.
 - **A reworked screen reports:** nothing.
 
 ### 7. Credo records
