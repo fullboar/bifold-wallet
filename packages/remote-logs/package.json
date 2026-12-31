@@ -15,7 +15,7 @@
     "compile": "tsc",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage"
+    "coverage": "jest --coverage"
   },
   "repository": {
     "type": "git",
@@ -37,6 +37,7 @@
     "@babel/preset-flow": "~7.27.1",
     "@babel/preset-typescript": "~7.28.5",
     "@babel/runtime": "~7.28.6",
+    "@react-native/jest-preset": "0.86.3",
     "@types/jest": "~29.5.12",
     "@typescript-eslint/parser": "~7.18.0",
     "babel-jest": "~29.7.0",

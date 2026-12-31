@@ -56,9 +56,6 @@ jest.mock(
   { virtual: true }
 )
 
-// Silence React Native animations for testing
-jest.mock('react-native/Libraries/Animated/NativeAnimatedHelper', () => ({}), { virtual: true })
-
 // Global console configuration for tests
 global.console = {
   ...console,

@@ -1,5 +1,5 @@
 {
-  "preset": "react-native",
+  "preset": "@react-native/jest-preset",
   "modulePathIgnorePatterns": ["<rootDir>/example/node_modules", "<rootDir>/lib/"],
   "setupFilesAfterEnv": ["<rootDir>/src/__tests__/setup.ts"],
   "transform": {
@@ -9,7 +9,7 @@
     "node_modules/(?!(react-native|@react-native|react-native-logs|@credo-ts|uuid|react-native-splash-screen|react-native-toast-message)/)"
   ],
   "testMatch": ["**/__tests__/**/*.test.(ts|tsx|js)", "**/*.test.(ts|tsx|js)", "!**/__tests__/logger.test.ts"],
-  "collectCoverageFrom": ["src/**/*.{ts,tsx}", "!src/**/*.d.ts", "!src/__tests__/**", "!src/example/**"],
+  "collectCoverageFrom": ["src/**/*.{ts,tsx}", "!src/**/*.d.ts", "!src/__tests__/**", "!src/examples/**"],
   "coverageThreshold": {
     "global": {
       "branches": 80,

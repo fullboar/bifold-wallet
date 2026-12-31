@@ -25,14 +25,14 @@ jest.mock('react-native-logs', () => ({
 
 jest.mock('@credo-ts/core', () => ({
   LogLevel: {
-    test: 0,
-    trace: 1,
-    debug: 2,
-    info: 3,
-    warn: 4,
-    error: 5,
-    fatal: 6,
-    off: 7,
+    Test: 0,
+    Trace: 1,
+    Debug: 2,
+    Info: 3,
+    Warn: 4,
+    Error: 5,
+    Fatal: 6,
+    Off: 7,
   },
 }))
 
@@ -95,6 +95,7 @@ jest.mock('../transports', () => ({
 import { RemoteLogger, RemoteLoggerEventTypes } from '../logger'
 import { lokiTransport } from '../transports'
 import { BifoldError } from '@bifold/core'
+import { LogLevel } from '@credo-ts/core'
 
 describe('RemoteLogger', () => {
   // Mock references for better test readability
@@ -429,6 +430,56 @@ describe('RemoteLogger', () => {
           data: { fatalData: true },
           error: error,
         })
+      })
+    })
+  })
+
+  describe('log level', () => {
+    let mockLogInstance: Record<'debug' | 'info' | 'warn', jest.Mock>
+
+    beforeEach(() => {
+      mockLogInstance = { debug: jest.fn(), info: jest.fn(), warn: jest.fn() }
+      mockCreateLogger.mockReturnValue(mockLogInstance)
+    })
+
+    it('should drop messages below the level given in the options', () => {
+      const remoteLogger = new RemoteLogger({ logLevel: LogLevel.Warn })
+
+      remoteLogger.info('info message')
+      remoteLogger.warn('warn message')
+
+      expect(mockLogInstance.info).not.toHaveBeenCalled()
+      expect(mockLogInstance.warn).toHaveBeenCalledWith({ message: 'warn message', data: undefined, error: undefined })
+    })
+
+    it('should drop messages below the level set with setLogLevel', () => {
+      const remoteLogger = new RemoteLogger({})
+      remoteLogger.setLogLevel(LogLevel.Info)
+
+      remoteLogger.debug('debug message')
+      remoteLogger.info('info message')
+
+      expect(mockLogInstance.debug).not.toHaveBeenCalled()
+      expect(mockLogInstance.info).toHaveBeenCalledWith({ message: 'info message', data: undefined, error: undefined })
+    })
+
+    it('should log everything while remote logging is on and restore the level after', () => {
+      const remoteLogger = new RemoteLogger({ lokiUrl: 'http://localhost:3100', logLevel: LogLevel.Warn })
+
+      remoteLogger.remoteLoggingEnabled = true
+      remoteLogger.debug('while enabled')
+      remoteLogger.remoteLoggingEnabled = false
+      remoteLogger.debug('debug after disabled')
+      remoteLogger.info('info after disabled')
+      remoteLogger.warn('warn after disabled')
+
+      expect(mockLogInstance.debug).toHaveBeenCalledTimes(1)
+      expect(mockLogInstance.debug).toHaveBeenCalledWith({ message: 'while enabled', data: undefined, error: undefined })
+      expect(mockLogInstance.info).not.toHaveBeenCalled()
+      expect(mockLogInstance.warn).toHaveBeenCalledWith({
+        message: 'warn after disabled',
+        data: undefined,
+        error: undefined,
       })
     })
   })
