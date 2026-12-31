@@ -37,7 +37,7 @@ Conclusions computed from state (`isExpired`, a phase, which notice to show) do 
 
 - Name it `use<Feature>ViewModel`.
 - **It takes what it needs as arguments:** the record or id it works on, the services it calls, the state it reads, and the callbacks it reports through. Its dependencies are visible in its signature and checked by the compiler.
-- **Ambient services are the exception.** A ViewModel may get the logger and translations from their hooks, and a View may get the theme from its hook. Every feature needs these and none of them changes what the feature does, so passing them through every signature adds noise without adding information. The list is these three. To add to it, change this guide.
+- **Ambient services are the exception.** A ViewModel may get the logger and translations from their hooks, and a View may get the theme from its hook. Every feature needs these and none of them changes what the feature does, so passing them through every signature adds noise without adding information. The list is these three. To add to it, change this guide. The logger's hook today is `useServices([TOKENS.UTIL_LOGGER])`, which lint allows anywhere.
 - **It never navigates.** It does not take `navigation` and does not import a route name. When something happens that the app may act on, it calls a callback: `onAccepted`, `onDeclined`, `onFailed`, `onOpenCredentialDetails`. See [`navigation.md`](navigation.md).
 - **It says when its result is final.** If the view shows progress before an operation finishes, the "accepted" callback fires when the operation has finished, not when the button was pressed.
 - **Where it needs an answer back, it asks and waits.** A step that returns a value into the feature, such as choosing a different credential, is a callback that returns a promise, not a navigation. The answer can be "cancelled", and it can arrive after the feature has finished; handle both.
@@ -69,6 +69,27 @@ An app that wants its own screen calls the ViewModel from its own component. An 
 
 When an existing screen is reworked, it stays exported under its current name and becomes a wrapper: it calls the new ViewModel, renders the new View, and turns each callback into the navigation the old screen used to do. There is one copy of the logic.
 
+## Container lookups
+
+Much of `@bifold/core` still looks up its dependencies in the container. New code does not. `yarn lint` rejects a lookup in `packages/*` unless [`eslint-rules/container-lookup-exceptions.mjs`](../../eslint-rules/container-lookup-exceptions.mjs) lists it:
+
+- `TOKENS.X`, as a value or a type, except `TOKENS.UTIL_LOGGER`. Any other use of `TOKENS`, such as `TOKENS[x]` or destructuring, counts as the whole object.
+- `useServices`, unless the call spells out each token as `TOKENS.X` in an array. The tokens are then what is checked.
+- Any use of `useContainer` or `ContainerContext`.
+
+The rule follows these names from their import, under any name and from any module. The list holds one line per file and name, and a second use of a listed name in the same file passes. The exempt places, removing and moving lines, and what lint enforces are the same as for [route names](navigation.md#existing-code).
+
+`container-impl.ts` implements the container and registers the defaults. It is listed, not exempt, so registering a new token there fails lint. `container-api.ts` declares the tokens and imports none, so lint reports nothing there.
+
+Review has to catch:
+
+- any added line in the list that isn't a moved or renamed file's old line with its new path;
+- an `eslint-disable` comment for `bifold/no-container-lookups`, a wider exemption or a new `ignores`;
+- a new token declared in `container-api.ts`;
+- a lookup added in a navigator, or a file that isn't a navigator placed in `navigators/`;
+- a container passed in as an argument and resolved with a string, such as `resolve('config')`, or a variable;
+- `MainContainer.TOKENS`, a namespace, dynamic or type-level import, `export *`, or a local copy of the token strings.
+
 ## Testing
 
 - **ViewModel:** `renderHook`, passing fakes for its services and callbacks. Cover every handler, every branch of each returned value, and every callback: when it fires and with what. No container, store provider or navigator is needed; if a test needs one, a dependency is being reached for, not passed in.
@@ -79,7 +100,7 @@ When an existing screen is reworked, it stays exported under its current name an
 
 - [ ] The ViewModel has no JSX, styles or theme values, and the View has no agent or service calls.
 - [ ] The ViewModel imports nothing from a navigation library and no route names.
-- [ ] Everything the ViewModel depends on is in its arguments, apart from the logger and translations. No new registry entry was added.
+- [ ] Everything the ViewModel depends on is in its arguments, apart from the logger and translations. No new registry entry was added. `yarn lint` rejects an unlisted lookup; check by eye for a new token and added exception lines.
 - [ ] Each callback fires once, when its result is final.
 - [ ] Writes to app-owned state go through a callback, and a failure is shown to the user once.
 - [ ] Conclusions from state come from a rule's hook, not from the ViewModel.
