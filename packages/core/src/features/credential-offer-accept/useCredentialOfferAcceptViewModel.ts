@@ -33,6 +33,9 @@ export type CredentialOfferAcceptViewModel = {
 const holdsCredential = (record?: DidCommCredentialExchangeRecord) =>
   record?.state === DidCommCredentialState.CredentialReceived || record?.state === DidCommCredentialState.Done
 
+const countsAsDelivered = (record?: DidCommCredentialExchangeRecord, confirmationOnly?: boolean) =>
+  confirmationOnly || holdsCredential(record)
+
 const useRestoreMetadata = (
   credential: DidCommCredentialExchangeRecord | undefined,
   fillCredentialMetadata: CredentialOfferAcceptViewModelArgs['services']['fillCredentialMetadata'],
@@ -91,7 +94,7 @@ export const useCredentialOfferAcceptViewModel = ({
   }
 
   useEffect(() => {
-    if (confirmationOnly || holdsCredential(credential)) {
+    if (countsAsDelivered(credential, confirmationOnly)) {
       setIsDelivered(true)
     }
   }, [credential, confirmationOnly])
