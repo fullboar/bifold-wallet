@@ -64,7 +64,7 @@ function fakeFetch(packages, answer) {
   }
 }
 
-/** Stands in for npm and the registry. `calls` holds the arguments of every `npm publish`. */
+// Stands in for npm and the registry. `calls` holds the arguments of every `npm publish`.
 function fakeNpm({ missing = [], existing = {}, npmVersion = '11.6.0', failOn, onPublish, answer } = {}) {
   const calls = []
   const packages = Object.fromEntries(
