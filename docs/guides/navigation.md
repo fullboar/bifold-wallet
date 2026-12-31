@@ -23,7 +23,7 @@ A screen that names a route, or reaches into a parent navigator, only works insi
 1. **Report, don't route.** Replace `navigation.navigate(...)` with a callback named for what happened: `onAccepted`, `onDeclined`, `onOpenCredentialDetails(credentialId)`, `onOpenChat(connectionId)`. Name the event, not the destination: `onDone`, not `onGoHome`.
 2. **Give the app the data, not the route params.** A callback carries ids and results the app can use with any route. It does not carry another screen's params shape.
 3. **Say when the result is final.** If a progress view shows before an operation finishes, report completion when it finishes. State in the callback's documentation what has and has not happened when it fires. Each pilot feature's actions are listed in [`feature-actions.md`](feature-actions.md).
-4. **Ask and wait for an answer.** A step that returns a value into the feature (pick a different credential, confirm a choice) is a callback returning a promise. Do not pass a function through route params.
+4. **Ask and wait for an answer.** A step that returns a value into the feature (pick a different credential, confirm a choice) is a callback returning a promise. Do not pass a function through route params. The one exception is the old-screen wrapper for today's picker route, which keeps its `onCredChange` param for compatibility.
 5. **Every question can go unanswered.** The reply type includes "cancelled", which the app sends when the user backs out. The feature abandons the question if it starts an operation, asks again, ends or is removed, and ignores a late reply. See [a question with no answer](feature-actions.md#a-question-with-no-answer).
 6. **Mid-flow actions are actions too.** Opening details and coming back is reported like any other action. The feature keeps working when the user returns.
 7. **A change of app phase is a change to a fact.** A feature that ends a phase (finishes onboarding, signs out, locks) changes or reports the fact. It does not navigate to another stack. The app's root maps the current phase to a route. See [`derived-state.md`](derived-state.md).
@@ -94,7 +94,7 @@ Review has to catch:
 - [ ] No `getParent()` and no `useNavigation()` in a feature or shared component.
 - [ ] Each callback is named for what happened and carries data, not route params.
 - [ ] Each callback documents when it fires and what is final at that point.
-- [ ] A step that needs an answer is a promise-returning callback, not a function in route params.
+- [ ] A step that needs an answer is a promise-returning callback, not a function in route params (rule 4 has the one exception).
 - [ ] Each such step handles cancel, lock, the operation ending while it waits, and a late reply.
 - [ ] A failure is shown to the user once.
 - [ ] A phase change is a fact, not a navigation.
