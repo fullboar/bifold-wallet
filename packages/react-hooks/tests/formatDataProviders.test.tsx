@@ -50,6 +50,13 @@ const cases: Case[] = [
   },
 ]
 
+// The first two fetches are for one record: the older data, then the newer.
+const finishBoth = async (finish: (index: number, version: string) => Promise<void>, olderFirst: boolean) => {
+  if (olderFirst) await finish(0, 'v1')
+  await finish(1, 'v2')
+  if (!olderFirst) await finish(0, 'v1')
+}
+
 describe.each(cases)('$name', ({ Provider, useData, make }) => {
   const setup = () => {
     const fake = fakeAgent()
@@ -157,11 +164,7 @@ describe.each(cases)('$name', ({ Provider, useData, make }) => {
       await settle(() => fake.save(make('a')))
       await settle(() => fake.update(make('a')))
 
-      const fetches = [
-        { index: 0, version: 'v1' },
-        { index: 1, version: 'v2' },
-      ]
-      for (const { index, version } of first === 'save' ? fetches : fetches.reverse()) await finish(index, version)
+      await finishBoth(finish, first === 'save')
 
       expect(listed()).toEqual(['a:v2'])
     })
@@ -210,11 +213,7 @@ describe.each(cases)('$name', ({ Provider, useData, make }) => {
       await read('a')
       await settle(() => fake.update(make('a')))
 
-      const fetches = [
-        { index: 0, version: 'v1' },
-        { index: 1, version: 'v2' },
-      ]
-      for (const { index, version } of first === 'load' ? fetches : fetches.reverse()) await finish(index, version)
+      await finishBoth(finish, first === 'load')
 
       expect(listed()).toEqual(['a:v2'])
     })

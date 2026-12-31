@@ -68,6 +68,20 @@ const fetchProofInformation = async (
   }
 }
 
+const fetchAllProofInformation = async (
+  agent: Agent,
+  records: DidCommProofExchangeRecord[],
+  isActive: () => boolean
+): Promise<ProofFormatData[]> => {
+  const formattedData: Array<ProofFormatData> = []
+  for (const record of records) {
+    if (!isActive()) break
+    const formatData = await fetchProofInformation(agent, record)
+    if (formatData) formattedData.push(formatData)
+  }
+  return formattedData
+}
+
 const ProofFormatDataContext = createContext<FormattedProofDataState | undefined>(undefined)
 
 export const useProofsFormatData = () => {
@@ -106,14 +120,14 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
 
     let active = true
     const changes = bufferUntilLoaded(setState)
-    // The newest fetch for each record. A removal clears it, so a late fetch writes nothing.
+    // The newest fetch for each record. A removal or cleanup clears it, so a late fetch writes nothing.
     const newest = new Map<string, symbol>()
 
     const refresh = async (record: DidCommProofExchangeRecord) => {
       const token = Symbol()
       newest.set(record.id, token)
       const formatData = await fetchProofInformation(agent, record)
-      if (!active || newest.get(record.id) !== token) return
+      if (newest.get(record.id) !== token) return
       newest.delete(record.id)
       if (formatData) changes.apply((current) => upsertRecord(formatData, current))
     }
@@ -129,12 +143,7 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
 
     const load = async () => {
       const records = await agent.modules.didcomm.proofs.getAll()
-      const formattedData: Array<ProofFormatData> = []
-      for (const record of records) {
-        if (!active) return
-        const formatData = await fetchProofInformation(agent, record)
-        if (formatData) formattedData.push(formatData)
-      }
+      const formattedData = await fetchAllProofInformation(agent, records, () => active)
       if (active) changes.loaded({ formattedData, loading: false })
     }
     void load().catch((error) => {
@@ -144,6 +153,7 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
 
     return () => {
       active = false
+      newest.clear()
       proofAdded$.unsubscribe()
       proofUpdate$.unsubscribe()
       proofRemove$.unsubscribe()

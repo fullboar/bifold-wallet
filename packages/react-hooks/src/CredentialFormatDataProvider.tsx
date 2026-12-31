@@ -68,6 +68,20 @@ const fetchCredentialInformation = async (
   }
 }
 
+const fetchAllCredentialInformation = async (
+  agent: BifoldAgent,
+  records: DidCommCredentialExchangeRecord[],
+  isActive: () => boolean
+): Promise<CredentialFormatData[]> => {
+  const formattedData: Array<CredentialFormatData> = []
+  for (const record of records) {
+    if (!isActive()) break
+    const formatData = await fetchCredentialInformation(agent, record)
+    if (formatData) formattedData.push(formatData)
+  }
+  return formattedData
+}
+
 const CredentialFormatDataContext = createContext<FormattedDataState | undefined>(undefined)
 
 export const useCredentialsFormatData = () => {
@@ -106,14 +120,14 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
 
     let active = true
     const changes = bufferUntilLoaded(setState)
-    // The newest fetch for each record. A removal clears it, so a late fetch writes nothing.
+    // The newest fetch for each record. A removal or cleanup clears it, so a late fetch writes nothing.
     const newest = new Map<string, symbol>()
 
     const refresh = async (record: DidCommCredentialExchangeRecord) => {
       const token = Symbol()
       newest.set(record.id, token)
       const formatData = await fetchCredentialInformation(agent, record)
-      if (!active || newest.get(record.id) !== token) return
+      if (newest.get(record.id) !== token) return
       newest.delete(record.id)
       if (formatData) changes.apply((current) => upsertRecord(formatData, current))
     }
@@ -129,12 +143,7 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
 
     const load = async () => {
       const records = await agent.modules.didcomm.credentials.getAll()
-      const formattedData: Array<CredentialFormatData> = []
-      for (const record of records) {
-        if (!active) return
-        const formatData = await fetchCredentialInformation(agent, record)
-        if (formatData) formattedData.push(formatData)
-      }
+      const formattedData = await fetchAllCredentialInformation(agent, records, () => active)
       if (active) changes.loaded({ formattedData, loading: false })
     }
     void load().catch((error) => {
@@ -144,6 +153,7 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
 
     return () => {
       active = false
+      newest.clear()
       credentialAdded$.unsubscribe()
       credentialUpdate$.unsubscribe()
       credentialRemove$.unsubscribe()
