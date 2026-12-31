@@ -104,7 +104,8 @@ export function checkTarballs(manifests, { tag, env = {}, dryRun = true }) {
   return version
 }
 
-async function checkRegistry({ version, run, fetch }) {
+// A real publish stops at any problem; a dry run only reports them.
+async function checkRegistry({ version, dryRun, run, fetch }) {
   const problems = []
   const before = {}
   const npm = run('npm', ['--version'], { capture: true }).trim()
@@ -126,6 +127,7 @@ async function checkRegistry({ version, run, fetch }) {
       problems.push(`${name} could not be checked: ${error.message}`)
     }
   }
+  if (problems.length > 0 && !dryRun) throw new Error(['Not publishing:', ...problems].join('\n  '))
   return { problems, before }
 }
 
@@ -193,8 +195,7 @@ export async function publishAll({
   const manifests = tarballs.map((tarball) => tarball.manifest)
   const version = checkTarballs(manifests, { tag, env, dryRun })
 
-  const { problems, before } = await checkRegistry({ version, run, fetch })
-  if (problems.length > 0 && !dryRun) throw new Error(['Not publishing:', ...problems].join('\n  '))
+  const { problems, before } = await checkRegistry({ version, dryRun, run, fetch })
 
   const published = []
   try {
