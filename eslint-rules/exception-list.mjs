@@ -1,0 +1,58 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// Not `context.cwd`: an editor may start ESLint somewhere other than the repository root.
+const root = fileURLToPath(new URL('..', import.meta.url))
+
+export function exceptionsFor(list, filename) {
+  const prefix = `${path.relative(root, filename).split(path.sep).join('/')} `
+  return new Set(list.filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length)))
+}
+
+function isListedFile(file) {
+  const fullPath = path.join(root, file)
+  return (
+    file.startsWith('packages/') &&
+    file === path.posix.normalize(file) &&
+    fs.existsSync(fullPath) &&
+    fs.statSync(fullPath).isFile()
+  )
+}
+
+export default {
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: {
+      notAnArray: 'The list must be a default-exported array literal.',
+      malformed: 'A line is a string: "<file> <module> <imported name>".',
+      missingFile: "'{{file}}' is not the path of a file under packages/. Delete this line.",
+      unsorted: 'Lines are sorted and unique.',
+    },
+  },
+  create(context) {
+    let previous = ''
+    let hasDefaultExport = false
+    return {
+      ExportDefaultDeclaration(node) {
+        hasDefaultExport = true
+        if (node.declaration.type !== 'ArrayExpression') context.report({ node, messageId: 'notAnArray' })
+      },
+      'ExportDefaultDeclaration > ArrayExpression > *'(node) {
+        const line = node.value
+        if (typeof line !== 'string' || !/^\S+( \S+)+$/.test(line)) {
+          context.report({ node, messageId: 'malformed' })
+          return
+        }
+        const [file] = line.split(' ')
+        if (!isListedFile(file)) context.report({ node, messageId: 'missingFile', data: { file } })
+        if (line <= previous) context.report({ node, messageId: 'unsorted' })
+        previous = line
+      },
+      'Program:exit'(node) {
+        if (!hasDefaultExport) context.report({ node, messageId: 'notAnArray' })
+      },
+    }
+  },
+}
