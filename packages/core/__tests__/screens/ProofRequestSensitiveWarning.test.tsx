@@ -351,6 +351,18 @@ describe('proof request sensitive information warning', () => {
     expect(logger.warn.mock.calls).toEqual([[logMessage]])
   })
 
+  test('a partly failed check of new credentials leaves the warning showing', async () => {
+    const tree = await renderRequest([locker])
+    await flag(locker, [locker.attribute])
+
+    await changeCredentials(tree, [garden, library])
+    await fail(garden, new Error('no bundle'))
+    await flag(library, [])
+
+    expect(warning(tree)).not.toBeNull()
+    expect(logger.warn.mock.calls).toEqual([[logMessage]])
+  })
+
   test('two failed lookups are logged once and hide no flag on a third', async () => {
     const tree = await renderRequest([locker, library, garden])
 
