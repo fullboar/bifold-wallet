@@ -18,6 +18,8 @@ const existing = (versionInfo = {}) => ({ 'dist-tags': { latest: '0.0.0' }, vers
 // A name npm is still creating.
 const staged = () => ({ 'dist-tags': { latest: STAGE }, versions: { [STAGE]: {} } })
 const appears = (name, packages) => (packages[name] = existing())
+// A name that is there, with no 0.0.0 to deprecate.
+const empty = () => ({ 'dist-tags': { latest: '0.0.0' }, versions: {} })
 
 function fakeFetch(packages, urls, answer) {
   return async (url) => {
@@ -138,7 +140,7 @@ test('a registry error or a missing 0.0.0 during the wait means look again', asy
   let down = false
   const publishing = (name, packages) => {
     down = true
-    packages[name] = { 'dist-tags': { latest: '0.0.0' }, versions: {} }
+    packages[name] = empty()
   }
   const npm = fakeNpm({}, { publishing, answer: () => down && { status: 503 } })
   const { waits, wait } = fakeWait((count) => {
@@ -162,6 +164,26 @@ test('a name found while npm is still creating it is not published, and is depre
   assert.deepEqual(published(npm), [])
   assert.deepEqual(deprecated(npm), specs([name]))
   assert.equal(waits.length, 2)
+})
+
+test('a name found without a 0.0.0 is not published, and is deprecated once 0.0.0 appears', async () => {
+  const name = NAMES[2]
+  const npm = fakeNpm({ ...allDeprecated(), [name]: empty() })
+  const { waits, wait } = fakeWait((count) => count === 2 && appears(name, npm.packages))
+  await create(npm, { forReal: true, wait })
+  assert.deepEqual(published(npm), [])
+  assert.deepEqual(deprecated(npm), specs([name]))
+  assert.equal(waits.length, 2)
+})
+
+test('a name that never shows a 0.0.0 fails the run after the full wait', async () => {
+  const name = NAMES[2]
+  const npm = fakeNpm({ ...allDeprecated(), [name]: empty() })
+  const { waits, wait } = fakeWait()
+  const reason = new RegExp(`still does not have: ${name}\\. Run this again`)
+  await assert.rejects(create(npm, { forReal: true, wait }), reason)
+  assert.deepEqual(commands(npm), ['whoami'])
+  assert.deepEqual(waits, Array(40).fill(15_000))
 })
 
 test('a rerun with one name staged and the others missing finishes with all seven deprecated', async () => {

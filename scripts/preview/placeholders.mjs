@@ -51,12 +51,8 @@ async function describeTags(name, { fetch, wait }) {
   return 'tags not readable yet; run again in a few minutes'
 }
 
-// Also true after a run that stopped between publishing and deprecating.
-function needsDeprecation(existing) {
-  if (!existing || existing.tags.latest === STAGE_VERSION) return true
-  const placeholder = existing.versions[VERSION]
-  return Boolean(placeholder) && !placeholder.deprecated
-}
+// Anything short of a deprecated 0.0.0 is unfinished, such as after a run that stopped partway.
+const needsDeprecation = (existing) => !existing?.versions[VERSION]?.deprecated
 
 // `npm deprecate` succeeds without changing anything when it cannot see 0.0.0.
 const canDeprecate = (existing) => Boolean(existing?.versions[VERSION]) && existing.tags.latest !== STAGE_VERSION
