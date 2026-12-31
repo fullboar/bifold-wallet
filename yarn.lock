@@ -3639,6 +3639,7 @@ __metadata:
     "@babel/runtime": "npm:~7.28.6"
     "@bifold/core": "npm:3.1.6"
     "@credo-ts/core": "npm:0.7.0"
+    "@react-native/jest-preset": "npm:0.86.3"
     "@types/jest": "npm:~29.5.12"
     "@typescript-eslint/parser": "npm:~7.18.0"
     axios: "npm:~1.15.0"
