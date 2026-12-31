@@ -1,4 +1,4 @@
-// Lines are only ever deleted. See docs/guides/navigation.md.
+// Never add a line, except to follow a moved or renamed file. See docs/guides/navigation.md.
 export default [
   'packages/core/src/App.tsx @react-navigation/native useNavigationContainerRef',
   'packages/core/src/components/buttons/HeaderHome.tsx @react-navigation/native useNavigation',

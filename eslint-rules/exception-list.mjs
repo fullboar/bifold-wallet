@@ -27,7 +27,8 @@ export default {
     messages: {
       notAnArray: 'The list must be a default-exported array literal.',
       malformed: 'A line is a string: "<file> <module> <imported name>".',
-      missingFile: "'{{file}}' is not the path of a file under packages/. Delete this line.",
+      missingFile:
+        "'{{file}}' is not the path of a file under packages/. Delete this line, or correct the path if the file moved.",
       unsorted: 'Lines are sorted and unique.',
     },
   },
