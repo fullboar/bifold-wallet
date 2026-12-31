@@ -347,7 +347,10 @@ describe('hasRevocationOffense', () => {
       name: 'a revoked alternative that was not chosen',
       wallet: [walletRecord({ bindings: [anoncreds('a')] }), walletRecord({ bindings: [anoncreds('b')], revokedAt })],
       chosen: ['a'],
-      active: [item('a', { altCredentials: ['a', 'b'], attributes: [attribute('a', lateTo)] })],
+      active: [
+        item('a', { altCredentials: ['a', 'b'], attributes: [attribute('a', lateTo)] }),
+        item('b', { attributes: [attribute('b', lateTo)] }),
+      ],
       expected: false,
     },
     {
