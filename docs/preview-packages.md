@@ -32,7 +32,7 @@ Do these in order. No npm token or repository secret is created. `publish.yaml`,
 
 1. Check that your npm account owns the `@fullboar` scope and has two-factor authentication on.
 
-2. In the repository, under Settings, Environments, create `npm-preview`: add yourself as a required reviewer, leave "Prevent self-review" off, limit deployment branches to `main`, and add no secrets. The branch limit is what stops a changed copy of the workflow on another branch, because npm does not check the branch. Do this before the workflow is on `main`: GitHub creates a missing environment with no protection.
+2. In the repository, under Settings, Environments, create `npm-preview`: add yourself as a required reviewer, leave "Prevent self-review" off, limit deployment branches to `main`, and add no secrets. Turn off "Allow administrators to bypass configured protection rules" before any trusted publisher is added. The branch limit is what stops a changed copy of the workflow on another branch, because npm does not check the branch. Do this before the workflow is on `main`: GitHub creates a missing environment with no protection.
 
 3. Merge the pull request that adds the workflow.
 
