@@ -6,7 +6,7 @@ import { useState, createContext, useContext, useEffect } from 'react'
 import * as React from 'react'
 
 import { recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
-import { bufferUntilLoaded } from './recordState'
+import { bufferUntilLoaded, resultOrder } from './recordState'
 import { BifoldAgent } from './agent'
 
 type FormatReturn = Awaited<ReturnType<BifoldAgent['didcomm']['proofs']['getFormatData']>>
@@ -120,15 +120,12 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
 
     let active = true
     const changes = bufferUntilLoaded(setState)
-    // The newest fetch for each record. A removal or cleanup clears it, so a late fetch writes nothing.
-    const newest = new Map<string, symbol>()
+    const order = resultOrder()
 
     const refresh = async (record: DidCommProofExchangeRecord) => {
-      const token = Symbol()
-      newest.set(record.id, token)
+      const number = order.next()
       const formatData = await fetchProofInformation(agent, record)
-      if (newest.get(record.id) !== token) return
-      newest.delete(record.id)
+      if (!active || !order.claim(record.id, number)) return
       if (formatData) changes.apply((current) => upsertRecord(formatData, current))
     }
 
@@ -137,7 +134,7 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
     const proofUpdate$ = recordsUpdatedByType(agent, DidCommProofExchangeRecord).subscribe(refresh)
 
     const proofRemove$ = recordsRemovedByType(agent, DidCommProofExchangeRecord).subscribe((record) => {
-      newest.delete(record.id)
+      order.claim(record.id, order.next())
       changes.apply((current) => removeRecord(record, current))
     })
 
@@ -153,7 +150,6 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
 
     return () => {
       active = false
-      newest.clear()
       proofAdded$.unsubscribe()
       proofUpdate$.unsubscribe()
       proofRemove$.unsubscribe()

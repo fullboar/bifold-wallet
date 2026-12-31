@@ -4,7 +4,7 @@ import { DidCommCredentialExchangeRecord } from '@credo-ts/didcomm'
 import React, { useState, createContext, useContext, useEffect } from 'react'
 
 import { recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
-import { bufferUntilLoaded } from './recordState'
+import { bufferUntilLoaded, resultOrder } from './recordState'
 import { BifoldAgent } from './agent'
 
 type FormatReturn = Awaited<ReturnType<BifoldAgent['didcomm']['credentials']['getFormatData']>>
@@ -120,15 +120,12 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
 
     let active = true
     const changes = bufferUntilLoaded(setState)
-    // The newest fetch for each record. A removal or cleanup clears it, so a late fetch writes nothing.
-    const newest = new Map<string, symbol>()
+    const order = resultOrder()
 
     const refresh = async (record: DidCommCredentialExchangeRecord) => {
-      const token = Symbol()
-      newest.set(record.id, token)
+      const number = order.next()
       const formatData = await fetchCredentialInformation(agent, record)
-      if (newest.get(record.id) !== token) return
-      newest.delete(record.id)
+      if (!active || !order.claim(record.id, number)) return
       if (formatData) changes.apply((current) => upsertRecord(formatData, current))
     }
 
@@ -137,7 +134,7 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     const credentialUpdate$ = recordsUpdatedByType(agent, DidCommCredentialExchangeRecord).subscribe(refresh)
 
     const credentialRemove$ = recordsRemovedByType(agent, DidCommCredentialExchangeRecord).subscribe((record) => {
-      newest.delete(record.id)
+      order.claim(record.id, order.next())
       changes.apply((current) => removeRecord(record.id, current))
     })
 
@@ -153,7 +150,6 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
 
     return () => {
       active = false
-      newest.clear()
       credentialAdded$.unsubscribe()
       credentialUpdate$.unsubscribe()
       credentialRemove$.unsubscribe()

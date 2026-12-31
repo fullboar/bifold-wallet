@@ -29,3 +29,19 @@ export const bufferUntilLoaded = <S>(setState: (update: S | Change<S>) => void) 
     },
   }
 }
+
+// Numbers fetches and removals as they happen. A result loses only to a newer one already applied, so
+// a newer fetch that fails does not discard an older one that works.
+export const resultOrder = () => {
+  let last = 0
+  const applied = new Map<string, number>()
+
+  return {
+    next: () => ++last,
+    claim: (id: string, number: number) => {
+      if (number < (applied.get(id) ?? 0)) return false
+      applied.set(id, number)
+      return true
+    },
+  }
+}
