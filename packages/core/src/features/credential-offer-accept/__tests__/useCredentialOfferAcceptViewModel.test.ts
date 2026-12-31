@@ -290,7 +290,7 @@ describe('useCredentialOfferAcceptViewModel', () => {
 
     const hook = await mount()
 
-    expect(logger.warn.mock.calls).toEqual([['Failed to restore credential metadata', { error }]])
+    expect(logger.warn.mock.calls).toEqual([['Failed to restore credential metadata', { errorName: 'Error' }]])
     expect(hook.result.current.isDelivered).toBe(true)
     expect(onDone).not.toHaveBeenCalled()
     expect(onLeft).not.toHaveBeenCalled()

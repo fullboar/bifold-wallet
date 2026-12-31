@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { TOKENS, useServices } from '../../container-api'
 import { BifoldLogger } from '../../services/logger'
+import { errorName } from '../failure'
 
 export type CredentialOfferAcceptActions = {
   /** The user pressed Done, after the record was seen as `credential-received` or `done`, or with `confirmationOnly`. */
@@ -53,7 +54,7 @@ const useRestoreMetadata = (
       try {
         await fillCredentialMetadata(credential)
       } catch (error) {
-        logger.warn('Failed to restore credential metadata', { error: error as Error })
+        logger.warn('Failed to restore credential metadata', { errorName: errorName(error) })
       }
     }
     restoreMetadata()
