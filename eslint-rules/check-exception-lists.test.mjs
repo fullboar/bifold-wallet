@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { devNull, tmpdir } from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { addedLines, parseList } from './check-exception-lists.mjs'
+
+const numbered = (...lines) => lines.map((line, index) => ({ line, number: index + 2 }))
+
+// Every file is still there unless it is named in `gone`.
+const added = (base, head, gone = []) =>
+  addedLines(numbered(...base), numbered(...head), (file) => !gone.includes(file)).map(
+    ({ line, number, movedFrom }) => [number, line, movedFrom]
+  )
+
+test('an added line is returned with its line number', () => {
+  assert.deepEqual(added(['a.ts K1'], ['a.ts K1', 'b.ts K1']), [[3, 'b.ts K1', undefined]])
+})
+
+test('removing one line does not make room for a different entry', () => {
+  assert.deepEqual(added(['a.ts K1', 'b.ts K2'], ['a.ts K1', 'b.ts K3']), [[3, 'b.ts K3', undefined]])
+})
+
+test('a renamed file takes all its lines with it', () => {
+  const base = ['a.ts K1', 'a.ts @react-navigation/native useNavigation']
+  const head = ['z.ts K1', 'z.ts @react-navigation/native useNavigation']
+  assert.deepEqual(added(base, head, ['a.ts']), [])
+})
+
+test('each added line needs its own removed line', () => {
+  assert.deepEqual(added(['a.ts K1'], ['y.ts K1', 'z.ts K1'], ['a.ts']), [[3, 'z.ts K1', undefined]])
+})
+
+test('an entry cannot move between two files that stay', () => {
+  assert.deepEqual(added(['a.ts K1'], ['b.ts K1']), [[2, 'b.ts K1', 'a.ts']])
+})
+
+test('a move cannot bring a new entry', () => {
+  assert.deepEqual(added(['a.ts K1'], ['z.ts K1', 'z.ts K2'], ['a.ts']), [[3, 'z.ts K2', undefined]])
+})
+
+test('removing lines adds nothing', () => {
+  assert.deepEqual(added(['a.ts K1', 'b.ts K2'], ['a.ts K1']), [])
+})
+
+test('the order of repeated entries does not change the result', () => {
+  for (const base of [
+    ['a.ts K1', 'b.ts K1'],
+    ['b.ts K1', 'a.ts K1'],
+  ]) {
+    assert.deepEqual(added(base, ['y.ts K1', 'z.ts K1'], ['a.ts']), [[3, 'z.ts K1', 'b.ts']])
+  }
+})
+
+const parsed = (text) => parseList(text)?.map(({ line, number }) => [number, line]) ?? null
+
+test('comments, reordering and layout are read', () => {
+  const commented = "// top\nexport default [\n  'b.ts K2',\n  // it's a note, with 'quotes'\n  'a.ts K1', // end\n]\n"
+  assert.deepEqual(parsed(commented), [
+    [3, 'b.ts K2'],
+    [5, 'a.ts K1'],
+  ])
+  assert.deepEqual(parsed("export default ['a.ts K1', 'a.ts K1']\r\n"), [
+    [1, 'a.ts K1'],
+    [1, 'a.ts K1'],
+  ])
+  assert.deepEqual(parsed('export default []\n'), [])
+})
+
+test('a second copy of a line counts as added', () => {
+  assert.deepEqual(added(['a.ts K1'], ['a.ts K1', 'a.ts K1']), [[3, 'a.ts K1', undefined]])
+})
+
+test('any other form cannot be read', () => {
+  for (const text of [
+    "import x from './x.mjs'\nexport default [...x, 'a.ts K1']\n",
+    "export default ['a.ts K1'].concat(['b.ts K2'])\n",
+    "process.exit(0)\nexport default ['a.ts K1']\n",
+    "/* note */\nexport default ['a.ts K1']\n",
+    'export default ["a.ts K1"]\n',
+    "export default ['a.ts K\\x31']\n",
+    "export default [\n  // note\u2028  'a.ts K1',\n]\n",
+    '',
+  ]) {
+    assert.equal(parseList(text), null, JSON.stringify(text))
+  }
+})
+
+test('the script compares a merge commit with its first parent', (t) => {
+  const script = fileURLToPath(new URL('check-exception-lists.mjs', import.meta.url))
+  const directory = mkdtempSync(path.join(tmpdir(), 'exception-lists-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+
+  // No GIT_DIR or the like, which would point these commands at another repository; no global hooks.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')))
+  Object.assign(env, { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' })
+  const options = { cwd: directory, env, encoding: 'utf8', stdio: 'pipe' }
+  const git = (...args) => execFileSync('git', args, options)
+  const check = (base) => spawnSync(process.execPath, [script, base], options)
+  const commit = (list, ...lines) => {
+    const file = path.join(directory, 'eslint-rules', `${list}-exceptions.mjs`)
+    writeFileSync(file, `export default [\n${lines.map((line) => `  '${line}',\n`).join('')}]\n`)
+    git('add', '-A')
+    git('commit', '-m', 'change')
+  }
+  const mergeIntoMain = (branch) => {
+    git('checkout', '--detach', 'main')
+    git('merge', '--no-ff', '-m', 'merge', branch)
+  }
+
+  git('init', '-b', 'main')
+  git('config', 'user.name', 'Test')
+  git('config', 'user.email', 'test@example.invalid')
+  git('config', 'commit.gpgsign', 'false')
+  mkdirSync(path.join(directory, 'eslint-rules'))
+  commit('some', 'a.ts K1', 'b.ts K2', 'c.ts K3')
+
+  git('checkout', '-b', 'feature')
+  writeFileSync(path.join(directory, 'd.ts'), '')
+  git('add', '-A')
+  git('commit', '-m', 'unrelated')
+  git('checkout', 'main')
+  commit('some', 'b.ts K2', 'c.ts K3')
+  mergeIntoMain('feature')
+  assert.equal(check('HEAD^1').status, 0)
+
+  git('checkout', 'feature')
+  commit('some', 'a.ts K1', 'b.ts K2', 'c.ts K3', 'd.ts K4')
+  mergeIntoMain('feature')
+  const addition = check('HEAD^1')
+  assert.equal(addition.status, 1)
+  assert.match(addition.stdout, /^eslint-rules\/some-exceptions\.mjs:4: adds 'd\.ts K4'/)
+  assert.doesNotMatch(addition.stdout, /a\.ts/)
+
+  git('checkout', '-b', 'new-list', 'main')
+  commit('other', 'b.ts K2')
+  const newList = check('main')
+  assert.equal(newList.status, 1)
+  assert.match(newList.stdout, /other-exceptions\.mjs:2: adds 'b\.ts K2'.*isn't on the base branch/)
+
+  const unknown = check('no-such-revision')
+  assert.notEqual(unknown.status, 0)
+  assert.match(unknown.stderr, /no-such-revision/)
+})
