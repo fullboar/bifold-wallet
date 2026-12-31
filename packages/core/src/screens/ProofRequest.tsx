@@ -43,6 +43,7 @@ import {
   hasRevocationOffense,
   isShareBlocked,
 } from '../state/proof-request/rules'
+import { isTourDue } from '../state/tours/rules'
 import { AttestationEventTypes } from '../types/attestation'
 import { CredentialProvisioningEventTypes } from '../types/auto-credential'
 import { BifoldError } from '../types/error'
@@ -252,7 +253,11 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
   }, [credentialProvisioningMonitor])
 
   useEffect(() => {
-    const shouldShowTour = enableToursConfig && store.tours.enableTours && !store.tours.seenProofRequestTour
+    const shouldShowTour = isTourDue({
+      isEnabledByApp: enableToursConfig,
+      isEnabledByUser: store.tours.enableTours,
+      hasBeenSeen: store.tours.seenProofRequestTour,
+    })
 
     if (shouldShowTour && screenIsFocused) {
       start(BaseTourID.ProofRequestTour)
