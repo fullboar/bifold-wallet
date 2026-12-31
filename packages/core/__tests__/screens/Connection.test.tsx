@@ -17,8 +17,6 @@ import { BasicAppContext, CustomBasicAppContext } from '../helpers/app'
 
 jest.useFakeTimers({ legacyFakeTimers: true })
 
-type RecordId = string
-
 describe('Connection Screen', () => {
   beforeEach(() => {
     jest.clearAllTimers()
@@ -109,7 +107,7 @@ describe('Connection Screen', () => {
       return context
     }
 
-    const chat = (connectionId: RecordId) => ({
+    const chat = (connectionId: string) => ({
       type: 'RESET',
       payload: { index: 1, routes: [{ name: Stacks.TabStack }, { name: Screens.Chat, params: { connectionId } }] },
     })
@@ -124,13 +122,13 @@ describe('Connection Screen', () => {
       actions.filter((action) => !except.includes(action)).forEach((action) => expect(action).not.toHaveBeenCalled())
     }
 
-    const expectOnlyAskedFor = (lookup: unknown, id: RecordId) => {
+    const expectOnlyAskedFor = (lookup: unknown, id: string) => {
       const { calls } = (lookup as jest.Mock).mock
       expect(calls.length).toBeGreaterThan(0)
       calls.forEach((call: unknown[]) => expect(call[0]).toBe(id))
     }
 
-    const connect = async (oobRecordId: RecordId, context?: ReturnType<typeof chatOff>) => {
+    const connect = async (oobRecordId: string, context?: ReturnType<typeof chatOff>) => {
       const screen = <ConnectionModal navigation={navigation} route={{ params: { oobRecordId } } as any} />
       const tree = render(
         context ? (
@@ -160,7 +158,7 @@ describe('Connection Screen', () => {
       expect(tree.queryByTestId(testIdWithKey('ConnectionLoading'))).toBeNull()
     }
 
-    const expectChatOnce = (connectionId: RecordId) => {
+    const expectChatOnce = (connectionId: string) => {
       expect(resetAction).toHaveBeenCalledTimes(1)
       expect(parent.dispatch).toHaveBeenCalledTimes(1)
       expect(parent.dispatch).toHaveBeenCalledWith(chat(connectionId))
@@ -187,14 +185,14 @@ describe('Connection Screen', () => {
       expectLoadingGone(tree)
     }
 
-    const expectOffer = (tree: ReturnType<typeof render>, credentialId: RecordId) => {
+    const expectOffer = (tree: ReturnType<typeof render>, credentialId: string) => {
       expect(tree.getByTestId(testIdWithKey('AcceptCredentialOffer'))).toBeTruthy()
       expectOnlyAskedFor(useCredentialById, credentialId)
       expect(useProofById).not.toHaveBeenCalled()
       expectShownInPlace(tree, 'Screens.CredentialOffer')
     }
 
-    const expectProofRequest = (tree: ReturnType<typeof render>, proofId: RecordId) => {
+    const expectProofRequest = (tree: ReturnType<typeof render>, proofId: string) => {
       const view =
         tree.queryByTestId(testIdWithKey('ProofRequestLoading')) ??
         tree.queryByText('ProofRequest.YouCantRespond', { exact: false })
@@ -276,6 +274,8 @@ describe('Connection Screen', () => {
       try {
         const tree = await connect('548ee21c-5b98-4eeb-8fe0-5a5019a5f4a5')
 
+        expectProofRequest(tree, '5658ee3f-04dc-487a-8524-3e070c820b8e')
+        await later()
         expectProofRequest(tree, '5658ee3f-04dc-487a-8524-3e070c820b8e')
       } finally {
         getTags.mockRestore()
