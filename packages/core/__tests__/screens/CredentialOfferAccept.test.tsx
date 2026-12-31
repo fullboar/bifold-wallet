@@ -163,6 +163,7 @@ describe('what callers rely on', () => {
 
     await press(tree, 'BackToHome')
 
+    expectPending(tree)
     doubles.expectWentOnlyTo(doubles.hookParentNavigate, TabStacks.HomeStack, { screen: Screens.Home })
   })
 
@@ -183,8 +184,12 @@ describe('what callers rely on', () => {
     }
   )
 
-  test('says it is taking too long after ten seconds, until the credential arrives', async () => {
-    const tree = await renderPending()
+  test('says it is taking too long ten seconds after it is shown, until the credential arrives', async () => {
+    records.set('offer-being-accepted', offerRecord('offer-being-accepted', DidCommCredentialState.RequestSent))
+    const tree = render(acceptScreen({ visible: false, credentialId: 'offer-being-accepted' }))
+    await settle(10_000)
+    await deliver(tree, DidCommCredentialState.RequestSent)
+    expectPending(tree)
 
     await settle(9_999)
 

@@ -8,7 +8,15 @@ import OpenIDProofPresentation from '../../src/modules/openid/screens/OpenIDProo
 import { Screens, TabStacks } from '../../src/types/navigators'
 import { BasicAppContext } from '../helpers/app'
 import { addOpenIdApis } from '../helpers/openid'
-import { collectErrors, idsAskedFor, navigationDoubles, press, settle, shown } from '../helpers/screen'
+import {
+  collectErrors,
+  idsAskedFor,
+  navigationDoubles,
+  press,
+  settle,
+  shown,
+  waitForLateCalls,
+} from '../helpers/screen'
 import {
   difPexCredentialsForRequest,
   testPresentationDefinition1,
@@ -112,7 +120,7 @@ describe('OpenIDProofPresentation Screen', () => {
     expectNoAcceptScreen(tree)
 
     finishSharing()
-    await settle(30_000)
+    await waitForLateCalls()
 
     expectSent(tree)
     expect(idsAskedFor(useProofById)).toEqual([''])

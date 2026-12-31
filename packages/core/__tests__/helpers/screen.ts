@@ -1,4 +1,5 @@
-import { NavigationProp, ParamListBase } from '@react-navigation/native'
+import { ParamListBase } from '@react-navigation/native'
+import { StackNavigationProp } from '@react-navigation/stack'
 import { act, fireEvent, RenderAPI } from '@testing-library/react-native'
 import { DeviceEventEmitter } from 'react-native'
 
@@ -47,7 +48,7 @@ export const collectErrors = () => {
 }
 
 // The shared mock gives the hook and its parent one `navigate`; the parent gets its own here.
-export const navigationDoubles = (hook: NavigationProp<ParamListBase>) => {
+export const navigationDoubles = (hook: StackNavigationProp<ParamListBase>) => {
   const propNavigate = jest.fn()
   const propParentNavigate = jest.fn()
   const hookParentNavigate = jest.fn()
@@ -59,6 +60,8 @@ export const navigationDoubles = (hook: NavigationProp<ParamListBase>) => {
     hook.navigate,
     hook.dispatch,
     hook.goBack,
+    hook.pop,
+    hook.replace,
     hook.reset,
   ] as jest.Mock[]
 
