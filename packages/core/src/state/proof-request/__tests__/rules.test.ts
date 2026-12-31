@@ -770,6 +770,18 @@ describe('hasFlaggedAttribute', () => {
       attributes: [field('code', 'locker_code')],
       expected: true,
     },
+    {
+      name: 'a name that is flagged beside a label that is not',
+      overlay: onInnerBundle(asStrings),
+      attributes: [field('locker_code', 'code')],
+      expected: true,
+    },
+    {
+      name: 'a flag on the second attribute',
+      overlay: onInnerBundle(asStrings),
+      attributes: [...shoeSize, ...lockerCode],
+      expected: true,
+    },
     { name: 'an empty list', overlay: onInnerBundle([]), expected: false },
     { name: 'no list', overlay: onInnerBundle(undefined), expected: false },
     { name: 'no bundle', overlay: { bundle: undefined }, expected: false },
