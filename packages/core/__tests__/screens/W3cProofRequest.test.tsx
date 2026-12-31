@@ -11,9 +11,12 @@ import {
 import mockRNCNetInfo from '@react-native-community/netinfo/jest/netinfo-mock'
 import { useNavigation } from '@react-navigation/native'
 import '@testing-library/jest-native'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
+import { DeviceEventEmitter } from 'react-native'
 
+import { EventTypes } from '../../src/constants'
+import { NetworkProvider } from '../../src/contexts/network'
 import ProofRequest from '../../src/screens/ProofRequest'
 import { testIdWithKey } from '../../src/utils/testable'
 import timeTravel from '../helpers/timetravel'
@@ -181,6 +184,68 @@ describe('displays a proof request screen', () => {
       expect(shareButton).not.toBeNull()
       expect(shareButton).toBeEnabled()
       expect(declineButton).not.toBeNull()
+    })
+
+    test('sharing sends the record listed for each descriptor, for this exchange', async () => {
+      const { agent } = useAgent()
+      const acceptRequest = jest.mocked(agent!.modules.didcomm.proofs.acceptRequest)
+
+      // @ts-expect-error this method will be replaced with a mock which does have this method
+      agent?.proofs.getFormatData.mockResolvedValue({
+        request: { presentationExchange: { presentation_definition: testPresentationDefinition1 } },
+      })
+
+      // @ts-expect-error this method will be replaced with a mock which does have this method
+      agent?.proofs.getCredentialsForRequest.mockResolvedValue({
+        proofFormats: { presentationExchange: difPexCredentialsForRequest },
+      })
+
+      // @ts-expect-error this method will be replaced with a mock which does have this method
+      getCredentialsForAnonCredsProofRequest.mockResolvedValue(anonCredsCredentialsForProofRequest)
+
+      const parentNavigate = jest.fn()
+      const ownNavigate = jest.fn()
+      const sharedNavigate = jest.mocked(useNavigation().navigate)
+      const navigation = { navigate: ownNavigate, getParent: () => ({ navigate: parentNavigate }) } as any
+      const errors: unknown[] = []
+      const errorSubscription = DeviceEventEmitter.addListener(EventTypes.ERROR_ADDED, (error) => errors.push(error))
+
+      const tree = render(
+        <BasicAppContext>
+          <NetworkProvider>
+            <ProofRequest navigation={navigation} proofId={testProofRequest.id} />
+          </NetworkProvider>
+        </BasicAppContext>
+      )
+      await act(async () => {})
+
+      const expectNoOtherEffect = () => {
+        expect(agent!.modules.didcomm.proofs.declineRequest).not.toHaveBeenCalled()
+        expect(agent!.modules.didcomm.proofs.sendProblemReport).not.toHaveBeenCalled()
+        expect(agent!.modules.didcomm.connections.deleteById).not.toHaveBeenCalled()
+        expect(parentNavigate).not.toHaveBeenCalled()
+        expect(ownNavigate).not.toHaveBeenCalled()
+        expect(sharedNavigate).not.toHaveBeenCalled()
+        expect(errors).toHaveLength(0)
+      }
+
+      expect(acceptRequest).not.toHaveBeenCalled()
+      expect(tree.queryByTestId(testIdWithKey('SendingProofRequest'))).toBeNull()
+      expectNoOtherEffect()
+
+      await act(async () => {
+        fireEvent.press(tree.getByTestId(testIdWithKey('Share')))
+      })
+
+      const entry = [{ claimFormat: ClaimFormat.JwtVc, credentialRecord: testW3cCredentialRecord }]
+      expect(acceptRequest).toHaveBeenCalledTimes(1)
+      expect(acceptRequest).toHaveBeenCalledWith({
+        proofExchangeRecordId: testProofRequest.id,
+        proofFormats: { presentationExchange: { credentials: { age: entry, email: entry, time: entry } } },
+      })
+      expect(tree.getByTestId(testIdWithKey('SendingProofRequest'))).toBeTruthy()
+      expectNoOtherEffect()
+      errorSubscription.remove()
     })
 
     test('displays a proof request with multiple satisfying credentials', async () => {
