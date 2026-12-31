@@ -8,7 +8,7 @@ import {
 import { ClaimFormat, CredoError, DifPexInputDescriptorToCredentials, SubmissionEntryCredential } from '@credo-ts/core'
 import { DidCommProofState, DidCommRequestPresentationV2Message } from '@credo-ts/didcomm'
 import { useIsFocused } from '@react-navigation/native'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceEventEmitter, FlatList, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -323,7 +323,9 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
     [retrievedCredentials]
   )
 
-  useEffect(() => {
+  // A layout effect so the cleanup runs during the commit. A passive one runs later, and an old
+  // lookup could answer in between, before it is marked stale.
+  useLayoutEffect(() => {
     // A check started for other credentials must not set the answer.
     let isStale = false
 

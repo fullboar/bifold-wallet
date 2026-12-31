@@ -10,7 +10,7 @@ import {
 import mockRNCNetInfo from '@react-native-community/netinfo/jest/netinfo-mock'
 import { useNavigation } from '@react-navigation/native'
 import '@testing-library/jest-native'
-import { act, cleanup, render, within } from '@testing-library/react-native'
+import { act, cleanup, render, waitFor, within } from '@testing-library/react-native'
 import lodash from 'lodash'
 import React, { PropsWithChildren, useMemo } from 'react'
 import { DeviceEventEmitter, EmitterSubscription } from 'react-native'
@@ -30,8 +30,18 @@ import networkContext from '../contexts/network'
 
 jest.mock('react-native/Libraries/EventEmitter/NativeEventEmitter')
 jest.mock('@react-native-community/netinfo', () => mockRNCNetInfo)
+const mockCardCommitted = jest.fn()
+const mockCardEffectsRan = jest.fn()
 // The cards look up bundles too. Without them every lookup is the screen's own check.
-jest.mock('../../src/components/misc/CredentialCardGen', () => ({ __esModule: true, default: () => null }))
+jest.mock('../../src/components/misc/CredentialCardGen', () => {
+  const { useEffect, useLayoutEffect } = jest.requireActual('react')
+  const Card = ({ credDefId }: { credDefId?: string }) => {
+    useLayoutEffect(() => mockCardCommitted(credDefId))
+    useEffect(() => mockCardEffectsRan(credDefId))
+    return null
+  }
+  return { __esModule: true, default: Card }
+})
 jest.useFakeTimers({ legacyFakeTimers: true })
 
 const logMessage = '[ProofRequest] Could not check every credential for sensitive attributes'
@@ -89,6 +99,14 @@ const bundleFlagging = (names: string[]) => ({
   bundle: { bundle: { flaggedAttributes: names.map((name) => ({ name })) } },
 })
 
+const unreadableBundle = {
+  bundle: {
+    get captureBase(): never {
+      throw new Error('Capture Base must be defined')
+    },
+  },
+}
+
 type Lookup = { resolve: (overlay: object) => void; reject: (error: Error) => void }
 
 describe('proof request sensitive information warning', () => {
@@ -103,6 +121,7 @@ describe('proof request sensitive information warning', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockCardCommitted.mockReset()
     lookups.clear()
     synchronousFailures.clear()
     logger = new MockLogger()
@@ -251,6 +270,14 @@ describe('proof request sensitive information warning', () => {
     expect(warning(tree)).not.toBeNull()
   })
 
+  test('a flag on the second credential shows the warning while the first is still pending', async () => {
+    const tree = await renderRequest([locker, library])
+
+    await flag(library, [library.attribute])
+
+    expect(warning(tree)).not.toBeNull()
+  })
+
   test('no flagged attribute, apart from one behind a predicate, shows no warning', async () => {
     const tree = await renderRequest([locker, library], library)
 
@@ -293,6 +320,36 @@ describe('proof request sensitive information warning', () => {
     await flag(garden, [garden.attribute])
     await flag(locker, [])
 
+    expect(warning(tree)).not.toBeNull()
+  })
+
+  test('an answer that lands between a commit and its effects cannot clear the warning', async () => {
+    const tree = await renderRequest([locker])
+    await flag(locker, [locker.attribute])
+    await changeCredentials(tree, [library])
+
+    let answeredBeforeEffects: boolean | undefined
+    let hasAnswered = false
+    mockCardCommitted.mockImplementation((credDefId) => {
+      // The card mounts again on later renders, and only its first commit matters.
+      if (credDefId === garden.credentialDefinitionId && !hasAnswered) {
+        hasAnswered = true
+        lookup(library).resolve(bundleFlagging([]))
+        queueMicrotask(() => {
+          answeredBeforeEffects = !mockCardEffectsRan.mock.calls.some(([id]) => id === credDefId)
+        })
+      }
+    })
+    share([garden])
+    // On real timers `waitFor` leaves `act`, so React yields between a commit and its effects, as in the app.
+    jest.useRealTimers()
+    tree.rerender(screen())
+    await waitFor(() => expect(lookups.has(lookupKey(garden))).toBe(true))
+    jest.useFakeTimers({ legacyFakeTimers: true })
+    await fail(garden, new Error('no bundle'))
+
+    // Without this the test would still pass if React stopped yielding there.
+    expect(answeredBeforeEffects).toBe(true)
     expect(warning(tree)).not.toBeNull()
   })
 
@@ -340,15 +397,19 @@ describe('proof request sensitive information warning', () => {
     expect(errorListener).not.toHaveBeenCalled()
   })
 
-  test('a failed check of new credentials leaves the warning showing', async () => {
+  test.each([
+    { name: 'a lookup that fails', settle: () => fail(garden, new Error('no bundle')) },
+    { name: 'a bundle that cannot be read', settle: () => answer(garden, unreadableBundle) },
+  ])('$name for new credentials leaves the warning showing', async ({ settle }) => {
     const tree = await renderRequest([locker])
     await flag(locker, [locker.attribute])
 
     await changeCredentials(tree, [garden])
-    await fail(garden, new Error('no bundle'))
+    await settle()
 
     expect(warning(tree)).not.toBeNull()
     expect(logger.warn.mock.calls).toEqual([[logMessage]])
+    expect(errorListener).not.toHaveBeenCalled()
   })
 
   test('a partly failed check of new credentials leaves the warning showing', async () => {
@@ -367,13 +428,7 @@ describe('proof request sensitive information warning', () => {
     const tree = await renderRequest([locker, library, garden])
 
     await fail(locker, new Error('no bundle'))
-    await answer(library, {
-      bundle: {
-        get captureBase(): never {
-          throw new Error('Capture Base must be defined')
-        },
-      },
-    })
+    await answer(library, unreadableBundle)
     await flag(garden, [garden.attribute])
 
     expect(warning(tree)).not.toBeNull()
