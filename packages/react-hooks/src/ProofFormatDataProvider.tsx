@@ -1,10 +1,12 @@
 import type { Agent } from '@credo-ts/core'
 import type { PropsWithChildren } from 'react'
+import { RecordNotFoundError } from '@credo-ts/core'
 import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
-import { useState, createContext, useContext, useEffect, useCallback } from 'react'
+import { useState, createContext, useContext, useEffect } from 'react'
 import * as React from 'react'
 
 import { recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
+import { bufferUntilLoaded, resultOrder } from './recordState'
 import { BifoldAgent } from './agent'
 
 type FormatReturn = Awaited<ReturnType<BifoldAgent['didcomm']['proofs']['getFormatData']>>
@@ -49,6 +51,37 @@ const removeRecord = (record: DidCommProofExchangeRecord, state: FormattedProofD
   }
 }
 
+const upsertRecord = (record: ProofFormatData, state: FormattedProofDataState): FormattedProofDataState =>
+  state.formattedData.some((r) => r.id === record.id) ? updateRecord(record, state) : addRecord(record, state)
+
+// Resolves undefined when the record was deleted before its data could be read.
+const fetchProofInformation = async (
+  agent: Agent,
+  record: DidCommProofExchangeRecord
+): Promise<ProofFormatData | undefined> => {
+  try {
+    const formatData = await agent.modules.didcomm.proofs.getFormatData(record.id)
+    return { ...formatData, id: record.id }
+  } catch (error) {
+    if (error instanceof RecordNotFoundError) return undefined
+    throw error
+  }
+}
+
+const fetchAllProofInformation = async (
+  records: DidCommProofExchangeRecord[],
+  fetchOne: (record: DidCommProofExchangeRecord) => Promise<ProofFormatData | undefined>,
+  isActive: () => boolean
+): Promise<ProofFormatData[]> => {
+  const formattedData: Array<ProofFormatData> = []
+  for (const record of records) {
+    if (!isActive()) break
+    const formatData = await fetchOne(record)
+    if (formatData) formattedData.push(formatData)
+  }
+  return formattedData
+}
+
 const ProofFormatDataContext = createContext<FormattedProofDataState | undefined>(undefined)
 
 export const useProofsFormatData = () => {
@@ -79,47 +112,52 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
     loading: true,
   })
 
-  const setInitialState = useCallback(async () => {
+  useEffect(() => {
     if (!agent) {
       setState({ formattedData: [], loading: true })
       return
     }
-    const records = await agent.modules.didcomm.proofs.getAll()
-    const formattedData: Array<ProofFormatData> = []
-    for (const record of records) {
-      const formatData = await agent.modules.didcomm.proofs.getFormatData(record.id)
-      formattedData.push({ ...formatData, id: record.id })
+
+    let active = true
+    const changes = bufferUntilLoaded(setState)
+    const order = resultOrder()
+
+    // The first load fetches through this too. What it applies replays over the read, after any older
+    // refresh that was queued before it.
+    const refresh = async (record: DidCommProofExchangeRecord) => {
+      const number = order.next()
+      const formatData = await fetchProofInformation(agent, record)
+      const claimed = active && order.claim(record.id, number)
+      if (claimed && formatData) changes.apply((current) => upsertRecord(formatData, current))
+      return formatData
     }
-    setState({ formattedData, loading: false })
-  }, [agent])
 
-  useEffect(() => {
-    void setInitialState()
-  }, [setInitialState])
+    const proofAdded$ = recordsAddedByType(agent, DidCommProofExchangeRecord).subscribe(refresh)
 
-  useEffect(() => {
-    if (!agent || state.loading) return
+    const proofUpdate$ = recordsUpdatedByType(agent, DidCommProofExchangeRecord).subscribe(refresh)
 
-    const proofAdded$ = recordsAddedByType(agent, DidCommProofExchangeRecord).subscribe(async (record) => {
-      const formatData = await agent.modules.didcomm.proofs.getFormatData(record.id)
-      setState(addRecord({ ...formatData, id: record.id }, state))
+    const proofRemove$ = recordsRemovedByType(agent, DidCommProofExchangeRecord).subscribe((record) => {
+      order.claim(record.id, order.next())
+      changes.apply((current) => removeRecord(record, current))
     })
 
-    const proofUpdate$ = recordsUpdatedByType(agent, DidCommProofExchangeRecord).subscribe(async (record) => {
-      const formatData = await agent.modules.didcomm.proofs.getFormatData(record.id)
-      setState(updateRecord({ ...formatData, id: record.id }, state))
+    const load = async () => {
+      const records = await agent.modules.didcomm.proofs.getAll()
+      const formattedData = await fetchAllProofInformation(records, refresh, () => active)
+      if (active) changes.loaded({ formattedData, loading: false })
+    }
+    void load().catch((error) => {
+      changes.discard()
+      throw error
     })
-
-    const proofRemove$ = recordsRemovedByType(agent, DidCommProofExchangeRecord).subscribe((record) =>
-      setState(removeRecord(record, state))
-    )
 
     return () => {
+      active = false
       proofAdded$.unsubscribe()
       proofUpdate$.unsubscribe()
       proofRemove$.unsubscribe()
     }
-  }, [state, agent])
+  }, [agent])
 
   return <ProofFormatDataContext.Provider value={state}>{children}</ProofFormatDataContext.Provider>
 }

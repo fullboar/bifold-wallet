@@ -3,10 +3,11 @@ import type { QuestionAnswerRecord, QuestionAnswerStateChangedEvent } from '@cre
 import type { PropsWithChildren } from 'react'
 
 import { QuestionAnswerApi, QuestionAnswerEventTypes, QuestionAnswerModule } from '@credo-ts/question-answer'
-import { createContext, useState, useEffect, useContext, useMemo, useCallback } from 'react'
+import { createContext, useState, useEffect, useContext, useMemo } from 'react'
 import * as React from 'react'
 
 import { useIsModuleRegistered } from './recordUtils'
+import { bufferUntilLoaded } from './recordState'
 
 interface QuestionAnswerContextInterface {
   loading: boolean
@@ -48,47 +49,46 @@ const QuestionAnswerProvider: React.FC<PropsWithChildren<Props>> = ({ agent, chi
     loading: true,
   })
 
-  const setInitialState = useCallback(async () => {
+  useEffect(() => {
     if (!agent || !isRegistered) {
       setQuestionAnswerState({ questionAnswerMessages: [], loading: true })
       return
     }
-    const questAnswerApi = agent.dependencyManager.resolve(QuestionAnswerApi)
-    const questionAnswerMessages = await questAnswerApi.getAll()
 
-    setQuestionAnswerState({ questionAnswerMessages, loading: false })
-  }, [agent, isRegistered])
-
-  useEffect(() => {
-    setInitialState()
-  }, [setInitialState])
-
-  useEffect(() => {
-    if (!agent || !isRegistered || questionAnswerState.loading) return
+    let active = true
+    const changes = bufferUntilLoaded(setQuestionAnswerState)
 
     const listener = (event: QuestionAnswerStateChangedEvent) => {
-      const newQuestionAnswerState = [...questionAnswerState.questionAnswerMessages]
-      const index = newQuestionAnswerState.findIndex(
-        (questionAnswerMessage) => questionAnswerMessage.id === event.payload.questionAnswerRecord.id
-      )
-      if (index > -1) {
-        newQuestionAnswerState[index] = event.payload.questionAnswerRecord
-      } else {
-        newQuestionAnswerState.unshift(event.payload.questionAnswerRecord)
-      }
+      const record = event.payload.questionAnswerRecord
+      changes.apply((current) => {
+        const messages = [...current.questionAnswerMessages]
+        const index = messages.findIndex((questionAnswerMessage) => questionAnswerMessage.id === record.id)
+        if (index > -1) {
+          messages[index] = record
+        } else {
+          messages.unshift(record)
+        }
 
-      setQuestionAnswerState({
-        loading: questionAnswerState.loading,
-        questionAnswerMessages: newQuestionAnswerState,
+        return { loading: current.loading, questionAnswerMessages: messages }
       })
     }
 
     agent.events.on(QuestionAnswerEventTypes.QuestionAnswerStateChanged, listener)
 
+    const load = async () => {
+      const questionAnswerMessages = await agent.dependencyManager.resolve(QuestionAnswerApi).getAll()
+      if (active) changes.loaded({ questionAnswerMessages, loading: false })
+    }
+    void load().catch((error) => {
+      changes.discard()
+      throw error
+    })
+
     return () => {
+      active = false
       agent.events.off(QuestionAnswerEventTypes.QuestionAnswerStateChanged, listener)
     }
-  }, [questionAnswerState, agent, isRegistered])
+  }, [agent, isRegistered])
 
   return <QuestionAnswerContext.Provider value={questionAnswerState}>{children}</QuestionAnswerContext.Provider>
 }
