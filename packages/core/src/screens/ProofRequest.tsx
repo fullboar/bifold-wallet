@@ -1,4 +1,3 @@
-import { Attribute, Predicate } from '@bifold/oca/build/legacy'
 import { useConnectionById, useProofById } from '@bifold/react-hooks'
 import {
   AnonCredsCredentialsForProofRequest,
@@ -7,14 +6,8 @@ import {
   DidCommRequestPresentationV1Message,
 } from '@credo-ts/anoncreds'
 import { ClaimFormat, CredoError, DifPexInputDescriptorToCredentials, SubmissionEntryCredential } from '@credo-ts/core'
-import {
-  CredentialRecordBinding,
-  DidCommCredentialExchangeRecord,
-  DidCommProofState,
-  DidCommRequestPresentationV2Message,
-} from '@credo-ts/didcomm'
+import { DidCommProofState, DidCommRequestPresentationV2Message } from '@credo-ts/didcomm'
 import { useIsFocused } from '@react-navigation/native'
-import moment from 'moment'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceEventEmitter, FlatList, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
@@ -37,26 +30,27 @@ import { useTour } from '../contexts/tour/tour-context'
 import { useOutOfBandByConnectionId } from '../hooks/connections'
 import { useOutOfBandByReceivedInvitationId } from '../hooks/oob'
 import { useAllCredentialsForProof } from '../hooks/proofs'
+import {
+  arePredicatesSatisfied,
+  getActiveCredentials,
+  getChosenCredentialIds,
+  getChosenMatches,
+  getCredentialFields,
+  getCredentialsByOwnership,
+  getShareBlockers,
+  hasMatchForEveryItem,
+  hasRevocationOffense,
+  isShareBlocked,
+} from '../state/proof-request/rules'
 import { AttestationEventTypes } from '../types/attestation'
 import { CredentialProvisioningEventTypes } from '../types/auto-credential'
 import { BifoldError } from '../types/error'
 import { Screens, Stacks, TabStacks } from '../types/navigators'
-import {
-  CredentialDataForProof,
-  ProofCredentialAttributes,
-  ProofCredentialItems,
-  ProofCredentialPredicates,
-} from '../types/proof-items'
+import { CredentialDataForProof, ProofCredentialItems } from '../types/proof-items'
 import { ModalUsage } from '../types/remove'
 import { useAppAgent } from '../utils/agent'
 import { DescriptorMetadata } from '../utils/anonCredsProofRequestMapper'
-import {
-  evaluatePredicates,
-  Fields,
-  getConnectionName,
-  getCredentialDefinitionIdForRecord,
-  getCredentialSchemaIdForRecord,
-} from '../utils/helpers'
+import { evaluatePredicates, Fields, getConnectionName } from '../utils/helpers'
 import { testIdWithKey } from '../utils/testable'
 
 import CredentialCardGen from '../components/misc/CredentialCardGen'
@@ -277,44 +271,6 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
     }
   }, [agent, proof, t])
 
-  const containsRevokedCreds = (
-    credExRecords: DidCommCredentialExchangeRecord[],
-    fields: {
-      [key: string]: Attribute[] & Predicate[]
-    }
-  ): boolean => {
-    const revList = credExRecords.map((cred) => {
-      return {
-        id: cred.credentials.map((item) => item.credentialRecordId),
-        revocationDate: cred.revocationNotification?.revocationDate,
-      }
-    })
-
-    return revList.some((item) => {
-      // no revocation date means it's not revoked, leave early
-      if (!item.revocationDate) {
-        return false
-      }
-      const revDate = moment(item.revocationDate)
-      return item.id.some((id) => {
-        return Object.keys(fields).some((key) => {
-          const dateIntervals = fields[key]
-            ?.filter((attr) => attr.credentialId === id)
-            .map((attr) => {
-              return {
-                to: attr.nonRevoked?.to !== undefined ? moment.unix(attr.nonRevoked.to) : undefined,
-                from: attr.nonRevoked?.from !== undefined ? moment.unix(attr.nonRevoked.from) : undefined,
-              }
-            })
-          return dateIntervals?.some(
-            (inter) =>
-              (inter.to !== undefined && inter.to > revDate) || (inter.from !== undefined && inter.from > revDate)
-          )
-        })
-      })
-    })
-  }
-
   useEffect(() => {
     setLoading(true)
     const credPromise = async () => {
@@ -342,98 +298,17 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
       setLoading(false)
       setDescriptorMetadata(descriptorMetadata)
 
-      // Credentials that satisfy the proof request
-      let credList: string[] = []
-      if (selectedCredentials.length > 0) {
-        credList = selectedCredentials
-      } else {
-        // we only want one of each satisfying credential
-        groupedProof.forEach((item: any) => {
-          const credId = item.altCredentials?.[0]
-          if (credId && !credList.includes(credId)) {
-            credList.push(credId)
-          }
-        })
-      }
+      const credentialIds = getChosenCredentialIds(groupedProof, selectedCredentials)
+      setRetrievedCredentials(getChosenMatches(retrievedCredentials, credentialIds))
 
-      const formatCredentials = (
-        retrievedItems: Record<string, (AnonCredsRequestedAttributeMatch | AnonCredsRequestedPredicateMatch)[]>,
-        credList: string[]
-      ) => {
-        return Object.keys(retrievedItems)
-          .map((key) => {
-            return {
-              [key]: retrievedItems[key].filter((attr) => credList.includes(attr.credentialId)),
-            }
-          })
-          .reduce((prev, curr) => {
-            return {
-              ...prev,
-              ...curr,
-            }
-          }, {})
-      }
-
-      const selectRetrievedCredentials: AnonCredsCredentialsForProofRequest | undefined = retrievedCredentials
-        ? {
-            ...retrievedCredentials,
-            attributes: formatCredentials(retrievedCredentials.attributes, credList) as Record<
-              string,
-              AnonCredsRequestedAttributeMatch[]
-            >,
-            predicates: formatCredentials(retrievedCredentials.predicates, credList) as Record<
-              string,
-              AnonCredsRequestedPredicateMatch[]
-            >,
-          }
-        : undefined
-
-      setRetrievedCredentials(selectRetrievedCredentials)
-
-      const activeCreds = groupedProof.filter((item: any) => credList.includes(item.credId))
+      const activeCreds = getActiveCredentials(groupedProof, credentialIds)
       setActiveCreds(activeCreds)
 
-      const unpackCredToField = (
-        credentials: (ProofCredentialAttributes & ProofCredentialPredicates)[]
-      ): { [key: string]: Attribute[] & Predicate[] } => {
-        return credentials.reduce((prev, current) => {
-          return { ...prev, [current.credId]: current.attributes ?? current.predicates ?? [] }
-        }, {})
-      }
-
-      const userCredentials: ProofCredentialItems[] = []
-      const missingCredentials: ProofCredentialItems[] = []
-      const schemaIds = new Set(
-        fullCredentials
-          .map((fullCredential: DidCommCredentialExchangeRecord) => getCredentialSchemaIdForRecord(fullCredential))
-          .filter((id) => id !== null)
-      )
-      const credDefIds = new Set(
-        fullCredentials
-          .map((fullCredential: DidCommCredentialExchangeRecord) => getCredentialDefinitionIdForRecord(fullCredential))
-          .filter((id) => id !== null)
-      )
-      activeCreds.forEach((cred) => {
-        const isMissing = !schemaIds.has(cred.schemaId ?? '') && !credDefIds.has(cred.credDefId ?? '')
-        const isUserCredential = schemaIds.has(cred.schemaId ?? '') || credDefIds.has(cred.credDefId ?? '')
-
-        if (isMissing && !cred.credExchangeRecord) {
-          missingCredentials.push(cred)
-        }
-
-        if (isUserCredential || cred.credExchangeRecord) {
-          userCredentials.push(cred)
-        }
-      })
+      const { userCredentials, missingCredentials } = getCredentialsByOwnership(activeCreds, fullCredentials)
       setUserCredentials(userCredentials)
       setMissingCredentials(missingCredentials)
 
-      // Check for revoked credentials
-      const records = fullCredentials.filter((record: DidCommCredentialExchangeRecord) =>
-        record.credentials.some((cred: CredentialRecordBinding) => credList.includes(cred.credentialRecordId))
-      )
-      const foundRevocationOffense = containsRevokedCreds(records, unpackCredToField(activeCreds))
-      setRevocationOffense(foundRevocationOffense)
+      setRevocationOffense(hasRevocationOffense(fullCredentials, credentialIds, activeCreds))
     }
 
     credPromise()
@@ -443,10 +318,7 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
   const toggleCancelModalVisible = useCallback(() => setCancelModalVisible((prev) => !prev), [])
 
   const getCredentialsFields = useCallback(
-    (): Fields => ({
-      ...retrievedCredentials?.attributes,
-      ...retrievedCredentials?.predicates,
-    }),
+    (): Fields => getCredentialFields(retrievedCredentials),
     [retrievedCredentials]
   )
 
@@ -475,16 +347,10 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
     })
   }, [activeCreds, bundleResolver])
 
-  const hasAvailableCredentials = useMemo(() => {
-    const fields = getCredentialsFields()
-
-    return !!retrievedCredentials && Object.values(fields).every((c) => c.length > 0)
-  }, [retrievedCredentials, getCredentialsFields])
+  const hasAvailableCredentials = useMemo(() => hasMatchForEveryItem(retrievedCredentials), [retrievedCredentials])
 
   const hasSatisfiedPredicates = useCallback(
-    (fields: Fields, credId?: string) => {
-      return activeCreds.flatMap((item) => evaluatePredicates(fields, credId)(item)).every((p) => p.satisfied)
-    },
+    (fields: Fields, credId?: string) => arePredicatesSatisfied(activeCreds, fields, credId),
     [activeCreds]
   )
 
@@ -715,17 +581,15 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
   }, [navigation, proof, retrievedCredentials])
 
   const shareDisabledErrors = useMemo(() => {
-    return {
-      hasCredentialError: !hasAvailableCredentials,
-      hasSatisfiedPredicateError: !hasSatisfiedPredicates(getCredentialsFields()),
-      hasRevokedOffense: revocationOffense,
-      hasProofStateReceivedError: proof?.state !== DidCommProofState.RequestReceived,
-    }
+    return getShareBlockers({
+      hasMatchForEveryItem: hasAvailableCredentials,
+      arePredicatesSatisfied: hasSatisfiedPredicates(getCredentialsFields()),
+      hasRevocationOffense: revocationOffense,
+      proofState: proof?.state,
+    })
   }, [hasAvailableCredentials, hasSatisfiedPredicates, getCredentialsFields, revocationOffense, proof])
 
-  const isShareDisabled = useMemo(() => {
-    return Object.values(shareDisabledErrors).some((value) => value)
-  }, [shareDisabledErrors])
+  const isShareDisabled = useMemo(() => isShareBlocked(shareDisabledErrors), [shareDisabledErrors])
 
   // True while any background credential workflow (attestation or just-in-time
   // provisioning) is in progress — used to show the loading overlay and hide
