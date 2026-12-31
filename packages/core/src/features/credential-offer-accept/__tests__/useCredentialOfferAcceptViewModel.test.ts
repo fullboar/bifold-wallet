@@ -213,6 +213,18 @@ describe('useCredentialOfferAcceptViewModel', () => {
     expectDone()
   })
 
+  test('confirmation only is delivered whatever the record says', async () => {
+    const hook = await mount({ confirmationOnly: true })
+
+    expect(hook.result.current.isDelivered).toBe(true)
+    expect(jest.getTimerCount()).toBe(0)
+    expect(fillCredentialMetadata).not.toHaveBeenCalled()
+
+    close(hook)
+
+    expectDone()
+  })
+
   test('confirmation only still restores a delivered record', async () => {
     current = record(DidCommCredentialState.Done)
     await mount({ confirmationOnly: true })

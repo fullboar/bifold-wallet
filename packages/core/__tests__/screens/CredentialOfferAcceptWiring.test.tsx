@@ -31,18 +31,18 @@ describe('what the accept screen is wired to', () => {
   let current: DidCommCredentialExchangeRecord
   let context: MainContainer
 
-  const acceptScreen = () => (
+  const acceptScreen = (visible = true) => (
     <CustomBasicAppContext container={context}>
-      <CredentialOfferAccept visible={true} credentialId="offer-being-accepted" />
+      <CredentialOfferAccept visible={visible} credentialId="offer-being-accepted" />
     </CustomBasicAppContext>
   )
 
   // The helper swaps the logger while rendering, so it is only the screen's logger afterwards.
   const logger = () => context.resolve(TOKENS.UTIL_LOGGER)
 
-  const deliver = async (tree: RenderAPI) => {
+  const deliver = async (tree: RenderAPI, visible = true) => {
     current = record(DidCommCredentialState.CredentialReceived)
-    tree.rerender(acceptScreen())
+    tree.rerender(acceptScreen(visible))
     await settle()
   }
 
@@ -96,6 +96,18 @@ describe('what the accept screen is wired to', () => {
     await settle()
 
     expect(ensureCredentialMetadata).toHaveBeenCalledTimes(1)
+  })
+
+  test('restores a credential that arrives before the screen is ever shown', async () => {
+    const tree = render(acceptScreen(false))
+    await settle()
+    expect(ensureCredentialMetadata).not.toHaveBeenCalled()
+
+    await deliver(tree, false)
+
+    const { agent } = jest.mocked(useAgent).mock.results[0].value
+    expect(ensureCredentialMetadata).toHaveBeenCalledTimes(1)
+    expect(ensureCredentialMetadata).toHaveBeenCalledWith(current, agent, undefined, logger())
   })
 
   test('a failed restore is logged, and the credential still shows as added', async () => {
