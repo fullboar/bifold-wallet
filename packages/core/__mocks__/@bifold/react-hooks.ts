@@ -433,6 +433,7 @@ const mockProofModule = {
   getCredentialsForRequest: jest.fn(),
   acceptRequest: jest.fn(),
   declineRequest: jest.fn(),
+  sendProblemReport: jest.fn(),
   getFormatData: jest.fn(),
   findRequestMessage: jest.fn().mockReturnValue(Promise.resolve(null)),
   requestProof: jest.fn(),
