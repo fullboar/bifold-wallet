@@ -19,6 +19,18 @@ const existing = (versionInfo = {}) => ({ 'dist-tags': { latest: '0.0.0' }, vers
 const staged = () => ({ 'dist-tags': { latest: STAGE }, versions: { [STAGE]: {} } })
 const appears = (name, packages) => (packages[name] = existing())
 
+function fakeFetch(packages, urls, answer) {
+  return async (url) => {
+    urls.push(url)
+    const path = url.replace('https://registry.npmjs.org/', '').replace('?write=true', '')
+    const name = path.replace('-/package/', '').replace('/dist-tags', '').replaceAll('%2F', '/')
+    if (answer?.(name)) return answer(name)
+    if (!packages[name]) return { status: 404 }
+    const body = path.startsWith('-/') ? packages[name]['dist-tags'] : packages[name]
+    return { status: 200, json: async () => structuredClone(body) }
+  }
+}
+
 // Records every npm call, with the manifest it would publish, and serves a registry that follows them.
 // `publishing` decides what a real publish does; by default the name is there at once.
 function fakeNpm(initial = {}, { answer, publishing = appears, whoami = () => {} } = {}) {
@@ -40,16 +52,7 @@ function fakeNpm(initial = {}, { answer, publishing = appears, whoami = () => {}
     if (args[0] === 'deprecate') deprecate(args[1], args[2])
     if (manifest && !args.includes('--dry-run')) publishing(manifest.name, packages)
   }
-  const fetch = async (url) => {
-    urls.push(url)
-    const path = url.replace('https://registry.npmjs.org/', '').replace('?write=true', '')
-    const name = path.replace('-/package/', '').replace('/dist-tags', '').replaceAll('%2F', '/')
-    if (answer?.(name)) return answer(name)
-    if (!packages[name]) return { status: 404 }
-    const body = path.startsWith('-/') ? packages[name]['dist-tags'] : packages[name]
-    return { status: 200, json: async () => structuredClone(body) }
-  }
-  return { calls, urls, packages, run, fetch }
+  return { calls, urls, packages, run, fetch: fakeFetch(packages, urls, answer) }
 }
 
 // Records each wait. `onWait` gets the count so far, to change the registry between looks.
