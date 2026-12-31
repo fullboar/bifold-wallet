@@ -25,64 +25,64 @@ jest.mock('react-native-logs', () => ({
 
 jest.mock('@credo-ts/core', () => ({
   LogLevel: {
-    test: 0,
-    trace: 1,
-    debug: 2,
-    info: 3,
-    warn: 4,
-    error: 5,
-    fatal: 6,
-    off: 7,
+    Test: 0,
+    Trace: 1,
+    Debug: 2,
+    Info: 3,
+    Warn: 4,
+    Error: 5,
+    Fatal: 6,
+    Off: 7,
   },
 }))
 
 jest.mock(
   '@bifold/core',
   () => ({
-  BifoldLogger: class BifoldLogger {},
-  AbstractBifoldLogger: class AbstractBifoldLogger {
-    public logLevel = 2 // LogLevel.Debug
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    protected _log: any
-    protected _config = {
-      levels: {
-        test: 0,
-        trace: 0,
-        debug: 0,
-        info: 1,
-        warn: 2,
-        error: 3,
-        fatal: 4,
-      },
-      severity: 'debug',
-      async: true,
-      dateFormat: 'time',
-      printDate: false,
-    }
+    BifoldLogger: class BifoldLogger {},
+    AbstractBifoldLogger: class AbstractBifoldLogger {
+      public logLevel = 2 // LogLevel.Debug
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      protected _log: any
+      protected _config = {
+        levels: {
+          test: 0,
+          trace: 0,
+          debug: 0,
+          info: 1,
+          warn: 2,
+          error: 3,
+          fatal: 4,
+        },
+        severity: 'debug',
+        async: true,
+        dateFormat: 'time',
+        printDate: false,
+      }
 
-    public isEnabled(logLevel: number): boolean {
-      return logLevel >= this.logLevel
-    }
+      public isEnabled(logLevel: number): boolean {
+        return logLevel >= this.logLevel
+      }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
-    public report(_bifoldError: any): void {
-      // Mock implementation
-    }
-  },
-  BifoldError: class BifoldError {
-    title: string
-    description: string
-    code: number
-    message: string
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
+      public report(_bifoldError: any): void {
+        // Mock implementation
+      }
+    },
+    BifoldError: class BifoldError {
+      title: string
+      description: string
+      code: number
+      message: string
 
-    constructor(title: string, description: string, message: string, code: number) {
-      this.title = title
-      this.description = description
-      this.code = code
-      this.message = message
-    }
-  },
-}),
+      constructor(title: string, description: string, message: string, code: number) {
+        this.title = title
+        this.description = description
+        this.code = code
+        this.message = message
+      }
+    },
+  }),
   { virtual: true }
 )
 
@@ -93,8 +93,9 @@ jest.mock('../transports', () => ({
 
 // Import after mocks to ensure they're applied
 import { RemoteLogger, RemoteLoggerEventTypes } from '../logger'
-import { lokiTransport } from '../transports'
+import { consoleTransport, lokiTransport } from '../transports'
 import { BifoldError } from '@bifold/core'
+import { LogLevel } from '@credo-ts/core'
 
 describe('RemoteLogger', () => {
   // Mock references for better test readability
@@ -433,6 +434,97 @@ describe('RemoteLogger', () => {
     })
   })
 
+  describe('log level', () => {
+    let mockLogInstance: Record<'debug' | 'info' | 'warn' | 'error', jest.Mock>
+
+    beforeEach(() => {
+      mockLogInstance = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+      mockCreateLogger.mockReturnValue(mockLogInstance)
+    })
+
+    it('should drop messages below the level given in the options', () => {
+      const remoteLogger = new RemoteLogger({ logLevel: LogLevel.Warn })
+
+      remoteLogger.info('info message')
+      remoteLogger.warn('warn message')
+
+      expect(mockLogInstance.info).not.toHaveBeenCalled()
+      expect(mockLogInstance.warn).toHaveBeenCalledWith({ message: 'warn message', data: undefined, error: undefined })
+    })
+
+    it('should drop warn messages when the level is Error', () => {
+      const remoteLogger = new RemoteLogger({ logLevel: LogLevel.Error })
+
+      remoteLogger.warn('warn message')
+      remoteLogger.error('error message')
+
+      expect(mockLogInstance.warn).not.toHaveBeenCalled()
+      expect(mockLogInstance.error).toHaveBeenCalledWith({
+        message: 'error message',
+        data: undefined,
+        error: undefined,
+      })
+    })
+
+    it('should drop messages below the level set with setLogLevel', () => {
+      const remoteLogger = new RemoteLogger({})
+      remoteLogger.setLogLevel(LogLevel.Info)
+
+      remoteLogger.debug('debug message')
+      remoteLogger.info('info message')
+
+      expect(mockLogInstance.debug).not.toHaveBeenCalled()
+      expect(mockLogInstance.info).toHaveBeenCalledWith({ message: 'info message', data: undefined, error: undefined })
+    })
+
+    it('should log everything while remote logging is on and restore the level after', () => {
+      const remoteLogger = new RemoteLogger({ lokiUrl: 'http://localhost:3100', logLevel: LogLevel.Warn })
+
+      remoteLogger.remoteLoggingEnabled = true
+      remoteLogger.debug('while enabled')
+      remoteLogger.remoteLoggingEnabled = false
+      remoteLogger.debug('debug after disabled')
+      remoteLogger.info('info after disabled')
+      remoteLogger.warn('warn after disabled')
+
+      expect(mockLogInstance.debug).toHaveBeenCalledTimes(1)
+      expect(mockLogInstance.debug).toHaveBeenCalledWith({
+        message: 'while enabled',
+        data: undefined,
+        error: undefined,
+      })
+      expect(mockLogInstance.info).not.toHaveBeenCalled()
+      expect(mockLogInstance.warn).toHaveBeenCalledWith({
+        message: 'warn after disabled',
+        data: undefined,
+        error: undefined,
+      })
+    })
+
+    it('should apply a level set while remote logging is on only after it is turned off', () => {
+      const remoteLogger = new RemoteLogger({})
+
+      remoteLogger.remoteLoggingEnabled = true
+      remoteLogger.setLogLevel(LogLevel.Error)
+      remoteLogger.debug('while enabled')
+      remoteLogger.remoteLoggingEnabled = false
+      remoteLogger.warn('warn after disabled')
+      remoteLogger.error('error after disabled')
+
+      expect(mockLogInstance.debug).toHaveBeenCalledWith({
+        message: 'while enabled',
+        data: undefined,
+        error: undefined,
+      })
+      expect(mockLogInstance.warn).not.toHaveBeenCalled()
+      expect(mockLogInstance.error).toHaveBeenCalledWith({
+        message: 'error after disabled',
+        data: undefined,
+        error: undefined,
+      })
+    })
+  })
+
   describe('report method', () => {
     let remoteLogger: RemoteLogger
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -502,6 +594,19 @@ describe('RemoteLogger', () => {
             lokiUrl: 'http://localhost:3100',
             lokiLabels: { app: 'test', session_id: expect.any(String) },
           },
+          severity: 'debug',
+        })
+      )
+    })
+
+    it('should configure logger with console transport only after remote logging is turned off', () => {
+      const remoteLogger = new RemoteLogger({ lokiUrl: 'http://localhost:3100', lokiLabels: { app: 'test' } })
+      remoteLogger.remoteLoggingEnabled = true
+      remoteLogger.remoteLoggingEnabled = false
+      expect(mockCreateLogger).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          transport: [consoleTransport],
+          transportOptions: {},
         })
       )
     })

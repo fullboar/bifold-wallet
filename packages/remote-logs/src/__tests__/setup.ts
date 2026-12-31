@@ -1,11 +1,12 @@
 // Global test setup for React Native testing environment
 
 // Mock React Native batched bridge for native module compatibility
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-(global as any).__fbBatchedBridgeConfig = {
-  remoteModuleConfig: [],
-  localModulesConfig: [],
-}
+Object.assign(global, {
+  __fbBatchedBridgeConfig: {
+    remoteModuleConfig: [],
+    localModulesConfig: [],
+  },
+})
 
 // Mock React Native core modules
 jest.mock('react-native', () => ({
@@ -55,9 +56,6 @@ jest.mock(
   }),
   { virtual: true }
 )
-
-// Silence React Native animations for testing
-jest.mock('react-native/Libraries/Animated/NativeAnimatedHelper', () => ({}), { virtual: true })
 
 // Global console configuration for tests
 global.console = {
