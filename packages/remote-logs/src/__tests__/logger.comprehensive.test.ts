@@ -39,50 +39,50 @@ jest.mock('@credo-ts/core', () => ({
 jest.mock(
   '@bifold/core',
   () => ({
-  BifoldLogger: class BifoldLogger {},
-  AbstractBifoldLogger: class AbstractBifoldLogger {
-    public logLevel = 2 // LogLevel.Debug
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    protected _log: any
-    protected _config = {
-      levels: {
-        test: 0,
-        trace: 0,
-        debug: 0,
-        info: 1,
-        warn: 2,
-        error: 3,
-        fatal: 4,
-      },
-      severity: 'debug',
-      async: true,
-      dateFormat: 'time',
-      printDate: false,
-    }
+    BifoldLogger: class BifoldLogger {},
+    AbstractBifoldLogger: class AbstractBifoldLogger {
+      public logLevel = 2 // LogLevel.Debug
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      protected _log: any
+      protected _config = {
+        levels: {
+          test: 0,
+          trace: 0,
+          debug: 0,
+          info: 1,
+          warn: 2,
+          error: 3,
+          fatal: 4,
+        },
+        severity: 'debug',
+        async: true,
+        dateFormat: 'time',
+        printDate: false,
+      }
 
-    public isEnabled(logLevel: number): boolean {
-      return logLevel >= this.logLevel
-    }
+      public isEnabled(logLevel: number): boolean {
+        return logLevel >= this.logLevel
+      }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
-    public report(_bifoldError: any): void {
-      // Mock implementation
-    }
-  },
-  BifoldError: class BifoldError {
-    title: string
-    description: string
-    code: number
-    message: string
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
+      public report(_bifoldError: any): void {
+        // Mock implementation
+      }
+    },
+    BifoldError: class BifoldError {
+      title: string
+      description: string
+      code: number
+      message: string
 
-    constructor(title: string, description: string, message: string, code: number) {
-      this.title = title
-      this.description = description
-      this.code = code
-      this.message = message
-    }
-  },
-}),
+      constructor(title: string, description: string, message: string, code: number) {
+        this.title = title
+        this.description = description
+        this.code = code
+        this.message = message
+      }
+    },
+  }),
   { virtual: true }
 )
 
@@ -474,7 +474,11 @@ describe('RemoteLogger', () => {
       remoteLogger.warn('warn after disabled')
 
       expect(mockLogInstance.debug).toHaveBeenCalledTimes(1)
-      expect(mockLogInstance.debug).toHaveBeenCalledWith({ message: 'while enabled', data: undefined, error: undefined })
+      expect(mockLogInstance.debug).toHaveBeenCalledWith({
+        message: 'while enabled',
+        data: undefined,
+        error: undefined,
+      })
       expect(mockLogInstance.info).not.toHaveBeenCalled()
       expect(mockLogInstance.warn).toHaveBeenCalledWith({
         message: 'warn after disabled',
