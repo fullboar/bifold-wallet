@@ -395,6 +395,13 @@ describe('hasRevocationOffense', () => {
       active: [item('a', { attributes: [attribute('a')] }), item('b', { attributes: [attribute('b', lateTo)] })],
       expected: false,
     },
+    {
+      name: 'an interval on the second attribute of a credential',
+      wallet: [revoked],
+      chosen: ['a'],
+      active: [item('a', { attributes: [attribute('a'), attribute('a', lateTo)] })],
+      expected: true,
+    },
   ])('$name: $expected', ({ wallet, chosen, active, expected }) => {
     expect(hasRevocationOffense(wallet, chosen, active)).toBe(expected)
   })
@@ -471,6 +478,13 @@ describe('arePredicatesSatisfied', () => {
     { name: 'no predicates', active: [noPredicates], values: fields, credId: undefined, expected: true },
     { name: 'all satisfied', active: [adult], values: fields, credId: undefined, expected: true },
     { name: 'one of several not satisfied', active: [mixed], values: fields, credId: undefined, expected: false },
+    {
+      name: 'a later credential not satisfied',
+      active: [adult, minor],
+      values: fields,
+      credId: undefined,
+      expected: false,
+    },
     {
       name: 'only the named credential, satisfied',
       active: [adult, minor],

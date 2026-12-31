@@ -203,6 +203,18 @@ describe('proof request screen rules', () => {
     expect(within(walletList).queryByText('passport_number')).toBeNull()
   })
 
+  test('a missing claim on its own is the only reason', async () => {
+    const tree = await renderRequest(missingClaimRequest)
+
+    await showDetails(tree)
+
+    expect(detailsMessage(tree)).toBe(
+      'ProofRequest.YouCantRespondReasons\n' +
+        '\n \u2022 ProofRequest.CredentialIsMissing' +
+        '\n\nProofRequest.PleaseAddress'
+    )
+  })
+
   test('a missing claim and an unsatisfied predicate are both given as reasons', async () => {
     const tree = await renderRequest(missingClaimAndPredicateRequest)
 
