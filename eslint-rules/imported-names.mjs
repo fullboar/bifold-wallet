@@ -6,12 +6,17 @@ export const importedName = (specifier) => {
   return name.name ?? name.value
 }
 
+export function staticString(node) {
+  if (node?.type === 'TemplateLiteral' && node.expressions.length === 0) return node.quasis[0].value.cooked
+  return typeof node?.value === 'string' ? node.value : undefined
+}
+
 // `member` is missing when the whole object is used.
 function accessOf(identifier) {
   const { parent } = identifier
   if (parent.type === 'MemberExpression' && parent.object === identifier) {
     const { property, computed } = parent
-    const member = computed ? property.value : property.name
+    const member = computed ? staticString(property) : property.name
     if (typeof member === 'string') return { node: parent, member }
   }
   if (parent.type === 'TSQualifiedName' && parent.left === identifier)

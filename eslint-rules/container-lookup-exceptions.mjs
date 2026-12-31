@@ -20,7 +20,7 @@ export default [
   'packages/core/src/components/record/RecordField.tsx TOKENS.UTIL_OCA_RESOLVER',
   'packages/core/src/components/record/RecordRemove.tsx TOKENS.UTIL_OCA_RESOLVER',
   'packages/core/src/components/views/HeaderWithBanner.tsx TOKENS.COMPONENT_NOTIFICATION_BANNER',
-  // These stay: this file is the container, and registering a default names its token.
+  // These stay: container-impl.ts is the container, and registering a default names its token.
   'packages/core/src/container-impl.ts TOKENS',
   'packages/core/src/container-impl.ts TOKENS.ATTESTATION_PROVIDER',
   'packages/core/src/container-impl.ts TOKENS.CACHE_CRED_DEFS',

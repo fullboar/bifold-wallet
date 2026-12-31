@@ -1,13 +1,8 @@
 import { listedUses, listMessages } from './exception-list.mjs'
-import { importedName } from './imported-names.mjs'
+import { importedName, staticString } from './imported-names.mjs'
 import exceptions from './navigation-import-exceptions.mjs'
 
 const isNavigation = (source) => source === '@react-navigation' || source.startsWith('@react-navigation/')
-
-function staticString(node) {
-  if (node?.type === 'TemplateLiteral' && node.expressions.length === 0) return node.quasis[0].value.cooked
-  return typeof node?.value === 'string' ? node.value : undefined
-}
 
 export default {
   meta: {
