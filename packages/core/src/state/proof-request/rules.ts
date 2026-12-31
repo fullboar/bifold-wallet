@@ -36,7 +36,7 @@ export enum ShareBlockReason {
   ProofNotInRequestReceived = 'proof-not-in-request-received',
 }
 
-// With nothing selected, each item contributes its first alternative.
+// An empty selection means the user has not picked, so default to one credential per item.
 export const getChosenCredentialIds = (
   groupedProof: ProofCredentialItems[],
   selectedCredentialIds: string[]
@@ -45,7 +45,6 @@ export const getChosenCredentialIds = (
   if (selectedCredentialIds.length > 0) {
     credList = selectedCredentialIds
   } else {
-    // we only want one of each satisfying credential
     groupedProof.forEach((item) => {
       const credId = item.altCredentials?.[0]
       if (credId && !credList.includes(credId)) {
@@ -94,7 +93,6 @@ export const getChosenMatches = (
     : undefined
 }
 
-// An id that matches no item is ignored.
 export const getActiveCredentials = (
   groupedProof: ProofCredentialItems[],
   credentialIds: string[]
@@ -152,7 +150,7 @@ const containsRevokedCreds = (
 ): boolean => {
   return credExRecords.some((record) => {
     const revocationDate = record.revocationNotification?.revocationDate
-    // no revocation date means it's not revoked, leave early
+    // no revocation date means it's not revoked
     if (!revocationDate) {
       return false
     }
@@ -181,7 +179,7 @@ export const hasRevocationOffense = (
   return containsRevokedCreds(records, unpackCredToField(activeCredentials))
 }
 
-// Nothing retrieved means no fields.
+// Callers ask before anything is retrieved, so that gives no fields.
 export const getCredentialFields = (retrieved: AnonCredsCredentialsForProofRequest | undefined): Fields => ({
   ...retrieved?.attributes,
   ...retrieved?.predicates,
