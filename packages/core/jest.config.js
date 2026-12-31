@@ -14,6 +14,8 @@ module.exports = {
     '^@verifiables/request-converter$': '<rootDir>/node_modules/@verifiables/request-converter/dist/index.js',
     'react-i18next': '<rootDir>/__mocks__/react-i18next.ts',
     '^uuid$': require.resolve('uuid'),
+    // Each Credo package has its own copy here, and names registered in one are unknown to the others.
+    '^class-transformer$': require.resolve('class-transformer'),
     '^@bifold/oca$': '<rootDir>/../oca/src/index.ts',
     '^@bifold/verifier$': '<rootDir>/../verifier/src/index.ts',
   },

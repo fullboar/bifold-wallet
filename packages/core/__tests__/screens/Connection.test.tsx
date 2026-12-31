@@ -289,25 +289,20 @@ describe('Connection Screen', () => {
       expectProofRequest(tree, proofId)
     })
 
+    test('the proof request with no connection is tied to its proof by thread id', async () => {
+      const oob = await agent!.modules.didcomm.oob.findById('548ee21c-5b98-4eeb-8fe0-5a5019a5f4a5')
+      const proof = useProofById('5658ee3f-04dc-487a-8524-3e070c820b8e')
+
+      expect(oob!.getTags().invitationRequestsThreadIds).toEqual([proof!.threadId])
+    })
+
     test('a proof request with no connection is shown and goes nowhere', async () => {
-      const record = await agent!.modules.didcomm.oob.findById('548ee21c-5b98-4eeb-8fe0-5a5019a5f4a5')
-      // The fixture's request loses its thread id under Jest, so nothing else ties the proof to it (#59).
-      const tags = record!.getTags()
-      const getTags = jest
-        .spyOn(record!, 'getTags')
-        .mockReturnValue({ ...tags, invitationRequestsThreadIds: ['dbc57c37-63b8-40ed-bb14-4b58e86db4ec'] })
-      findOob.mockClear()
       answerProofLookups('5658ee3f-04dc-487a-8524-3e070c820b8e')
+      const tree = await connect('548ee21c-5b98-4eeb-8fe0-5a5019a5f4a5')
 
-      try {
-        const tree = await connect('548ee21c-5b98-4eeb-8fe0-5a5019a5f4a5')
-
-        expectProofRequest(tree, '5658ee3f-04dc-487a-8524-3e070c820b8e')
-        await later()
-        expectProofRequest(tree, '5658ee3f-04dc-487a-8524-3e070c820b8e')
-      } finally {
-        getTags.mockRestore()
-      }
+      expectProofRequest(tree, '5658ee3f-04dc-487a-8524-3e070c820b8e')
+      await later()
+      expectProofRequest(tree, '5658ee3f-04dc-487a-8524-3e070c820b8e')
     })
   })
 })
