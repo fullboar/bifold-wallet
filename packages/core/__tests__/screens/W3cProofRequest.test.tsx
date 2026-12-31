@@ -15,6 +15,7 @@ import mockRNCNetInfo from '@react-native-community/netinfo/jest/netinfo-mock'
 import { useNavigation } from '@react-navigation/native'
 import '@testing-library/jest-native'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
+import lodash from 'lodash'
 import React from 'react'
 import { DeviceEventEmitter } from 'react-native'
 
@@ -30,6 +31,7 @@ import {
   difPexCredentialsForRequest2,
   testPresentationDefinition1,
   testW3cCredentialRecord,
+  testW3cCredentialRecord2,
 } from './fixtures/w3c-proof-request'
 import { useCredentials } from '../../__mocks__/@bifold/react-hooks'
 import { BasicAppContext } from '../helpers/app'
@@ -124,6 +126,61 @@ describe('displays a proof request screen', () => {
       protocolVersion: 'v1',
     })
 
+    const lastingConnection = new DidCommConnectionRecord({
+      id: 'lasting-connection',
+      outOfBandId: 'bc37583b-cee1-43aa-96f4-b7087b71fbc5', // aries.vc.verify in the shared react-hooks mock
+      role: DidCommDidExchangeRole.Requester,
+      state: DidCommDidExchangeState.Completed,
+    })
+
+    const lastingProofRequest = new DidCommProofExchangeRecord({
+      connectionId: lastingConnection.id,
+      state: DidCommProofState.RequestReceived,
+      role: DidCommProofRole.Prover,
+      threadId: 'lasting-thread',
+      protocolVersion: 'v1',
+    })
+
+    // The email descriptor matches a different record, so each descriptor has to submit its own.
+    const recordFor: Record<string, typeof testW3cCredentialRecord> = {
+      age: testW3cCredentialRecord,
+      email: testW3cCredentialRecord2,
+      time: testW3cCredentialRecord,
+    }
+
+    const [emailMatch] = anonCredsCredentialsForProofRequest.attributes.email
+    const distinctMatches: AnonCredsCredentialsForProofRequest = {
+      ...anonCredsCredentialsForProofRequest,
+      attributes: {
+        ...anonCredsCredentialsForProofRequest.attributes,
+        email: [
+          {
+            ...emailMatch,
+            credentialId: testW3cCredentialRecord2.id,
+            credentialInfo: {
+              ...emailMatch.credentialInfo,
+              credentialId: testW3cCredentialRecord2.id,
+              attributes: { email: 'test2@email.com' },
+            },
+          },
+        ],
+      },
+    }
+
+    // Copies, so that a change made in place cannot also change what the tests expect.
+    const copyOfCredentialsForRequest = () => ({
+      ...difPexCredentialsForRequest,
+      requirements: difPexCredentialsForRequest.requirements.map((requirement) => ({
+        ...requirement,
+        submissionEntry: requirement.submissionEntry.map((entry) => ({
+          ...entry,
+          verifiableCredentials: [
+            { claimFormat: ClaimFormat.LdpVc, credentialRecord: recordFor[entry.inputDescriptorId].clone() },
+          ],
+        })),
+      })),
+    })
+
     const attributeBase = {
       referent: '',
       schemaId: '',
@@ -207,12 +264,13 @@ describe('displays a proof request screen', () => {
     test.each([
       { over: 'no connection', proof: testProofRequest, deleted: [] },
       { over: 'a one-time connection', proof: oneTimeProofRequest, deleted: [[oneTimeConnection.id]] },
+      { over: 'a lasting connection', proof: lastingProofRequest, deleted: [] },
     ])('sharing over $over sends the record listed for each descriptor', async ({ proof, deleted }) => {
       const { agent } = useAgent()
       jest.mocked(useProofById).mockReturnValue(proof)
       jest
         .mocked(useConnectionById)
-        .mockImplementation((id: string) => (id === oneTimeConnection.id ? oneTimeConnection : undefined))
+        .mockImplementation((id: string) => [oneTimeConnection, lastingConnection].find((record) => record.id === id))
       const acceptRequest = jest.mocked(agent!.modules.didcomm.proofs.acceptRequest)
 
       // @ts-expect-error this method will be replaced with a mock which does have this method
@@ -221,12 +279,13 @@ describe('displays a proof request screen', () => {
       })
 
       // @ts-expect-error this method will be replaced with a mock which does have this method
-      agent?.proofs.getCredentialsForRequest.mockResolvedValue({
-        proofFormats: { presentationExchange: difPexCredentialsForRequest },
-      })
+      agent?.proofs.getCredentialsForRequest.mockImplementation(async () => ({
+        proofFormats: { presentationExchange: copyOfCredentialsForRequest() },
+      }))
 
-      // @ts-expect-error this method will be replaced with a mock which does have this method
-      getCredentialsForAnonCredsProofRequest.mockResolvedValue(anonCredsCredentialsForProofRequest)
+      jest
+        .mocked(getCredentialsForAnonCredsProofRequest)
+        .mockImplementation(async () => lodash.cloneDeep(distinctMatches))
 
       const parentNavigate = jest.fn()
       const ownNavigate = jest.fn()
@@ -263,11 +322,17 @@ describe('displays a proof request screen', () => {
         fireEvent.press(tree.getByTestId(testIdWithKey('Share')))
       })
 
-      const entry = [{ claimFormat: ClaimFormat.JwtVc, credentialRecord: testW3cCredentialRecord }]
+      const entryFor = (descriptorId: string) => [
+        { claimFormat: ClaimFormat.JwtVc, credentialRecord: recordFor[descriptorId] },
+      ]
       expect(acceptRequest).toHaveBeenCalledTimes(1)
       expect(acceptRequest).toHaveBeenCalledWith({
         proofExchangeRecordId: proof.id,
-        proofFormats: { presentationExchange: { credentials: { age: entry, email: entry, time: entry } } },
+        proofFormats: {
+          presentationExchange: {
+            credentials: { age: entryFor('age'), email: entryFor('email'), time: entryFor('time') },
+          },
+        },
       })
       expect(deleteById.mock.calls).toEqual(deleted)
       expect(tree.getByTestId(testIdWithKey('SendingProofRequest'))).toBeTruthy()

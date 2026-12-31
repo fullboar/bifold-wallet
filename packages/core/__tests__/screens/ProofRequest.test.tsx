@@ -17,6 +17,7 @@ import mockRNCNetInfo from '@react-native-community/netinfo/jest/netinfo-mock'
 import { useNavigation } from '@react-navigation/native'
 import '@testing-library/jest-native'
 import { cleanup, fireEvent, render, waitFor, act } from '@testing-library/react-native'
+import lodash from 'lodash'
 import React from 'react'
 import { DeviceEventEmitter, EmitterSubscription } from 'react-native'
 import { ProofRequestsStackParams, Screens, Stacks, TabStacks } from '../../src/types/navigators'
@@ -731,7 +732,8 @@ describe('displays a proof request screen', () => {
         getCredentialsForRequest.mockImplementation(
           async ({ proofExchangeRecordId }: { proofExchangeRecordId: string }) => {
             expectKnownProof(proofExchangeRecordId)
-            return { proofFormats: { indy } } as any
+            // A copy, so that a change made in place cannot also change what the tests expect.
+            return { proofFormats: { indy: lodash.cloneDeep(indy) } } as any
           }
         )
 
@@ -864,10 +866,21 @@ describe('displays a proof request screen', () => {
       })
 
       test('a failed share reports error 1027, closes the pending modal and can be retried', async () => {
-        acceptRequest.mockRejectedValueOnce(new Error('share failed'))
+        let rejectShare: (reason: Error) => void = () => {}
+        acceptRequest.mockImplementationOnce(
+          () =>
+            new Promise<never>((_resolve, reject) => {
+              rejectShare = reject
+            })
+        )
         const tree = await renderRequest(oneTimeProofRequest)
 
         await press(tree, 'Share')
+
+        expect(shown(tree, 'SendingProofRequest')).toBe(true)
+        expect(errors).toHaveLength(0)
+
+        await act(async () => rejectShare(new Error('share failed')))
 
         expect(errors).toHaveLength(1)
         expect(errors[0]).toMatchObject({
@@ -1087,12 +1100,31 @@ describe('displays a proof request screen', () => {
         expect(errors).toHaveLength(0)
         expectNoNavigation()
 
+        await showRecord(tree, inState(testProofRequest, DidCommProofState.Declined))
+        expectNoNavigation()
+
         await press(tree, 'Done')
 
         expectHomeOnce()
         expect(sendProblemReport).toHaveBeenCalledTimes(1)
         expect(declineRequest).toHaveBeenCalledTimes(1)
         expectNoOperation(sendProblemReport, declineRequest)
+      })
+
+      test('cancelling over a lasting connection keeps the connection', async () => {
+        retrieveCredentials(unanswerable)
+        const tree = await renderRequest(connectedProofRequest)
+
+        await press(tree, 'Cancel')
+
+        expect(sendProblemReport).toHaveBeenCalledTimes(1)
+        expect(sendProblemReport).toHaveBeenCalledWith(problemReportOf(connectedProofRequest))
+        expect(declineRequest).toHaveBeenCalledTimes(1)
+        expect(declineRequest).toHaveBeenCalledWith({ proofExchangeRecordId: connectedProofRequest.id })
+        expect(sendProblemReport.mock.invocationCallOrder[0]).toBeLessThan(declineRequest.mock.invocationCallOrder[0])
+        expectNoOperation(sendProblemReport, declineRequest)
+        expect(errors).toHaveLength(0)
+        expectNoNavigation()
       })
 
       test('cancelling over a one-time connection then deletes that connection', async () => {
