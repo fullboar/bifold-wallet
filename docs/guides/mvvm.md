@@ -86,6 +86,7 @@ Review has to catch:
 - any added line in the list that isn't a moved or renamed file's old line with its new path;
 - an `eslint-disable` comment for `bifold/no-container-lookups`, a wider exemption or a new `ignores`;
 - a new token declared in `container-api.ts`;
+- a token named through its group outside `useServices`, such as `SCREEN_TOKENS.X` in a `resolve` call or a default registration;
 - a lookup added in a navigator, or a file that isn't a navigator placed in `navigators/`;
 - a container passed in as an argument and resolved with a string, such as `resolve('config')`, or a variable;
 - `MainContainer.TOKENS`, a namespace, dynamic or type-level import, `export *`, or a local copy of the token strings.
