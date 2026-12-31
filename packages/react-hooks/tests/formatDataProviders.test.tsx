@@ -12,7 +12,7 @@ import {
 import CredentialFormatDataProvider, { useCredentialsFormatData } from '../src/CredentialFormatDataProvider'
 import ProofFormatDataProvider, { useProofsFormatData } from '../src/ProofFormatDataProvider'
 
-import { fakeAgent, FakeAgent, notFound, renderProvider, settle } from './helpers'
+import { fakeAgent, FakeAgent, notFound, renderProvider, settle, surfacedErrors } from './helpers'
 
 interface Case {
   name: string
@@ -178,6 +178,40 @@ describe.each(cases)('$name', ({ Provider, useData, make }) => {
       await finish(1, 'v2')
 
       expect(listed()).toEqual(['a:v3'])
+    })
+
+    it.each(['newer', 'older'])(
+      'keeps the older data when the newer fetch fails, with the %s fetch settling first',
+      async (first) => {
+        const surfaced = surfacedErrors()
+        const { fake, finish, listed } = await loaded()
+        await settle(() => fake.save(make('a')))
+        await settle(() => fake.update(make('a')))
+        const failure = new Error('fetch failed')
+        const failNewer = () => settle(() => fake.fetches[1].reject(failure))
+
+        if (first === 'newer') await failNewer()
+        await finish(0)
+        if (first === 'older') await failNewer()
+        surfaced.restore()
+
+        expect(listed()).toEqual(['a:v1'])
+        expect(surfaced.errors).toEqual([failure])
+      }
+    )
+
+    it('drops an older fetch once a newer one finds the record deleted', async () => {
+      const { fake, finish, listed } = await loaded()
+      await settle(() => fake.save(make('a')))
+      await settle(() => fake.update(make('a')))
+
+      await settle(() => {
+        fake.deleteFromStorage('a')
+        fake.fetches[1].reject(notFound('a'))
+      })
+      await finish(0)
+
+      expect(listed()).toEqual([])
     })
   })
 

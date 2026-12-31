@@ -8,7 +8,7 @@ import { QuestionAnswerEventTypes, QuestionAnswerModule } from '@credo-ts/questi
 import { EventEmitter as NodeEventEmitter } from 'events'
 import React, { act } from 'react'
 import { create } from 'react-test-renderer'
-import { Subject } from 'rxjs'
+import { Observable, Subject } from 'rxjs'
 
 export const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 actEnvironment.IS_REACT_ACT_ENVIRONMENT = true
@@ -28,6 +28,42 @@ export const deferred = <T,>() => {
     reject = onReject
   })
   return { promise, resolve, reject }
+}
+
+// Collects the errors a provider leaves unhandled, which Jest would otherwise fail the test on: the
+// first read's through `catch`, an event's through what its listener returns. Call before rendering.
+export const surfacedErrors = () => {
+  const errors: unknown[] = []
+  const collect = (error: unknown) => errors.push(error)
+
+  const catchOriginal = Promise.prototype.catch
+  const catches = jest.spyOn(Promise.prototype, 'catch').mockImplementation(function (this: Promise<unknown>, onError) {
+    const chained = catchOriginal.call(this, onError)
+    catchOriginal.call(chained, collect)
+    return chained
+  })
+
+  const subscribeOriginal = Observable.prototype.subscribe
+  const subscriptions = jest.spyOn(Observable.prototype, 'subscribe').mockImplementation(function (
+    this: Observable<unknown>,
+    observer
+  ) {
+    if (typeof observer !== 'function') return subscribeOriginal.call(this, observer)
+
+    const listener = observer as (value: unknown) => unknown
+    return subscribeOriginal.call(this, (value) => {
+      const result = listener(value)
+      if (result instanceof Promise) catchOriginal.call(result, collect)
+    })
+  })
+
+  return {
+    errors,
+    restore: () => {
+      catches.mockRestore()
+      subscriptions.mockRestore()
+    },
+  }
 }
 
 interface EventRecord {
