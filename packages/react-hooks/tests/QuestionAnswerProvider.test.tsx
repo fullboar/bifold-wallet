@@ -7,7 +7,7 @@ import {
 
 import QuestionAnswerProvider, { useQuestionAnswer } from '../src/QuestionAnswerProvider'
 
-import { fakeAgent, renderProvider, settle } from './helpers'
+import { fakeAgent, renderProvider, settle, surfacedErrors } from './helpers'
 
 const question = (id: string, state = QuestionAnswerState.QuestionReceived) =>
   new QuestionAnswerRecord({
@@ -98,6 +98,52 @@ describe('QuestionAnswerProvider', () => {
     unmount()
 
     expect(fake.listenerCount()).toBe(0)
+  })
+
+  describe('a first read that fails', () => {
+    const loadFailed = 'QuestionAnswerProvider: first load failed'
+    let surfaced: ReturnType<typeof surfacedErrors>
+    beforeEach(() => {
+      surfaced = surfacedErrors()
+    })
+    afterEach(() => surfaced.restore())
+
+    it('is logged, surfaces nothing and leaves the list empty and loading', async () => {
+      const { fake, latest } = setup()
+
+      await settle(() => fake.reads[0].reject(new Error('read failed')))
+      await settle(() => fake.questionAnswerChanged(question('a')))
+
+      expect(latest.current).toEqual({ loading: true, questionAnswerMessages: [] })
+      expect(fake.logger.error.mock.calls).toEqual([[loadFailed, { error: 'Error' }]])
+      expect(surfaced.errors).toEqual([])
+    })
+
+    it("clears the previous agent's list when the next agent's first read fails", async () => {
+      const { latest, load, setAgent } = setup()
+      await load(question('a'))
+      const next = fakeAgent()
+      setAgent(next)
+
+      await settle(() => next.reads[0].reject(new Error('read failed')))
+
+      expect(latest.current).toEqual({ loading: true, questionAnswerMessages: [] })
+      expect(next.logger.error.mock.calls).toEqual([[loadFailed, { error: 'Error' }]])
+    })
+
+    it('does not log a read that fails after its agent was replaced', async () => {
+      const { fake, setAgent, listed } = setup()
+      const next = fakeAgent()
+      setAgent(next)
+      await settle(() => next.reads[0].resolve([question('b')]))
+
+      await settle(() => fake.reads[0].reject(new Error('read failed')))
+
+      expect(listed()).toEqual(['b:question-received'])
+      expect(fake.logger.error).not.toHaveBeenCalled()
+      expect(next.logger.error).not.toHaveBeenCalled()
+      expect(surfaced.errors).toEqual([])
+    })
   })
 
   it('stays empty and loading without its module', () => {

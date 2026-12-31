@@ -20,8 +20,9 @@ import ConnectionProvider, { useConnections } from '../src/ConnectionProvider'
 import CredentialProvider, { useCredentials } from '../src/CredentialProvider'
 import ProofProvider, { useProofs } from '../src/ProofProvider'
 import * as recordState from '../src/recordState'
+import { logReadFailure } from '../src/recordUtils'
 
-import { actEnvironment, fakeAgent, renderProvider, settle, surfacedErrors } from './helpers'
+import { actEnvironment, AskarError, fakeAgent, MARKER, renderProvider, settle, surfacedErrors } from './helpers'
 
 type Version = 'old' | 'new'
 
@@ -100,7 +101,9 @@ const cases: Case[] = [
   },
 ]
 
-describe.each(cases)('$name', ({ Provider, from, useRecords, make, versionOf }) => {
+describe.each(cases)('$name', ({ name, Provider, from, useRecords, make, versionOf }) => {
+  const loadFailed = `${name}: first load failed`
+
   const setup = () => {
     const fake = fakeAgent()
     const { latest, setAgent } = renderProvider(Provider, useRecords, fake)
@@ -246,6 +249,95 @@ describe.each(cases)('$name', ({ Provider, from, useRecords, make, versionOf }) 
       expect(fake.listenerCount()).toBe(0)
     })
   })
+
+  describe('a first read that fails', () => {
+    let surfaced: ReturnType<typeof surfacedErrors>
+    beforeEach(() => {
+      surfaced = surfacedErrors()
+    })
+    afterEach(() => surfaced.restore())
+
+    it('is logged, surfaces nothing and leaves the list empty and loading', async () => {
+      const { fake, latest, listed } = setup()
+
+      await settle(() => fake.reads[0].reject(new Error('read failed')))
+      await settle(() => fake.save(make('a')))
+
+      expect(latest.current.loading).toBe(true)
+      expect(listed()).toEqual([])
+      expect(fake.logger.error.mock.calls).toEqual([[loadFailed, { error: 'Error' }]])
+      expect(surfaced.errors).toEqual([])
+    })
+
+    it("clears the previous agent's list when the next agent's first read fails", async () => {
+      const { latest, load, setAgent, listed } = setup()
+      await load(make('a'))
+      const next = fakeAgent()
+      setAgent(next)
+
+      await settle(() => next.reads[0].reject(new Error('read failed')))
+
+      expect(latest.current.loading).toBe(true)
+      expect(listed()).toEqual([])
+      expect(next.logger.error.mock.calls).toEqual([[loadFailed, { error: 'Error' }]])
+    })
+
+    it('does not log a read that fails after its agent was replaced', async () => {
+      const { fake, setAgent, listed } = setup()
+      const next = fakeAgent()
+      setAgent(next)
+      await settle(() => next.reads[0].resolve([make('b')]))
+
+      await settle(() => fake.reads[0].reject(new Error('read failed')))
+
+      expect(listed()).toEqual(['b:old'])
+      expect(fake.logger.error).not.toHaveBeenCalled()
+      expect(next.logger.error).not.toHaveBeenCalled()
+      expect(surfaced.errors).toEqual([])
+    })
+  })
+})
+
+describe('logReadFailure', () => {
+  it.each([
+    ['a plain error', new Error(MARKER), { error: 'Error' }],
+    [
+      'an Askar error wrapped by another',
+      new AskarError(new AskarError(undefined, 5)),
+      { error: 'AskarError', cause: 'AskarError', code: 5 },
+    ],
+    [
+      'a numeric code on another kind of error',
+      Object.assign(new TypeError(MARKER), { code: 5 }),
+      { error: 'TypeError' },
+    ],
+    ['an error with no cause', new AskarError(undefined, 2), { error: 'AskarError', code: 2 }],
+    ['a rejection that is not an error', MARKER, { error: 'unknown' }],
+    ['an error whose name was replaced', Object.assign(new Error(), { name: MARKER }), { error: 'Error' }],
+    [
+      'an error whose constructor was replaced',
+      Object.assign(new Error(), { constructor: { name: MARKER } }),
+      { error: 'Error' },
+    ],
+    [
+      'an error whose constructor was removed',
+      Object.assign(new Error(), { constructor: undefined }),
+      { error: 'Error' },
+    ],
+    [
+      'an Askar error whose code is not a number',
+      Object.assign(new AskarError(), { code: MARKER }),
+      { error: 'AskarError' },
+    ],
+    ['an Askar error whose cause is not an error', new AskarError(MARKER), { error: 'AskarError', cause: 'unknown' }],
+  ])('logs only class names and the Askar code of %s', (_, error, logged) => {
+    const fake = fakeAgent()
+
+    logReadFailure(fake.agent as never, 'warn', 'message', error)
+
+    expect(fake.logger.warn.mock.calls).toEqual([['message', logged]])
+    expect(JSON.stringify(fake.logger.warn.mock.calls)).not.toContain(MARKER)
+  })
 })
 
 describe('ConnectionProvider lifecycle', () => {
@@ -283,7 +375,7 @@ describe('ConnectionProvider lifecycle', () => {
     await settle(() => fake.save(connection('b')))
     surfaced.restore()
 
-    expect(surfaced.errors).toEqual([failure])
+    expect(surfaced.errors).toEqual([])
     expect(latest.current.loading).toBe(true)
 
     // Nothing calls `loaded` after a failure, so call it here to see what was held.

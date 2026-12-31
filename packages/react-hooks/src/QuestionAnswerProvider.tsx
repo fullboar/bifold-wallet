@@ -6,7 +6,7 @@ import { QuestionAnswerApi, QuestionAnswerEventTypes, QuestionAnswerModule } fro
 import { createContext, useState, useEffect, useContext, useMemo } from 'react'
 import * as React from 'react'
 
-import { useIsModuleRegistered } from './recordUtils'
+import { logReadFailure, useIsModuleRegistered } from './recordUtils'
 import { bufferUntilLoaded } from './recordState'
 
 interface QuestionAnswerContextInterface {
@@ -81,7 +81,9 @@ const QuestionAnswerProvider: React.FC<PropsWithChildren<Props>> = ({ agent, chi
     }
     void load().catch((error) => {
       changes.discard()
-      throw error
+      if (!active) return
+      setQuestionAnswerState({ questionAnswerMessages: [], loading: true })
+      logReadFailure(agent, 'error', 'QuestionAnswerProvider: first load failed', error)
     })
 
     return () => {

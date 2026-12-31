@@ -11,6 +11,7 @@ import {
   recordsUpdatedByType,
   removeRecord,
   updateRecord,
+  logReadFailure,
 } from './recordUtils'
 import { bufferUntilLoaded, upsertRecord } from './recordState'
 import { BifoldAgent } from './agent'
@@ -98,7 +99,9 @@ const ConnectionProvider: React.FC<PropsWithChildren<Props>> = ({ agent, childre
     }
     void load().catch((error) => {
       changes.discard()
-      throw error
+      if (!active) return
+      setState({ records: [], loading: true })
+      logReadFailure(agent, 'error', 'ConnectionProvider: first load failed', error)
     })
 
     return () => {
