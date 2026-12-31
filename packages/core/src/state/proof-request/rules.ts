@@ -133,47 +133,37 @@ export const getCredentialsByOwnership = (
   return { userCredentials, missingCredentials }
 }
 
+type CredentialFieldsById = { [key: string]: Attribute[] & Predicate[] }
+
+const isLaterThan = (seconds: number | undefined, instant: moment.Moment): boolean =>
+  seconds !== undefined && moment.unix(seconds) > instant
+
+const intervalReachesPast = ({ nonRevoked }: Attribute | Predicate, instant: moment.Moment): boolean =>
+  isLaterThan(nonRevoked?.to, instant) || isLaterThan(nonRevoked?.from, instant)
+
+const isRequestedPast = (fields: CredentialFieldsById, credentialId: string, instant: moment.Moment): boolean =>
+  Object.keys(fields).some((key) =>
+    fields[key]?.filter((attr) => attr.credentialId === credentialId).some((attr) => intervalReachesPast(attr, instant))
+  )
+
 const containsRevokedCreds = (
   credExRecords: DidCommCredentialExchangeRecord[],
-  fields: {
-    [key: string]: Attribute[] & Predicate[]
-  }
+  fields: CredentialFieldsById
 ): boolean => {
-  const revList = credExRecords.map((cred) => {
-    return {
-      id: cred.credentials.map((item) => item.credentialRecordId),
-      revocationDate: cred.revocationNotification?.revocationDate,
-    }
-  })
-
-  return revList.some((item) => {
+  return credExRecords.some((record) => {
+    const revocationDate = record.revocationNotification?.revocationDate
     // no revocation date means it's not revoked, leave early
-    if (!item.revocationDate) {
+    if (!revocationDate) {
       return false
     }
-    const revDate = moment(item.revocationDate)
-    return item.id.some((id) => {
-      return Object.keys(fields).some((key) => {
-        const dateIntervals = fields[key]
-          ?.filter((attr) => attr.credentialId === id)
-          .map((attr) => {
-            return {
-              to: attr.nonRevoked?.to !== undefined ? moment.unix(attr.nonRevoked.to) : undefined,
-              from: attr.nonRevoked?.from !== undefined ? moment.unix(attr.nonRevoked.from) : undefined,
-            }
-          })
-        return dateIntervals?.some(
-          (inter) =>
-            (inter.to !== undefined && inter.to > revDate) || (inter.from !== undefined && inter.from > revDate)
-        )
-      })
-    })
+    const revDate = moment(revocationDate)
+    return record.credentials.some((item) => isRequestedPast(fields, item.credentialRecordId, revDate))
   })
 }
 
 const unpackCredToField = (
   credentials: (ProofCredentialAttributes & ProofCredentialPredicates)[]
-): { [key: string]: Attribute[] & Predicate[] } => {
+): CredentialFieldsById => {
   return credentials.reduce((prev, current) => {
     return { ...prev, [current.credId]: current.attributes ?? current.predicates ?? [] }
   }, {})
