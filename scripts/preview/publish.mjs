@@ -165,7 +165,7 @@ function report(env, lines) {
 
 const partialPublish = (published, before, version) => [
   `## Publishing ${version} did not finish`,
-  `Published: ${published.join(', ') || 'none confirmed'}. The one that failed may have been published too.`,
+  `Published: ${published.join(', ') || 'none confirmed'}. A publish that failed may still have gone through.`,
   'Tags before this run:',
   ...PACKAGES.map(
     ({ name }) => `- ${name}: ${DIST_TAG} ${before[name]?.[DIST_TAG] ?? 'unset'}, latest ${before[name]?.latest}`
