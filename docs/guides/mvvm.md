@@ -2,11 +2,11 @@
 
 Read before building a new screen or feature in a package. New work uses MVVM. When editing existing code, follow the pattern in the file you're in; migrate to MVVM only when the issue asks for it.
 
-Reference implementation: none yet. The first reworked feature becomes it, and this guide is updated to cite it.
+Reference implementation: [`features/credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/), with [`screens/CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx) as its old-screen wrapper.
 
 ## Layout
 
-_Proposed._ A feature lives in `packages/core/src/features/<feature>/`, with its tests in `features/<feature>/__tests__/`. A test file outside a `__tests__` folder is built into `lib` and published. Existing tests live in `packages/core/__tests__/` and stay there.
+A feature lives in `packages/core/src/features/<feature>/`, with its tests in `features/<feature>/__tests__/`. A test file outside a `__tests__` folder is built into `lib` and published. Existing tests live in `packages/core/__tests__/` and stay there.
 
 ```
 features/credential-offer/
@@ -41,7 +41,7 @@ Conclusions computed from state (`isExpired`, a phase, which notice to show) do 
 
 - Name it `use<Feature>ViewModel`.
 - **It takes what it needs as arguments:** the record or id it works on, the services it calls, the state it reads, and the callbacks it reports through. Its dependencies are visible in its signature and checked by the compiler.
-- **Ambient services are the exception.** A ViewModel may get the logger and translations from their hooks, and a View may get the theme from its hook. Every feature needs these and none of them changes what the feature does, so passing them through every signature adds noise without adding information. A ViewModel may also read Credo records through the `@bifold/react-hooks` hooks that read them by id or as a list. That covers those hooks only: the agent, services and app state are still passed in. The list is these four. To add to it, change this guide. The logger's hook today is `useServices([TOKENS.UTIL_LOGGER])`, which lint allows anywhere.
+- **Ambient services are the exception.** A ViewModel may get the logger and translations from their hooks, and a View may get the theme from its hook. A View may also translate and announce its own fixed labels; text built from data comes from the ViewModel. Every feature needs these and none of them changes what the feature does, so passing them through every signature adds noise without adding information. A ViewModel may also read Credo records through the `@bifold/react-hooks` hooks that read them by id or as a list. That covers those hooks only: the agent, services and app state are still passed in. The list is these four. To add to it, change this guide. The logger's hook today is `useServices([TOKENS.UTIL_LOGGER])`, which lint allows anywhere.
 - **It never navigates.** It does not take `navigation` and does not import a route name. When something happens that the app may act on, it calls a callback: `onAccepted`, `onDeclined`, `onFailed`, `onOpenCredentialDetails`. See [`navigation.md`](navigation.md).
 - **It says when its result is final.** If the view shows progress before an operation finishes, the "accepted" callback fires when the operation has finished, not when the button was pressed.
 - **Where it needs an answer back, it asks and waits.** A step that returns a value into the feature, such as choosing a different credential, is a callback that returns a promise, not a navigation. The answer can be "cancelled", and it can arrive after the feature has finished; handle both.
@@ -77,7 +77,7 @@ A wallet can also replace the offer or proof screen and keep Bifold's connection
 
 ## Keeping the old screen working
 
-When an existing screen is reworked, it stays exported under its current name and becomes a wrapper: it calls the new ViewModel, renders the new View, and turns each callback into the navigation the old screen used to do. There is one copy of the logic. The "Old-screen wrapper" columns in [`feature-actions.md`](feature-actions.md) say what that is for each pilot screen.
+When an existing screen is reworked, it stays exported under its current name and becomes a wrapper: it renders the new View, which calls the new ViewModel, and it turns each callback into the navigation the old screen used to do. There is one copy of the logic. The "Old-screen wrapper" columns in [`feature-actions.md`](feature-actions.md) say what that is for each pilot screen.
 
 ## Container lookups
 
@@ -103,7 +103,7 @@ Review has to catch:
 
 ## Testing
 
-- **ViewModel:** `renderHook`, passing fakes for its services and callbacks. Cover every handler, every branch of each returned value, and every callback: when it fires and with what. No container, store provider or navigator is needed; if a test needs one, a dependency is being reached for, not passed in. For a ViewModel that reads records, mock the `@bifold/react-hooks` module; it needs no provider.
+- **ViewModel:** `renderHook`, passing fakes for its services and callbacks. Cover every handler, every branch of each returned value, and every callback: when it fires and with what. No container, store provider or navigator is needed; if a test needs one, a dependency is being reached for, not passed in. For a ViewModel that reads records, mock the `@bifold/react-hooks` module; it needs no provider. For a ViewModel that logs, mock `useServices` from `container-api` to return a fake logger.
 - **View:** mock the ViewModel module (`jest.mock('../use<Feature>ViewModel', ...)`) and assert rendering, `testID`s and that controls call the handlers. Business logic is tested in the ViewModel, not here.
 - **Wrapper:** for a reworked screen, the tests that pinned the old behaviour still pass unchanged.
 
