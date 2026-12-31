@@ -93,7 +93,7 @@ jest.mock('../transports', () => ({
 
 // Import after mocks to ensure they're applied
 import { RemoteLogger, RemoteLoggerEventTypes } from '../logger'
-import { lokiTransport } from '../transports'
+import { consoleTransport, lokiTransport } from '../transports'
 import { BifoldError } from '@bifold/core'
 import { LogLevel } from '@credo-ts/core'
 
@@ -505,20 +505,20 @@ describe('RemoteLogger', () => {
       const remoteLogger = new RemoteLogger({})
 
       remoteLogger.remoteLoggingEnabled = true
-      remoteLogger.setLogLevel(LogLevel.Warn)
+      remoteLogger.setLogLevel(LogLevel.Error)
       remoteLogger.debug('while enabled')
       remoteLogger.remoteLoggingEnabled = false
-      remoteLogger.info('info after disabled')
       remoteLogger.warn('warn after disabled')
+      remoteLogger.error('error after disabled')
 
       expect(mockLogInstance.debug).toHaveBeenCalledWith({
         message: 'while enabled',
         data: undefined,
         error: undefined,
       })
-      expect(mockLogInstance.info).not.toHaveBeenCalled()
-      expect(mockLogInstance.warn).toHaveBeenCalledWith({
-        message: 'warn after disabled',
+      expect(mockLogInstance.warn).not.toHaveBeenCalled()
+      expect(mockLogInstance.error).toHaveBeenCalledWith({
+        message: 'error after disabled',
         data: undefined,
         error: undefined,
       })
@@ -594,6 +594,19 @@ describe('RemoteLogger', () => {
             lokiUrl: 'http://localhost:3100',
             lokiLabels: { app: 'test', session_id: expect.any(String) },
           },
+          severity: 'debug',
+        })
+      )
+    })
+
+    it('should configure logger with console transport only after remote logging is turned off', () => {
+      const remoteLogger = new RemoteLogger({ lokiUrl: 'http://localhost:3100', lokiLabels: { app: 'test' } })
+      remoteLogger.remoteLoggingEnabled = true
+      remoteLogger.remoteLoggingEnabled = false
+      expect(mockCreateLogger).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          transport: [consoleTransport],
+          transportOptions: {},
         })
       )
     })
