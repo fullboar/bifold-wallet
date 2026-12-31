@@ -69,10 +69,16 @@ function main([base, head = 'HEAD']) {
   const baseFiles = filesAt(base)
   const headFiles = filesAt(head)
   const readList = (rev, list) => parseList(git('show', `${rev}:${list}`))
+  const isList = (file) => listFile.test(file)
   const problems = []
+  if (![...baseFiles, ...headFiles].some(isList)) {
+    problems.push(
+      `Found no exception list at ${base} or ${head}, so nothing was compared. If the last list is gone, remove this check.`
+    )
+  }
 
   // A list that only the base has was deleted, which adds nothing.
-  for (const list of [...headFiles].filter((file) => listFile.test(file))) {
+  for (const list of [...headFiles].filter(isList)) {
     const isNew = !baseFiles.has(list)
     const before = isNew ? [] : readList(base, list)
     const after = readList(head, list)

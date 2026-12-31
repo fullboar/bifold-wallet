@@ -99,7 +99,7 @@ test('the script compares a merge commit with its first parent', (t) => {
   Object.assign(env, { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' })
   const options = { cwd: directory, env, encoding: 'utf8', stdio: 'pipe' }
   const git = (...args) => execFileSync('git', args, options)
-  const check = (base) => spawnSync(process.execPath, [script, base], options)
+  const check = (...revisions) => spawnSync(process.execPath, [script, ...revisions], options)
   const commit = (list, ...lines) => {
     const file = path.join(directory, 'eslint-rules', `${list}-exceptions.mjs`)
     writeFileSync(file, `export default [\n${lines.map((line) => `  '${line}',\n`).join('')}]\n`)
@@ -116,6 +116,7 @@ test('the script compares a merge commit with its first parent', (t) => {
   git('config', 'user.email', 'test@example.invalid')
   git('config', 'commit.gpgsign', 'false')
   mkdirSync(path.join(directory, 'eslint-rules'))
+  writeFileSync(path.join(directory, 'b.ts'), '')
   commit('some', 'a.ts K1', 'b.ts K2', 'c.ts K3')
 
   git('checkout', '-b', 'feature')
@@ -140,6 +141,20 @@ test('the script compares a merge commit with its first parent', (t) => {
   const newList = check('main')
   assert.equal(newList.status, 1)
   assert.match(newList.stdout, /other-exceptions\.mjs:2: adds 'b\.ts K2'.*isn't on the base branch/)
+
+  git('checkout', '-b', 'move', 'main')
+  commit('some', 'c.ts K3', 'e.ts K2')
+  const swap = check('main')
+  assert.equal(swap.status, 1)
+  assert.match(swap.stdout, /adds 'e\.ts K2'.*removed for 'b\.ts', but that file still exists/)
+  git('mv', 'b.ts', 'e.ts')
+  git('commit', '-m', 'rename')
+  assert.equal(check('main').status, 0)
+
+  const emptyTree = git('mktree').trim()
+  const noLists = check(emptyTree, emptyTree)
+  assert.equal(noLists.status, 1)
+  assert.match(noLists.stdout, /^Found no exception list/)
 
   const unknown = check('no-such-revision')
   assert.notEqual(unknown.status, 0)
