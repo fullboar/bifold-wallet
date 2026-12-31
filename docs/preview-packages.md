@@ -28,7 +28,7 @@ With npm, use `--legacy-peer-deps`: some third-party peer ranges conflict, as th
 
 ## One-time setup (package owner)
 
-Do these in order. No npm token or repository secret is created. `publish.yaml`, the upstream release workflow, stays disabled.
+Do these in order. No npm token or secret is added to the repository or to GitHub. `npm login` in step 5 does save a token in `~/.npmrc` on your own machine, and step 7 removes it. `publish.yaml`, the upstream release workflow, stays disabled.
 
 1. Check that your npm account owns the `@fullboar` scope and has two-factor authentication on.
 
@@ -58,14 +58,30 @@ Do these in order. No npm token or repository secret is created. `publish.yaml`,
    npm install -g npm@11.19.1
    for name in react-hooks oca verifier core remote-logs react-native-attestation expo-attestation; do
      npm trust github "@fullboar/bifold-$name" --repo fullboar/bifold-wallet \
-       --file publish-preview.yaml --env npm-preview --allow-publish --yes
+       --file publish-preview.yaml --env npm-preview --allow-publish --yes || { echo "stopped at $name"; break; }
      sleep 2
    done
    ```
 
-   npm asks for two-factor authentication on the first one; choose to skip it for the next five minutes. The pause avoids npm's rate limit. Do not allow `npm dist-tag`. A new trusted publisher expires if nothing is published with it within two days, so go on to the next step soon.
+   npm asks for two-factor authentication on the first one; choose to skip it for the next five minutes. The pause avoids npm's rate limit. If it stops, fix the cause and run it again for the packages that are left. Then check all seven:
 
-7. Publish, then approve the `npm-preview` deployment on the run page.
+   ```sh
+   for name in react-hooks oca verifier core remote-logs react-native-attestation expo-attestation; do
+     echo "@fullboar/bifold-$name"
+     npm trust list "@fullboar/bifold-$name"
+     sleep 2
+   done
+   ```
+
+   Each must show repository `fullboar/bifold-wallet`, file `publish-preview.yaml`, environment `npm-preview` and the permission `publish`. Do not allow `npm dist-tag`. A new trusted publisher expires if nothing is published with it within two days, so go on to the publish soon.
+
+7. Log out, which removes the token from your machine.
+
+   ```sh
+   npm logout
+   ```
+
+8. Publish, then approve the `npm-preview` deployment on the run page.
 
    ```sh
    gh workflow run publish-preview.yaml --repo fullboar/bifold-wallet --ref main -f mode=publish
@@ -81,7 +97,7 @@ Do these in order. No npm token or repository secret is created. `publish.yaml`,
    done
    ```
 
-8. Install the published previews in an empty directory outside the repository, with `VERSION` set as above.
+9. Install the published previews in an empty directory outside the repository, with `VERSION` set as above.
 
    ```sh
    mkdir preview-check && cd preview-check
@@ -98,17 +114,19 @@ Do these in order. No npm token or repository secret is created. `publish.yaml`,
 
    Expect seven lines, one for each `@fullboar/bifold-*` package, and none that starts with `@bifold/`.
 
-9. Optional, after the first success: in each package's publishing access on npmjs.com, choose "Require two-factor authentication and disallow tokens".
+10. Optional, after the first success: in each package's publishing access on npmjs.com, choose "Require two-factor authentication and disallow tokens".
 
 ## Later runs
 
-Run step 4 to rehearse and step 7 to publish. Publishing works only from `main`.
+Run step 4 to rehearse and step 8 to publish. Publishing works only from `main`.
 
 ## After a partial failure
 
 A published version cannot be replaced. The run summary lists what was published and each package's tags before the run. Wallets pin exact versions, so a half-published version reaches nobody who has not been given it.
 
-- To publish again, choose "Re-run all jobs", which builds a new version from the same commit. If the fix is a newer commit on `main`, start a new run (step 7) instead. "Re-run failed jobs" reuses the old tarballs and is refused.
+The `npm dist-tag` and `npm trust` commands below need `npm login`; run `npm logout` when you have finished.
+
+- To publish again, choose "Re-run all jobs", which builds a new version from the same commit. If the fix is a newer commit on `main`, start a new run (step 8) instead. "Re-run failed jobs" reuses the old tarballs and is refused.
 - To put `pilot` back instead: `npm dist-tag add @fullboar/bifold-<package>@<previous version> pilot`. If it had no `pilot` before: `npm dist-tag rm @fullboar/bifold-<package> pilot`.
 - If `latest` moved: `npm dist-tag add @fullboar/bifold-<package>@0.0.0 latest`.
 - "Could not confirm" means the registry had not caught up. Check with `npm view @fullboar/bifold-<package> dist-tags` before doing anything.
