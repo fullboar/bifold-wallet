@@ -1,8 +1,10 @@
 import type { PropsWithChildren } from 'react'
+import { RecordNotFoundError } from '@credo-ts/core'
 import { DidCommCredentialExchangeRecord } from '@credo-ts/didcomm'
-import React, { useState, createContext, useContext, useEffect, useCallback } from 'react'
+import React, { useState, createContext, useContext, useEffect } from 'react'
 
 import { recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
+import { bufferUntilLoaded, resultOrder } from './recordState'
 import { BifoldAgent } from './agent'
 
 type FormatReturn = Awaited<ReturnType<BifoldAgent['didcomm']['credentials']['getFormatData']>>
@@ -49,6 +51,37 @@ const removeRecord = (recordId: string, state: FormattedDataState): FormattedDat
   }
 }
 
+const upsertRecord = (record: CredentialFormatData, state: FormattedDataState): FormattedDataState =>
+  state.formattedData.some((r) => r.id === record.id) ? updateRecord(record, state) : addRecord(record, state)
+
+// Resolves undefined when the record was deleted before its data could be read.
+const fetchCredentialInformation = async (
+  agent: BifoldAgent,
+  record: DidCommCredentialExchangeRecord
+): Promise<CredentialFormatData | undefined> => {
+  try {
+    const formatData = await agent.modules.didcomm.credentials.getFormatData(record.id)
+    return { ...formatData, id: record.id }
+  } catch (error) {
+    if (error instanceof RecordNotFoundError) return undefined
+    throw error
+  }
+}
+
+const fetchAllCredentialInformation = async (
+  records: DidCommCredentialExchangeRecord[],
+  fetchOne: (record: DidCommCredentialExchangeRecord) => Promise<CredentialFormatData | undefined>,
+  isActive: () => boolean
+): Promise<CredentialFormatData[]> => {
+  const formattedData: Array<CredentialFormatData> = []
+  for (const record of records) {
+    if (!isActive()) break
+    const formatData = await fetchOne(record)
+    if (formatData) formattedData.push(formatData)
+  }
+  return formattedData
+}
+
 const CredentialFormatDataContext = createContext<FormattedDataState | undefined>(undefined)
 
 export const useCredentialsFormatData = () => {
@@ -79,56 +112,52 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     loading: true,
   })
 
-  const fetchCredentialInformation = async (agent: BifoldAgent, record: DidCommCredentialExchangeRecord) => {
-    const formatData = await agent.modules.didcomm.credentials.getFormatData(record.id)
-
-    return { ...formatData, id: record.id }
-  }
-
-  const setInitialState = useCallback(async () => {
+  useEffect(() => {
     if (!agent) {
       setState({ formattedData: [], loading: true })
       return
     }
-    const records = await agent.modules.didcomm.credentials.getAll()
-    const formattedData: Array<CredentialFormatData> = []
-    for (const record of records) {
-      formattedData.push(await fetchCredentialInformation(agent, record))
+
+    let active = true
+    const changes = bufferUntilLoaded(setState)
+    const order = resultOrder()
+
+    // The first load fetches through this too. What it applies replays over the read, after any older
+    // refresh that was queued before it.
+    const refresh = async (record: DidCommCredentialExchangeRecord) => {
+      const number = order.next()
+      const formatData = await fetchCredentialInformation(agent, record)
+      const claimed = active && order.claim(record.id, number)
+      if (claimed && formatData) changes.apply((current) => upsertRecord(formatData, current))
+      return formatData
     }
-    setState({ formattedData, loading: false })
-  }, [agent])
 
-  useEffect(() => {
-    void setInitialState()
-  }, [setInitialState])
+    const credentialAdded$ = recordsAddedByType(agent, DidCommCredentialExchangeRecord).subscribe(refresh)
 
-  useEffect(() => {
-    if (!agent || state.loading) return
+    const credentialUpdate$ = recordsUpdatedByType(agent, DidCommCredentialExchangeRecord).subscribe(refresh)
 
-    const credentialAdded$ = recordsAddedByType(agent, DidCommCredentialExchangeRecord).subscribe(
-      async (record: DidCommCredentialExchangeRecord) => {
-        const formatData = await fetchCredentialInformation(agent, record)
-        setState(addRecord(formatData, state))
-      },
-    )
+    const credentialRemove$ = recordsRemovedByType(agent, DidCommCredentialExchangeRecord).subscribe((record) => {
+      order.claim(record.id, order.next())
+      changes.apply((current) => removeRecord(record.id, current))
+    })
 
-    const credentialUpdate$ = recordsUpdatedByType(agent, DidCommCredentialExchangeRecord).subscribe(
-      async (record: DidCommCredentialExchangeRecord) => {
-        const formatData = await fetchCredentialInformation(agent, record)
-        setState(updateRecord(formatData, state))
-      },
-    )
-
-    const credentialRemove$ = recordsRemovedByType(agent, DidCommCredentialExchangeRecord).subscribe((record) =>
-      setState(removeRecord(record.id, state)),
-    )
+    const load = async () => {
+      const records = await agent.modules.didcomm.credentials.getAll()
+      const formattedData = await fetchAllCredentialInformation(records, refresh, () => active)
+      if (active) changes.loaded({ formattedData, loading: false })
+    }
+    void load().catch((error) => {
+      changes.discard()
+      throw error
+    })
 
     return () => {
+      active = false
       credentialAdded$.unsubscribe()
       credentialUpdate$.unsubscribe()
       credentialRemove$.unsubscribe()
     }
-  }, [state, agent])
+  }, [agent])
 
   return <CredentialFormatDataContext.Provider value={state}>{children}</CredentialFormatDataContext.Provider>
 }
