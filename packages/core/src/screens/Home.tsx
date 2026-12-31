@@ -187,7 +187,7 @@ const Home: React.FC<HomeProps> = () => {
         ListHeaderComponent={() => <HomeHeaderView />}
         ListFooterComponent={() => <HomeFooterView />}
         data={notifications}
-        keyExtractor={(_, i) => i.toString()}
+        keyExtractor={(item, i) => ('id' in item && item.id ? `id:${item.type}:${item.id}` : `position:${i}`)}
         renderItem={({ item, index }) => (
           <View
             style={{

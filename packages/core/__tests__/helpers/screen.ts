@@ -19,6 +19,7 @@ type ScreenKey =
   | 'CredentialOnTheWay'
   | 'DismissCredentialOffer'
   | 'DismissOffer'
+  | 'DismissProofRecord'
   | 'Done'
   | 'HeaderText'
   | 'RemoveFromWallet'
