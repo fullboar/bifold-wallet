@@ -69,14 +69,14 @@ const fetchProofInformation = async (
 }
 
 const fetchAllProofInformation = async (
-  agent: Agent,
   records: DidCommProofExchangeRecord[],
+  fetchOne: (record: DidCommProofExchangeRecord) => Promise<ProofFormatData | undefined>,
   isActive: () => boolean
 ): Promise<ProofFormatData[]> => {
   const formattedData: Array<ProofFormatData> = []
   for (const record of records) {
     if (!isActive()) break
-    const formatData = await fetchProofInformation(agent, record)
+    const formatData = await fetchOne(record)
     if (formatData) formattedData.push(formatData)
   }
   return formattedData
@@ -122,11 +122,15 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
     const changes = bufferUntilLoaded(setState)
     const order = resultOrder()
 
+    // The first load fetches through this too. What it applies replays over the read, after any older
+    // refresh that was queued before it.
     const refresh = async (record: DidCommProofExchangeRecord) => {
       const number = order.next()
       const formatData = await fetchProofInformation(agent, record)
-      if (!active || !order.claim(record.id, number)) return
-      if (formatData) changes.apply((current) => upsertRecord(formatData, current))
+      if (active && order.claim(record.id, number) && formatData) {
+        changes.apply((current) => upsertRecord(formatData, current))
+      }
+      return formatData
     }
 
     const proofAdded$ = recordsAddedByType(agent, DidCommProofExchangeRecord).subscribe(refresh)
@@ -140,7 +144,7 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
 
     const load = async () => {
       const records = await agent.modules.didcomm.proofs.getAll()
-      const formattedData = await fetchAllProofInformation(agent, records, () => active)
+      const formattedData = await fetchAllProofInformation(records, refresh, () => active)
       if (active) changes.loaded({ formattedData, loading: false })
     }
     void load().catch((error) => {

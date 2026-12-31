@@ -69,14 +69,14 @@ const fetchCredentialInformation = async (
 }
 
 const fetchAllCredentialInformation = async (
-  agent: BifoldAgent,
   records: DidCommCredentialExchangeRecord[],
+  fetchOne: (record: DidCommCredentialExchangeRecord) => Promise<CredentialFormatData | undefined>,
   isActive: () => boolean
 ): Promise<CredentialFormatData[]> => {
   const formattedData: Array<CredentialFormatData> = []
   for (const record of records) {
     if (!isActive()) break
-    const formatData = await fetchCredentialInformation(agent, record)
+    const formatData = await fetchOne(record)
     if (formatData) formattedData.push(formatData)
   }
   return formattedData
@@ -122,11 +122,15 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     const changes = bufferUntilLoaded(setState)
     const order = resultOrder()
 
+    // The first load fetches through this too. What it applies replays over the read, after any older
+    // refresh that was queued before it.
     const refresh = async (record: DidCommCredentialExchangeRecord) => {
       const number = order.next()
       const formatData = await fetchCredentialInformation(agent, record)
-      if (!active || !order.claim(record.id, number)) return
-      if (formatData) changes.apply((current) => upsertRecord(formatData, current))
+      if (active && order.claim(record.id, number) && formatData) {
+        changes.apply((current) => upsertRecord(formatData, current))
+      }
+      return formatData
     }
 
     const credentialAdded$ = recordsAddedByType(agent, DidCommCredentialExchangeRecord).subscribe(refresh)
@@ -140,7 +144,7 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
 
     const load = async () => {
       const records = await agent.modules.didcomm.credentials.getAll()
-      const formattedData = await fetchAllCredentialInformation(agent, records, () => active)
+      const formattedData = await fetchAllCredentialInformation(records, refresh, () => active)
       if (active) changes.loaded({ formattedData, loading: false })
     }
     void load().catch((error) => {
