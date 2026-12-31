@@ -57,20 +57,23 @@ const useRestoreMetadata = (
   }, [credential, fillCredentialMetadata, logger])
 }
 
+// Fires once: after `hasTimedOut` is set, waiting again starts no new timer.
 const useTimeoutWhile = (
   isWaiting: boolean,
   timeoutMs: number | undefined,
-  setTimedOut: Dispatch<SetStateAction<boolean>>
+  [hasTimedOut, setHasTimedOut]: [boolean, Dispatch<SetStateAction<boolean>>]
 ) => {
+  const isRunning = isWaiting && !hasTimedOut
+
   useEffect(() => {
-    if (!isWaiting) {
+    if (!isRunning) {
       return
     }
 
-    const timer = setTimeout(() => setTimedOut(true), timeoutMs ?? 10000)
+    const timer = setTimeout(() => setHasTimedOut(true), timeoutMs ?? 10000)
 
     return () => clearTimeout(timer)
-  }, [isWaiting, timeoutMs, setTimedOut])
+  }, [isRunning, timeoutMs, setHasTimedOut])
 }
 
 export const useCredentialOfferAcceptViewModel = ({
@@ -100,7 +103,7 @@ export const useCredentialOfferAcceptViewModel = ({
   }, [credential, confirmationOnly])
 
   useRestoreMetadata(credential, fillCredentialMetadata, logger)
-  useTimeoutWhile(visible && !isDelivered && !hasTimedOut, timeoutMs, setHasTimedOut)
+  useTimeoutWhile(visible && !isDelivered, timeoutMs, [hasTimedOut, setHasTimedOut])
 
   const handleClose = useCallback(() => {
     if (isDelivered) {
