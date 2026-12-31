@@ -84,6 +84,8 @@ describe('Connection Screen', () => {
     const findOob = jest.mocked(agent!.modules.didcomm.oob.findById)
     const getAllConnections = jest.mocked(agent!.modules.didcomm.connections.getAll)
     const listedConnections = useConnections()
+    const getFormatData = agent!.modules.didcomm.proofs.getFormatData as jest.Mock
+    const getCredentials = agent!.modules.didcomm.proofs.getCredentialsForRequest as jest.Mock
 
     beforeEach(() => {
       // The shared mock's reset returns undefined, which leaves no destination to check.
@@ -94,6 +96,8 @@ describe('Connection Screen', () => {
     afterEach(() => {
       resetAction.mockReset()
       jest.mocked(useConnections).mockReturnValue(listedConnections)
+      getFormatData.mockReset()
+      getCredentials.mockReset()
     })
 
     afterAll(() => {
@@ -126,6 +130,24 @@ describe('Connection Screen', () => {
       const { calls } = (lookup as jest.Mock).mock
       expect(calls.length).toBeGreaterThan(0)
       calls.forEach((call: unknown[]) => expect(call[0]).toBe(id))
+    }
+
+    // Without these answers the proof screen still renders, saying the user cannot respond.
+    const answerProofLookups = (proofId: string) => {
+      const answer = async (id: string, value: object) => {
+        if (id !== proofId) {
+          throw new Error('unexpected proof id')
+        }
+        return value
+      }
+      const match = { credentialId: 'matching-credential', credentialInfo: { attributes: { email: 'a@b.ca' } } }
+
+      getFormatData.mockImplementation((id: string) =>
+        answer(id, { request: { indy: { requested_attributes: { email: { name: 'email' } } } } })
+      )
+      getCredentials.mockImplementation(({ proofExchangeRecordId }) =>
+        answer(proofExchangeRecordId, { proofFormats: { indy: { attributes: { email: [match] }, predicates: {} } } })
+      )
     }
 
     const connect = async (oobRecordId: string, context?: ReturnType<typeof chatOff>) => {
@@ -176,7 +198,10 @@ describe('Connection Screen', () => {
       expect(showToast).toHaveBeenCalledWith({ type: ToastType.Success, text1: 'Connection.ConnectionCompleted' })
     }
 
-    const expectShownInPlace = (tree: ReturnType<typeof render>, title: string) => {
+    const expectShownInPlace = (
+      tree: ReturnType<typeof render>,
+      title: 'Screens.CredentialOffer' | 'Screens.ProofRequest'
+    ) => {
       expectNoNavigation()
       expect(resetAction).not.toHaveBeenCalled()
       expect(showToast).not.toHaveBeenCalled()
@@ -187,16 +212,17 @@ describe('Connection Screen', () => {
 
     const expectOffer = (tree: ReturnType<typeof render>, credentialId: string) => {
       expect(tree.getByTestId(testIdWithKey('AcceptCredentialOffer'))).toBeTruthy()
+      expect(tree.getByTestId(testIdWithKey('HeaderText'))).toBeTruthy()
+      expect(tree.queryByTestId(testIdWithKey('RecordLoading'))).toBeNull()
       expectOnlyAskedFor(useCredentialById, credentialId)
       expect(useProofById).not.toHaveBeenCalled()
       expectShownInPlace(tree, 'Screens.CredentialOffer')
     }
 
     const expectProofRequest = (tree: ReturnType<typeof render>, proofId: string) => {
-      const view =
-        tree.queryByTestId(testIdWithKey('ProofRequestLoading')) ??
-        tree.queryByText('ProofRequest.YouCantRespond', { exact: false })
-      expect(view).not.toBeNull()
+      expect(tree.getByTestId(testIdWithKey('HeaderText'))).toBeTruthy()
+      expect(tree.queryByTestId(testIdWithKey('ProofRequestLoading'))).toBeNull()
+      expect(tree.queryByText('ProofRequest.YouCantRespond', { exact: false })).toBeNull()
       expectOnlyAskedFor(useProofById, proofId)
       expect(useCredentialById).not.toHaveBeenCalled()
       expectShownInPlace(tree, 'Screens.ProofRequest')
@@ -255,6 +281,7 @@ describe('Connection Screen', () => {
       ['aries.vc.verify', 'bc37583b-cee1-43aa-96f4-b7087b71fbc5', 'c54dfe4e-925d-4b9a-9f2c-2adeb308c5de'],
       ['aries.vc.verify.once', '27cfe0f6-253d-4105-a87e-2d8b1b0234c3', 'bbbf9c83-7930-4c97-944f-9b6adbbc8f49'],
     ])('%s shows the proof request from the new contact and goes nowhere', async (_, oobRecordId, proofId) => {
+      answerProofLookups(proofId)
       const tree = await connect(oobRecordId)
 
       expectProofRequest(tree, proofId)
@@ -270,6 +297,7 @@ describe('Connection Screen', () => {
         .spyOn(record!, 'getTags')
         .mockReturnValue({ ...tags, invitationRequestsThreadIds: ['dbc57c37-63b8-40ed-bb14-4b58e86db4ec'] })
       findOob.mockClear()
+      answerProofLookups('5658ee3f-04dc-487a-8524-3e070c820b8e')
 
       try {
         const tree = await connect('548ee21c-5b98-4eeb-8fe0-5a5019a5f4a5')
