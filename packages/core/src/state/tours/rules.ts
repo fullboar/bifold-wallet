@@ -2,11 +2,11 @@ export type TourFacts = {
   /** The app setting `enableTours`. */
   isEnabledByApp: boolean | undefined
   /** The user's switch, `state.tours.enableTours`. */
-  isEnabledByUser: boolean | undefined
+  isEnabledByUser: boolean
   /** This tour's own seen flag. */
-  hasBeenSeen: boolean | undefined
+  hasBeenSeen: boolean
 }
 
-// A missing setting or switch counts as off, and a missing seen flag as not seen.
+// A missing app setting counts as off.
 export const isTourDue = (facts: TourFacts): boolean =>
   Boolean(facts.isEnabledByApp && facts.isEnabledByUser && !facts.hasBeenSeen)

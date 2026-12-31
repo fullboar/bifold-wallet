@@ -19,7 +19,7 @@ export type CredentialOfferAcceptViewModelArgs = {
   confirmationOnly?: boolean
   services: {
     /**
-     * Best effort: the result is ignored, and an error is logged, so it must carry no private data.
+     * Best effort: the result is ignored, and only the class name of a thrown error is logged.
      * Runs again when its identity changes, so keep it stable.
      */
     fillCredentialMetadata: (credential: DidCommCredentialExchangeRecord) => Promise<unknown>
