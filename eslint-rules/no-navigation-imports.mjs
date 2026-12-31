@@ -1,7 +1,11 @@
-import { exceptionsFor } from './exception-list.mjs'
+import { exceptionsFor, repoPath } from './exception-list.mjs'
 import exceptions from './navigation-import-exceptions.mjs'
 
 const isNavigation = (source) => source === '@react-navigation' || source.startsWith('@react-navigation/')
+
+// Matched here rather than by `ignores`, so a line that names an exempt file still gets reported.
+// Why each is exempt: docs/guides/navigation.md
+const exempt = [/^packages\/core\/src\/navigators\//, /\/__(tests|mocks)__\//, /\.test\.[^/]*$/]
 
 function staticString(node) {
   if (node?.type === 'TemplateLiteral' && node.expressions.length === 0) return node.quasis[0].value.cooked
@@ -25,11 +29,20 @@ export default {
         "'{{name}}' from '{{source}}' is a new navigation import. A package feature reports what happened and the app navigates: see docs/guides/navigation.md.",
       stale:
         "'{{key}}' is listed for this file in eslint-rules/navigation-import-exceptions.mjs but the file no longer imports it. Delete that line.",
+      exemptLine:
+        "'{{key}}' is listed in eslint-rules/navigation-import-exceptions.mjs, but this file is exempt from the rule. Delete that line.",
     },
   },
   create(context) {
     const allowed = exceptionsFor(exceptions, context.filename)
     const matched = new Set()
+    const reportLines = (keys, messageId) => {
+      for (const key of keys) context.report({ loc: { line: 1, column: 0 }, messageId, data: { key } })
+    }
+
+    const file = repoPath(context.filename)
+    if (exempt.some((pattern) => pattern.test(file)))
+      return { 'Program:exit': () => reportLines(allowed, 'exemptLine') }
 
     const check = (node, source, name) => {
       if (source === undefined || !isNavigation(source)) return
@@ -52,11 +65,11 @@ export default {
       'CallExpression[callee.name="require"]': (node) => checkWholeModule(node, node.arguments[0]),
       TSExternalModuleReference: (node) => checkWholeModule(node, node.expression),
       TSImportType: (node) => checkWholeModule(node, node.argument.literal ?? node.argument),
-      'Program:exit'() {
-        for (const key of allowed) {
-          if (!matched.has(key)) context.report({ loc: { line: 1, column: 0 }, messageId: 'stale', data: { key } })
-        }
-      },
+      'Program:exit': () =>
+        reportLines(
+          [...allowed].filter((key) => !matched.has(key)),
+          'stale'
+        ),
     }
   },
 }

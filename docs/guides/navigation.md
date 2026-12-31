@@ -43,21 +43,21 @@ Two places are exempt:
 
 ### The exception list
 
-[`eslint-rules/navigation-import-exceptions.mjs`](../../eslint-rules/navigation-import-exceptions.mjs) holds one line per file, module and imported name. To remove a line, delete the import and the line in the same change. Never add one, except when a listed file is moved or renamed: rewrite its lines to the new path in the same change. That is the only reason a line may be added.
+[`eslint-rules/navigation-import-exceptions.mjs`](../../eslint-rules/navigation-import-exceptions.mjs) holds one line per file, module and imported name. To remove a line, delete the import and the line in the same change. Never add one, except when a listed file is moved or renamed: rewrite its lines to the new path in the same change. That is the only reason a line may be added. If the file moves into an exempt place, delete its lines instead.
 
 Lint enforces this much:
 
 - A line allows one name from one module in one file. A name of `*` is not a wildcard: it matches only an import of the whole module. There is no count, so deleting a line makes no room for another import.
-- A line that matches no import fails in the file it names.
+- A line that matches no import fails in the file it names, and so does any line naming an exempt file.
 - A line whose file was deleted, renamed or moved fails in the list, and so does a duplicate.
 
 Lint cannot tell an old line from a new one, so **review has to catch a newly added exception**: any added line in the list that isn't a moved or renamed file's old line with its new path. Review also has to catch:
 
 - an `eslint-disable` comment for `bifold/no-navigation-imports`;
-- a wider `ignores` in `eslint.config.mjs`;
+- a wider exemption in `eslint-rules/no-navigation-imports.mjs`, or a new `ignores` in `eslint.config.mjs`;
 - a file that isn't a navigator placed in `navigators/`;
 - a new feature test that imports navigation;
-- a line naming a file the rule doesn't check, such as one in `navigators/`: it allows nothing, but lint never reports it as stale;
+- a line naming a file ESLint doesn't lint, such as a JSON file or build output: it allows nothing, but lint never reports it;
 - navigation reached through another module's re-export, a `navigation` prop or a computed module name.
 
 ## Testing

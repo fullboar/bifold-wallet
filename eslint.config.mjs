@@ -121,8 +121,6 @@ export default [
   },
   {
     files: ['packages/**/*.{js,mjs,cjs,jsx,mjsx,ts,mts,cts,tsx,mtsx}'],
-    // Why each is exempt: docs/guides/navigation.md
-    ignores: ['packages/core/src/navigators/**', '**/__tests__/**', '**/__mocks__/**', '**/*.test.*'],
     plugins: { bifold },
     rules: { 'bifold/no-navigation-imports': 'error' },
   },

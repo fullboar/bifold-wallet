@@ -5,8 +5,10 @@ import { fileURLToPath } from 'node:url'
 // Not `context.cwd`: an editor may start ESLint somewhere other than the repository root.
 const root = fileURLToPath(new URL('..', import.meta.url))
 
+export const repoPath = (filename) => path.relative(root, filename).split(path.sep).join('/')
+
 export function exceptionsFor(list, filename) {
-  const prefix = `${path.relative(root, filename).split(path.sep).join('/')} `
+  const prefix = `${repoPath(filename)} `
   return new Set(list.filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length)))
 }
 
