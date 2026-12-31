@@ -112,7 +112,7 @@ Review has to catch:
 - [ ] The ViewModel has no JSX, styles or theme values, and the View has no agent or service calls.
 - [ ] The ViewModel imports nothing from a navigation library and no route names.
 - [ ] Everything the ViewModel depends on is in its arguments, apart from the logger, translations and records read through `@bifold/react-hooks`. No new registry entry was added. `yarn lint` rejects an unlisted lookup and CI rejects an added exception line; check by eye for a new token.
-- [ ] Each callback fires once, when its result is final.
+- [ ] Each callback that reports an outcome fires once, when its result is final. One that can fire again, such as a question or a failed attempt, says so.
 - [ ] Writes to app-owned state go through a callback, and a failure is shown to the user once.
 - [ ] Conclusions from state come from a rule's hook, not from the ViewModel.
 - [ ] The ViewModel's tests need no container, store provider, record provider or navigator.

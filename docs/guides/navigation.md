@@ -28,7 +28,7 @@ A screen that names a route, or reaches into a parent navigator, only works insi
 6. **Mid-flow actions are actions too.** Opening details and coming back is reported like any other action. The feature keeps working when the user returns.
 7. **A change of app phase is a change to a fact.** A feature that ends a phase (finishes onboarding, signs out, locks) changes or reports the fact. It does not navigate to another stack. The app's root maps the current phase to a route. See [`derived-state.md`](derived-state.md).
 8. **One layer shows a failure.** A failed operation produces exactly one user-visible error. If the feature reports `onFailed` to the app, it does not also raise the error itself. See [`error-handling.md`](error-handling.md).
-9. **A wait that ends in an action stays on the screen.** Spin the pressed control and lock the inputs while waiting, then report. Don't report from a view the user has already left unless the report is the only record of what the wait did. An operation already started still reports its outcome after the user has left.
+9. **A wait that ends in an action stays on the screen.** Spin the pressed control and lock the inputs while waiting, then report. Don't report from a view the user has already left unless the report is the only record of what the wait did. The outcome of an operation already started is such a record, so it is still reported.
 10. **The app may remove a feature at any time:** a header button, the back button, a lock. Removal is not a cancel and is not reported. [`feature-actions.md`](feature-actions.md#common-rules) says what happens to an operation or a question that is still open.
 
 ## Existing code
