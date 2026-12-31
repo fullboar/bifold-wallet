@@ -314,6 +314,16 @@ describe('logReadFailure', () => {
     ['an error with no cause', new AskarError(undefined, 2), { error: 'AskarError', code: 2 }],
     ['a rejection that is not an error', MARKER, { error: 'unknown' }],
     ['an error whose name was replaced', Object.assign(new Error(), { name: MARKER }), { error: 'Error' }],
+    [
+      'an error whose constructor was replaced',
+      Object.assign(new Error(), { constructor: { name: MARKER } }),
+      { error: 'Error' },
+    ],
+    [
+      'an error whose constructor was removed',
+      Object.assign(new Error(), { constructor: undefined }),
+      { error: 'Error' },
+    ],
   ])('logs only class names and the Askar code of %s', (_, error, logged) => {
     const fake = fakeAgent()
 

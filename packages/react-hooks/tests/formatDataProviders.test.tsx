@@ -225,6 +225,21 @@ describe.each(cases)('$name', ({ name, Provider, api, useData, make }) => {
       expect(next.logger.error.mock.calls).toEqual([[loadFailed, { error: 'Error' }]])
     })
 
+    it('does not log a list read that fails after its agent was replaced', async () => {
+      const { fake, setAgent, finish, listed } = setup()
+      const next = fakeAgent()
+      setAgent(next)
+      await settle(() => next.reads[0].resolve([make('b')]))
+      await finish(0, 'v1', next)
+
+      await settle(() => fake.reads[0].reject(new Error('read failed')))
+
+      expect(listed()).toEqual(['b:v1'])
+      expect(fake.logger.error).not.toHaveBeenCalled()
+      expect(next.logger.error).not.toHaveBeenCalled()
+      expect(surfaced.errors).toEqual([])
+    })
+
     it('does not log a fetch that fails after its agent was replaced', async () => {
       const { fake, setAgent } = await loaded()
       await settle(() => fake.save(make('a')))

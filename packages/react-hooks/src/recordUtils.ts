@@ -109,7 +109,9 @@ export const recordsRemovedByType = <R extends BaseRecordAny>(
     .pipe(filterByType(recordClass))
 }
 
-const classNameOf = (value: unknown) => (value instanceof Error ? value.constructor.name : 'unknown')
+// Read from the prototype, because an error's own properties can hold anything.
+const classNameOf = (value: unknown): string =>
+  value instanceof Error ? Object.getPrototypeOf(value).constructor.name : 'unknown'
 
 const askarCodeOf = (value: unknown) => {
   if (classNameOf(value) !== 'AskarError') return undefined
