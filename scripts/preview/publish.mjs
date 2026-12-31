@@ -69,7 +69,7 @@ function checkLinks(manifest, version) {
   const peers = bifoldKeys(peerDependencies).sort()
   const wanted = PACKAGES.find((pkg) => pkg.name === name)?.internalPeers ?? []
   return [
-    ...['dependencies', 'optionalDependencies'].flatMap((field) =>
+    ...['dependencies', 'optionalDependencies', 'devDependencies'].flatMap((field) =>
       bifoldKeys(manifest[field]).map((key) => `${name}: ${field} has ${key}`)
     ),
     ...problemsIn([[peers.join() !== wanted.join(), `${name}: @bifold peers are [${peers}], expected [${wanted}]`]]),
@@ -90,7 +90,7 @@ function checkManifest(manifest, version) {
       [repository?.url !== REPOSITORY_URL, `${name}: repository.url is not ${REPOSITORY_URL}`],
     ]),
     // npm turns a list or a string of dependencies into other entries as it publishes.
-    ...['dependencies', 'peerDependencies']
+    ...['dependencies', 'devDependencies', 'peerDependencies']
       .filter((field) => !isMap(manifest[field]))
       .map((field) => `${name}: ${field} must be an object`),
     ...checkLinks(manifest, version),
