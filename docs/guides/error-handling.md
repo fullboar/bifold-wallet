@@ -21,7 +21,7 @@ Reference implementation: none yet. The first reworked feature becomes it, and t
 
 1. **Report a `BifoldError`.** It carries a translated title and description, a technical message and a code. If the caught error already is one, pass it through. Give a new failure its own code, with its text in every language under `localization/`.
 2. **A failure never looks like success.** After a failure, don't call the success callback and don't carry on to the next step as if it had worked.
-3. **Say what a failure leaves behind.** Document on the callback whether the user can try again or the exchange is over.
+3. **Say what a failure leaves behind.** Document on the callback whether the user can try again or the exchange is over. `onFailed` carries the operation that failed.
 4. **Watch for the second path.** An operation can fail by throwing and also by moving its record to a failed state. Both reach the feature. Treat them as one failure and report it once.
 5. **A user cancelling is not an error.** Backing out of a picker or a biometric prompt is a normal result. Handle it before the error path, and show no alert.
 6. **Prefer idempotency to an error.** Deleting something that is already gone succeeds.
@@ -30,7 +30,7 @@ Reference implementation: none yet. The first reworked feature becomes it, and t
 
 ## Existing code
 
-Most screens in `@bifold/core` emit `EventTypes.ERROR_ADDED`, and `ErrorModal` shows it. That keeps working. In a reworked feature, only the old-screen wrapper emits the event, from `onFailed`.
+Most screens in `@bifold/core` emit `EventTypes.ERROR_ADDED`, and `ErrorModal` shows it. That keeps working. In a reworked feature, only the old-screen wrapper emits the event, from `onFailed`. [Until fixed](feature-actions.md#until-fixed) lists where the pilot screens still differ.
 
 Some screens also draw errors of their own. `ProofRequest` emits `ERROR_ADDED` when sharing fails, and draws its own error when the proof's state changes unexpectedly. Check for both before you move a screen's error handling.
 
