@@ -207,7 +207,7 @@ const NotificationListItem: React.FC<NotificationListItemProps> = ({
     try {
       const credentialId = (notification as DidCommCredentialExchangeRecord).id
       if (agent) {
-        await agent.modules.credentials.declineOffer(credentialId)
+        await agent.modules.didcomm.credentials.declineOffer({ credentialExchangeRecordId: credentialId })
       }
     } catch (err: unknown) {
       const error = new BifoldError(t('Error.Title1028'), t('Error.Message1028'), (err as Error)?.message ?? err, 1028)
@@ -221,7 +221,6 @@ const NotificationListItem: React.FC<NotificationListItemProps> = ({
     customNotification?.onCloseAction(dispatch as any)
     toggleDeclineModalVisible()
   }, [customNotification, dispatch, toggleDeclineModalVisible])
-
 
   const commonRemoveModal = () => {
     let usage: ModalUsage | undefined

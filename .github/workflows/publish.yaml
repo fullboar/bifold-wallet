@@ -21,6 +21,8 @@ permissions:
 jobs:
   release:
     name: Release
+    # Forks must never release @bifold/*. Preview packages are published by publish-preview.yaml.
+    if: github.repository == 'digital-credential-frameworks/bifold-wallet'
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout bifold-wallet
