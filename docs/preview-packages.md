@@ -50,7 +50,9 @@ Do these in order. No npm token or secret is added to the repository or to GitHu
    node scripts/preview/placeholders.mjs --publish-for-real
    ```
 
-   It ends by listing all seven, each of which should show only `{"latest":"0.0.0"}`. If it stops partway, run it again; if it then tries to publish a name that already exists, wait five minutes, because the registry caches its answers.
+   The real run first publishes every missing name, then waits until npm has them, for up to ten minutes, naming the ones it is waiting for, and then deprecates them. npm may ask for two-factor authentication again before it deprecates, because the wait can outlast its five-minute skip.
+
+   It ends by listing all seven, each of which should show only `{"latest":"0.0.0"}`. Running it again is safe at any point. If npm then refuses a publish because the version is "previously staged", that is expected, and the script waits for the name.
 
 6. Add a trusted publisher to each package. `npm trust` needs a recent npm; these flags were checked against 11.19.1.
 
@@ -129,5 +131,6 @@ The `npm dist-tag` and `npm trust` commands below need `npm login`; run `npm log
 - To publish again, choose "Re-run all jobs", which builds a new version from the same commit. If the fix is a newer commit on `main`, start a new run (step 8) instead. "Re-run failed jobs" reuses the old tarballs and is refused.
 - To put `pilot` back instead: `npm dist-tag add @fullboar/bifold-<package>@<previous version> pilot`. If it had no `pilot` before: `npm dist-tag rm @fullboar/bifold-<package> pilot`.
 - If `latest` moved: `npm dist-tag add @fullboar/bifold-<package>@0.0.0 latest`.
-- "Could not confirm" means the registry had not caught up. Check with `npm view @fullboar/bifold-<package> dist-tags` before doing anything.
+- "Could not confirm" means the registry had not caught up after ten minutes. Check with `npm view @fullboar/bifold-<package> dist-tags` before doing anything.
+- A publish is refused while a package's `latest` is `0.0.0-stage`, because npm is still creating it. Run it again a few minutes later.
 - If a trusted publisher expired, find its id with `npm trust list @fullboar/bifold-<package>`, remove it with `npm trust revoke @fullboar/bifold-<package> --id=<id>`, and repeat step 6 for that package.
