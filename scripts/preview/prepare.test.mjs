@@ -24,8 +24,18 @@ test('every real manifest is renamed, described as a preview and pointed at the 
     assert.equal(manifest.repository.url, 'git+https://github.com/fullboar/bifold-wallet.git')
     assert.equal(manifest.repository.directory, `packages/${dir}`)
     assert.deepEqual(manifest.publishConfig, { access: 'public' })
-    assert.equal(manifest.devDependencies, undefined)
   }
+})
+
+test('development dependencies stay, and only peers name a Bifold package', () => {
+  const isBifold = (name) => name.startsWith('@bifold/')
+  for (const { dir } of PACKAGES) {
+    const { dependencies = {}, optionalDependencies = {}, devDependencies = {} } = rewritten(dir)
+    const source = Object.entries(realManifest(dir).devDependencies ?? {})
+    assert.deepEqual(devDependencies, Object.fromEntries(source.filter(([name]) => !isBifold(name))))
+    assert.deepEqual(Object.keys({ ...dependencies, ...optionalDependencies, ...devDependencies }).filter(isBifold), [])
+  }
+  assert.ok(rewritten('core').devDependencies['@babel/runtime'])
 })
 
 test('remote-logs takes core as a peer, so installing it brings in no published @bifold/core', () => {
