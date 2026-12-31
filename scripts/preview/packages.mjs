@@ -134,22 +134,21 @@ const POLL_SECONDS = 15
 const POLL_ROUNDS = 40
 
 /**
- * Looks at each name, then again every 15 seconds for up to ten minutes while any is unsettled.
+ * Looks at every name, then again every 15 seconds for up to ten minutes, until all settle in one round.
  * `look(name)` answers true when the name is settled, false to look again, or a string that says
  * what is wrong. A problem ends the wait after that round.
- * @returns the problems, and the names that never settled.
+ * @returns the problems, and the names not settled in the last round.
  */
 export async function waitForNpm(names, look, wait) {
-  const problems = []
-  let waiting = names
   for (let round = 1; ; round++) {
-    const unsettled = []
-    for (const name of waiting) {
+    const problems = []
+    const waiting = []
+    // A settled name is looked at again, as it can change while another is still unsettled.
+    for (const name of names) {
       const answer = await look(name)
       if (typeof answer === 'string') problems.push(answer)
-      else if (!answer) unsettled.push(name)
+      else if (!answer) waiting.push(name)
     }
-    waiting = unsettled
     if (waiting.length === 0 || problems.length > 0 || round > POLL_ROUNDS) return { problems, waiting }
     print(`Waiting for npm, ${round * POLL_SECONDS} s of ${POLL_ROUNDS * POLL_SECONDS} s: ${waiting.join(', ')}`)
     await wait(POLL_SECONDS * 1000)

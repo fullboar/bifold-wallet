@@ -353,6 +353,28 @@ test('a latest that moved ends the run without waiting for a package still uncon
   assert.deepEqual(waits, [])
 })
 
+test('a latest that moves on an already confirmed package fails the run', async () => {
+  const npm = fakeNpm({ onPublish: (name, all) => name === ORDER[1] && delete all[name]['dist-tags'].pilot })
+  const { waits, wait } = fakeWait(() => {
+    npm.packages[ORDER[0]]['dist-tags'].latest = VERSION
+    npm.packages[ORDER[1]]['dist-tags'].pilot = VERSION
+  })
+  await assert.rejects(publish(tarballDir(), npm, { wait }), /bifold-react-hooks: latest moved from 0\.0\.0/)
+  assert.equal(waits.length, 1)
+})
+
+test('a registry error on an already confirmed package means look again', async () => {
+  let down = false
+  const onPublish = (name, all) => name === ORDER[1] && delete all[name]['dist-tags'].pilot
+  const npm = fakeNpm({ onPublish, answer: (name) => down && name === ORDER[0] && { status: 503 } })
+  const { waits, wait } = fakeWait((count) => {
+    down = count === 1
+    npm.packages[ORDER[1]]['dist-tags'].pilot = VERSION
+  })
+  await publish(tarballDir(), npm, { wait })
+  assert.equal(waits.length, 2)
+})
+
 test('a pilot tag that never shows the new version fails the run after one ten minute wait', async () => {
   const npm = fakeNpm({ onPublish: (name, all) => delete all[name]['dist-tags'].pilot })
   const { waits, wait } = fakeWait()
