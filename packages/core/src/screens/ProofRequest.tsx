@@ -335,7 +335,7 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
         identifiers: { credentialDefinitionId: item.credDefId, schemaId: item.schemaId },
       })
       const found = hasFlaggedAttribute(item.attributes, overlay)
-      // One flag is enough to warn, so this doesn't wait for the other lookups.
+      // The only place that warns: one flag is enough, without waiting for the other lookups.
       if (found && !isStale) {
         setContainsPI(true)
       }
@@ -349,7 +349,10 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
       if (results.some((result) => result.status === 'rejected')) {
         logger.warn(`[${ProofRequest.name}] Could not check every credential for sensitive attributes`)
       }
-      setContainsPI(results.some((result) => result.status === 'fulfilled' && result.value))
+      // A failed lookup leaves the answer as it is: an incomplete check can't clear a warning.
+      if (results.every((result) => result.status === 'fulfilled' && !result.value)) {
+        setContainsPI(false)
+      }
     })
 
     return () => {
