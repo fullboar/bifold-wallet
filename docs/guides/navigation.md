@@ -55,7 +55,7 @@ Lint enforces this much:
 - A line that matches nothing fails in the file it names, and so does any line naming an exempt file.
 - A line whose file was deleted, renamed or moved fails in the list, and so does a duplicate.
 
-Lint cannot tell an old line from a new one, so CI checks that separately. On a pull request, the "Linting and formatter" job compares each `eslint-rules/*-exceptions.mjs` in the merged result with the one on the base branch, and fails on an added line. An added line passes only when a line with the same entry was removed from the same list and that line's file is gone, and each removed line covers one added line. There is no override; discuss a good reason on the pull request.
+Lint cannot tell an old line from a new one, so CI checks that separately. On a pull request, the "Linting and formatter" job compares each `eslint-rules/*-exceptions.mjs` in the merged result with the one on the base branch, and fails on an added line or a list it can't read. An added line passes only when a line with the same entry (everything after the path) was removed from the same list and that line's file is gone from the merged result. Each removed line covers one added line. There is no override; discuss a good reason on the pull request.
 
 To run it before pushing:
 
@@ -70,7 +70,7 @@ Review has to catch:
 - a change to `eslint-rules/check-exception-lists.mjs`, `eslint-rules/exception-list.mjs` or the steps of the lint job in `.github/workflows/quality.yaml`;
 - a pull request whose base branch was changed: close and reopen it to run the checks again;
 - a list under another name or folder;
-- a deleted file's entry reused in another file;
+- an entry reused in another file after its own file was deleted or moved to an exempt place;
 - an `eslint-disable` comment for `bifold/no-navigation-imports` or `bifold/no-route-names`;
 - a wider exemption in `eslint-rules/exception-list.mjs`, or a new `ignores` in `eslint.config.mjs`;
 - a file that isn't a navigator placed in `navigators/`;
