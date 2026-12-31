@@ -395,6 +395,18 @@ describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
 
       expect(listed()).toEqual(['a:v1'])
     })
+
+    it('keeps the read order when a later refresh beats the fetch of the load', async () => {
+      const { fake, read, finish, listed } = setup()
+      await read('a', 'b')
+      await finish(0)
+      await settle(() => fake.update(make('b')))
+
+      await finish(2, 'v2')
+      await finish(1, 'v1')
+
+      expect(listed()).toEqual(['a:v1', 'b:v2'])
+    })
   })
 
   describe('lifecycle', () => {
