@@ -104,6 +104,18 @@ export function checkTarballs(manifests, { tag, env = {}, dryRun = true }) {
   return version
 }
 
+async function checkPackage(name, version, fetch) {
+  const found = await lookupPackage(name, fetch)
+  if (!found) return { problems: [`${name} is not on npm yet; create its placeholder first`] }
+  const tags = await lookupTags(name, fetch)
+  const { latest } = tags
+  const problems = problemsIn([
+    [Object.hasOwn(found.versions, version), `${name}@${version} exists; use "Re-run all jobs"`],
+    [!latest || latest.includes('-pilot.'), `${name}: latest is ${latest ?? 'missing'}`],
+  ])
+  return { tags, problems }
+}
+
 // A real publish stops at any problem; a dry run only reports them.
 async function checkRegistry({ version, dryRun, run, fetch }) {
   const problems = []
@@ -114,15 +126,9 @@ async function checkRegistry({ version, dryRun, run, fetch }) {
   }
   for (const { name } of PACKAGES) {
     try {
-      const found = await lookupPackage(name, fetch)
-      if (!found) {
-        problems.push(`${name} is not on npm yet; create its placeholder first`)
-        continue
-      }
-      if (Object.hasOwn(found.versions, version)) problems.push(`${name}@${version} exists; use "Re-run all jobs"`)
-      before[name] = await lookupTags(name, fetch)
-      const { latest } = before[name]
-      if (!latest || latest.includes('-pilot.')) problems.push(`${name}: latest is ${latest ?? 'missing'}`)
+      const checked = await checkPackage(name, version, fetch)
+      before[name] = checked.tags
+      problems.push(...checked.problems)
     } catch (error) {
       problems.push(`${name} could not be checked: ${error.message}`)
     }
