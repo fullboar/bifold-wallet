@@ -9,6 +9,8 @@ export const DIST_TAG = 'pilot'
 export const FORK_URL = 'https://github.com/fullboar/bifold-wallet'
 export const REPOSITORY_URL = `git+${FORK_URL}.git`
 export const VERSION_PATTERN = /^\d+\.\d+\.\d+-pilot\.\d+\.\d+$/
+// What `latest` can show while npm is still creating a package.
+export const STAGE_VERSION = '0.0.0-stage'
 
 const REGISTRY = 'https://registry.npmjs.org/'
 // npm prefers a configured scope registry over --registry, so both are passed.
@@ -108,11 +110,12 @@ export function readTarballManifest(tarball) {
 const get = (path, fetch) => fetch(`${REGISTRY}${path}`, { signal: AbortSignal.timeout(30_000) })
 
 /**
+ * `fresh` asks for the uncached copy, the one npm's write commands read.
  * @returns null when the registry answers 404.
  * @throws on any other answer that is not a readable package, so that nothing is published on a guess.
  */
-export async function lookupPackage(name, fetch) {
-  const response = await get(name.replaceAll('/', '%2F'), fetch)
+export async function lookupPackage(name, fetch, { fresh = false } = {}) {
+  const response = await get(`${name.replaceAll('/', '%2F')}${fresh ? '?write=true' : ''}`, fetch)
   if (response.status === 404) return null
   if (response.status !== 200) throw new Error(`the registry answered ${response.status} for ${name}`)
   const { 'dist-tags': tags, versions } = await response.json()
@@ -120,9 +123,34 @@ export async function lookupPackage(name, fetch) {
   return { tags, versions }
 }
 
-/** For a package known to exist. Unlike the package document, this answer is not cached by the registry's CDN. */
+/** For a package known to exist. Unlike the plain package document, the registry's CDN does not cache this. */
 export async function lookupTags(name, fetch) {
   const response = await get(`-/package/${name.replaceAll('/', '%2F')}/dist-tags`, fetch)
   if (response.status !== 200) throw new Error(`the registry answered ${response.status} for the tags of ${name}`)
   return response.json()
+}
+
+const POLL_SECONDS = 15
+const POLL_ROUNDS = 40
+
+/**
+ * Looks at every name, then again every 15 seconds for up to ten minutes, until all settle in one round.
+ * `look(name)` answers true when the name is settled, false to look again, or a string that says
+ * what is wrong. A problem ends the wait after that round.
+ * @returns the problems, and the names not settled in the last round.
+ */
+export async function waitForNpm(names, look, wait) {
+  for (let round = 1; ; round++) {
+    const problems = []
+    const waiting = []
+    // A settled name is looked at again, as it can change while another is still unsettled.
+    for (const name of names) {
+      const answer = await look(name)
+      if (typeof answer === 'string') problems.push(answer)
+      else if (!answer) waiting.push(name)
+    }
+    if (waiting.length === 0 || problems.length > 0 || round > POLL_ROUNDS) return { problems, waiting }
+    print(`Waiting for npm, ${round * POLL_SECONDS} s of ${POLL_ROUNDS * POLL_SECONDS} s: ${waiting.join(', ')}`)
+    await wait(POLL_SECONDS * 1000)
+  }
 }

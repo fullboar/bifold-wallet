@@ -103,8 +103,20 @@ function fakeNpm({ missing = [], existing = {}, npmVersion = '11.6.0', failOn, o
     assert.equal(args[0], 'publish')
     publishFolder(args, cwd)
   }
-  return { calls, published, run, fetch: fakeFetch(packages, answer) }
+  return { calls, published, packages, run, fetch: fakeFetch(packages, answer) }
 }
+
+// Records each wait. `onWait` gets the count so far, to change the registry between looks.
+function fakeWait(onWait = () => {}) {
+  const waits = []
+  const wait = async (ms) => {
+    waits.push(ms)
+    onWait(waits.length)
+  }
+  return { waits, wait }
+}
+
+const setTags = (npm, tags) => ORDER.forEach((name) => Object.assign(npm.packages[name]['dist-tags'], tags))
 
 const publish = (dir, npm, options = {}) =>
   publishAll({ dir, dryRun: false, env: WORKFLOW, wait: async () => {}, run: npm.run, fetch: npm.fetch, ...options })
@@ -319,14 +331,119 @@ test('a failure partway stops there and reports what was published', async () =>
   assert.match(text, /pilot unset, latest 0\.0\.0/)
 })
 
-test('a latest that moves during the publish fails the run', async () => {
+test('a latest that moves during the publish fails the run at once', async () => {
   const npm = fakeNpm({ onPublish: (name, all) => (all[name]['dist-tags'].latest = VERSION) })
-  await assert.rejects(publish(tarballDir(), npm), /latest moved from 0\.0\.0 to 3\.1\.6-pilot\.12\.1/)
+  const { waits, wait } = fakeWait()
+  await assert.rejects(publish(tarballDir(), npm, { wait }), /latest moved from 0\.0\.0 to 3\.1\.6-pilot\.12\.1/)
+  assert.equal(npm.calls.length, 7)
+  assert.deepEqual(waits, [])
+})
+
+test('a latest that moved ends the run without waiting for a package still unconfirmed', async () => {
+  const onPublish = (name, all) => {
+    if (name === ORDER[0]) all[name]['dist-tags'].latest = VERSION
+    if (name === ORDER[1]) delete all[name]['dist-tags'].pilot
+  }
+  const { waits, wait } = fakeWait()
+  await assert.rejects(publish(tarballDir(), fakeNpm({ onPublish }), { wait }), (error) => {
+    assert.match(error.message, /bifold-react-hooks: latest moved/)
+    assert.match(error.message, /bifold-oca: could not confirm/)
+    return true
+  })
+  assert.deepEqual(waits, [])
+})
+
+test('a latest that moves on an already confirmed package fails the run', async () => {
+  const npm = fakeNpm({ onPublish: (name, all) => name === ORDER[1] && delete all[name]['dist-tags'].pilot })
+  const { waits, wait } = fakeWait(() => {
+    npm.packages[ORDER[0]]['dist-tags'].latest = VERSION
+    npm.packages[ORDER[1]]['dist-tags'].pilot = VERSION
+  })
+  await assert.rejects(publish(tarballDir(), npm, { wait }), /bifold-react-hooks: latest moved from 0\.0\.0/)
+  assert.equal(waits.length, 1)
+})
+
+test('a registry error on an already confirmed package means look again', async () => {
+  let down = false
+  const onPublish = (name, all) => name === ORDER[1] && delete all[name]['dist-tags'].pilot
+  const npm = fakeNpm({ onPublish, answer: (name) => down && name === ORDER[0] && { status: 503 } })
+  const { waits, wait } = fakeWait((count) => {
+    down = count === 1
+    npm.packages[ORDER[1]]['dist-tags'].pilot = VERSION
+  })
+  await publish(tarballDir(), npm, { wait })
+  assert.equal(waits.length, 2)
+})
+
+test('a pilot tag that never shows the new version fails the run after one ten minute wait', async () => {
+  const npm = fakeNpm({ onPublish: (name, all) => delete all[name]['dist-tags'].pilot })
+  const { waits, wait } = fakeWait()
+  await assert.rejects(publish(tarballDir(), npm, { wait }), (error) => {
+    assert.equal(error.message.match(/could not confirm that pilot is/g).length, 7)
+    return true
+  })
+  assert.equal(npm.calls.length, 7)
+  assert.deepEqual(waits, Array(40).fill(15_000))
+})
+
+test('a pilot tag that npm shows only after five minutes is a success', async () => {
+  const npm = fakeNpm({ onPublish: (name, all) => delete all[name]['dist-tags'].pilot })
+  const { waits, wait } = fakeWait((count) => count === 20 && setTags(npm, { pilot: VERSION }))
+  await publish(tarballDir(), npm, { wait })
+  assert.equal(waits.length, 20)
+})
+
+test('a registry error during the final check means look again', async () => {
+  let down = false
+  const npm = fakeNpm({ onPublish: () => (down = true), answer: () => down && { status: 503 } })
+  const { waits, wait } = fakeWait((count) => count === 2 && (down = false))
+  await publish(tarballDir(), npm, { wait })
+  assert.equal(waits.length, 2)
+})
+
+const stillCreating = (name, all) => (all[name]['dist-tags'].latest = '0.0.0-stage')
+
+test('a latest of 0.0.0-stage is waited out, not taken for a move', async () => {
+  const npm = fakeNpm({ onPublish: stillCreating })
+  const { waits, wait } = fakeWait((count) => count === 3 && setTags(npm, { latest: '0.0.0' }))
+  await publish(tarballDir(), npm, { wait })
+  assert.equal(waits.length, 3)
+})
+
+test('a latest that leaves 0.0.0-stage for the preview has moved', async () => {
+  const npm = fakeNpm({ onPublish: stillCreating })
+  const { waits, wait } = fakeWait((count) => count === 3 && setTags(npm, { latest: VERSION }))
+  await assert.rejects(publish(tarballDir(), npm, { wait }), /latest moved from 0\.0\.0 to 3\.1\.6-pilot\.12\.1/)
+  assert.equal(waits.length, 3)
+})
+
+test('a latest that stays 0.0.0-stage cannot be confirmed', async () => {
+  const npm = fakeNpm({ onPublish: stillCreating })
+  await assert.rejects(publish(tarballDir(), npm), /could not confirm that pilot is/)
+})
+
+test('a package npm is still creating is refused before anything is published', async () => {
+  const npm = fakeNpm()
+  npm.packages[ORDER.at(-1)]['dist-tags'].latest = '0.0.0-stage'
+  await assertRefused(tarballDir(), /npm is still creating it; try again in a few minutes/, { npm })
+})
+
+test('a dry run never waits', async () => {
+  const npm = fakeNpm()
+  const wait = async () => assert.fail('a dry run waited')
+  await publishAll({ dir: tarballDir(), env: {}, run: npm.run, fetch: npm.fetch, wait })
   assert.equal(npm.calls.length, 7)
 })
 
-test('a pilot tag that never shows the new version fails the run', async () => {
-  const npm = fakeNpm({ onPublish: (name, all) => delete all[name]['dist-tags'].pilot })
-  await assert.rejects(publish(tarballDir(), npm), /could not confirm that pilot is/)
-  assert.equal(npm.calls.length, 7)
+test('each wait says which packages npm has not caught up on', async (t) => {
+  const onPublish = (name, all) => name === ORDER[3] && delete all[name]['dist-tags'].pilot
+  const npm = fakeNpm({ onPublish })
+  const { wait } = fakeWait((count) => count === 2 && setTags(npm, { pilot: VERSION }))
+  const write = t.mock.method(process.stdout, 'write')
+  await publish(tarballDir(), npm, { wait })
+  const lines = write.mock.calls.map((call) => String(call.arguments[0])).filter((line) => line.startsWith('Waiting'))
+  assert.deepEqual(lines, [
+    `Waiting for npm, 15 s of 600 s: ${ORDER[3]}\n`,
+    `Waiting for npm, 30 s of 600 s: ${ORDER[3]}\n`,
+  ])
 })

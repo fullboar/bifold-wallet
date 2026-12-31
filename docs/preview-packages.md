@@ -71,7 +71,11 @@ Do these in order. No npm token or secret is added to the repository or to GitHu
    node scripts/preview/placeholders.mjs --publish-for-real
    ```
 
-   It ends by listing all seven, each of which should show only `{"latest":"0.0.0"}`. If it stops partway, run it again; if it then tries to publish a name that already exists, wait five minutes, because the registry caches its answers.
+   The real run publishes every missing name, waits up to ten minutes for npm to have them all, then deprecates them. While it waits, it prints the names that are not ready. npm may ask for two-factor authentication again before it deprecates: npm can skip it for five minutes, and the wait can be longer than that.
+
+   While it is publishing, pressing Ctrl-C at npm's two-factor prompt cancels only that package, and the script goes on to the next one. To stop the script, press Ctrl-C once it is waiting.
+
+   It ends by listing all seven, each of which should show only `{"latest":"0.0.0"}`. If it stops early, run it again; that is safe at any point. If npm then refuses a publish because the version is "previously staged", that is expected, and the script waits for the name.
 
 6. Add a trusted publisher to each package. `npm trust` needs a recent npm; these flags were checked against 11.19.1.
 
@@ -150,5 +154,6 @@ The `npm dist-tag` and `npm trust` commands below need `npm login`; run `npm log
 - To publish again, choose "Re-run all jobs", which builds a new version from the same commit. If the fix is a newer commit on `main`, start a new run (step 8) instead. "Re-run failed jobs" reuses the old tarballs and is refused.
 - To put `pilot` back instead: `npm dist-tag add @fullboar/bifold-<package>@<previous version> pilot`. If it had no `pilot` before: `npm dist-tag rm @fullboar/bifold-<package> pilot`.
 - If `latest` moved: `npm dist-tag add @fullboar/bifold-<package>@0.0.0 latest`.
-- "Could not confirm" means the registry had not caught up. Check with `npm view @fullboar/bifold-<package> dist-tags` before doing anything.
+- "Could not confirm" means the registry had not caught up when the check ended: after ten minutes, or sooner if another package's `latest` moved. Check with `npm view @fullboar/bifold-<package> dist-tags` before doing anything.
+- A publish is refused while a package's `latest` is `0.0.0-stage`, because npm is still creating it. Wait a few minutes, then choose "Re-run all jobs".
 - If a trusted publisher expired, find its id with `npm trust list @fullboar/bifold-<package>`, remove it with `npm trust revoke @fullboar/bifold-<package> --id=<id>`, and repeat step 6 for that package.

@@ -12,6 +12,7 @@ import {
   PREVIEW_SCOPE,
   REGISTRY_ARGS,
   REPOSITORY_URL,
+  STAGE_VERSION,
   VERSION_PATTERN,
   extractPackage,
   isMain,
@@ -21,11 +22,11 @@ import {
   print,
   run as runCommand,
   unknownFields,
+  waitForNpm,
 } from './packages.mjs'
 
 // Trusted publishing needs it.
 const MINIMUM_NPM = '11.5.1'
-const CONFIRM_ATTEMPTS = 6
 
 // The only call that publishes a preview, so a move to staged publishing is made here.
 // npm reads `.npmrc` from where it runs, so `cwd` is a folder no tarball was unpacked into.
@@ -123,6 +124,7 @@ async function checkPackage(name, version, fetch) {
   const problems = problemsIn([
     [Object.hasOwn(found.versions, version), `${name}@${version} exists; use "Re-run all jobs"`],
     [!latest || latest.includes('-pilot.'), `${name}: latest is ${latest ?? 'missing'}`],
+    [latest === STAGE_VERSION, `${name}: npm is still creating it; try again in a few minutes`],
   ])
   return { tags, problems }
 }
@@ -148,23 +150,24 @@ async function checkRegistry({ version, dryRun, run, fetch }) {
   return { problems, before }
 }
 
-// Returns what is wrong, or nothing once pilot shows the new version and latest has not moved.
-async function confirmTags(name, { version, latest, fetch, wait }) {
-  for (let attempt = 1; attempt <= CONFIRM_ATTEMPTS; attempt++) {
-    const tags = await lookupTags(name, fetch).catch(() => undefined)
-    if (tags && tags.latest !== latest) return `${name}: latest moved from ${latest} to ${tags.latest}`
-    if (tags?.[DIST_TAG] === version) return undefined
-    if (attempt < CONFIRM_ATTEMPTS) await wait(10_000)
-  }
-  return `${name}: could not confirm that ${DIST_TAG} is ${version}; check with npm view`
+// One look for `waitForNpm`: true once pilot shows the new version with latest where it was.
+async function confirmTags(name, { version, latest, fetch }) {
+  const tags = await lookupTags(name, fetch).catch(() => undefined)
+  if (!tags || tags.latest === STAGE_VERSION) return false
+  if (tags.latest !== latest) return `${name}: latest moved from ${latest} to ${tags.latest}`
+  return tags[DIST_TAG] === version
 }
 
 async function confirmAll({ version, before, fetch, wait }) {
-  const unconfirmed = []
-  for (const { name } of PACKAGES) {
-    const problem = await confirmTags(name, { version, latest: before[name].latest, fetch, wait })
-    if (problem) unconfirmed.push(problem)
-  }
+  const { problems, waiting } = await waitForNpm(
+    PACKAGES.map(({ name }) => name),
+    (name) => confirmTags(name, { version, latest: before[name].latest, fetch }),
+    wait
+  )
+  const unconfirmed = [
+    ...problems,
+    ...waiting.map((name) => `${name}: could not confirm that ${DIST_TAG} is ${version}; check with npm view`),
+  ]
   if (unconfirmed.length > 0) throw new Error(['Published, but:', ...unconfirmed].join('\n  '))
 }
 
