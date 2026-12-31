@@ -15,7 +15,16 @@ import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
-import { FORK_URL, PACKAGES, REPOSITORY_URL, VERSION_PATTERN, isMain, print, run as runCommand } from './packages.mjs'
+import {
+  FORK_URL,
+  PACKAGES,
+  REPOSITORY_URL,
+  VERSION_PATTERN,
+  isMain,
+  print,
+  run as runCommand,
+  unknownFields,
+} from './packages.mjs'
 
 const CHANGEABLE_FILES = ['package.json', 'LICENSE', 'README.md']
 const isPreviewSource = (name) => PACKAGES.some((pkg) => pkg.source === name)
@@ -63,6 +72,8 @@ export function rewriteManifest(manifest, { version, dir }) {
   delete result.devDependencies
   linkAsPeers(result, version)
   assertNoSourceNames(result, name)
+  const unknown = unknownFields(result)
+  if (unknown.length > 0) throw new Error(`${name}: ${unknown.join(', ')} is not an allowed field`)
   return result
 }
 

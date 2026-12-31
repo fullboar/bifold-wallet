@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { after, test } from 'node:test'
-import { gzipSync } from 'node:zlib'
+import { fileURLToPath } from 'node:url'
 
 import { commandLine, publishAll } from './publish.mjs'
-import { readTarballManifest } from './tarball.mjs'
 
 const VERSION = '3.1.6-pilot.12.1'
 const WORKFLOW = { GITHUB_RUN_NUMBER: '12', GITHUB_RUN_ATTEMPT: '1', GITHUB_REPOSITORY: 'fullboar/bifold-wallet' }
@@ -36,42 +46,17 @@ const manifestFor = (name) => ({
   ...(PEERS[name] && { peerDependencies: { [PEERS[name]]: VERSION } }),
 })
 
-const EMPTY_BLOCK = Buffer.alloc(512)
-
-// Written by hand, because `tar` will not produce most of the layouts that have to be refused.
-function tarEntry(path, content, { type = '0', link = '', mode } = {}) {
-  const header = Buffer.alloc(512)
-  header.write(path, 0)
-  header.write('000644 \0', 100)
-  if (mode) header.set(mode, 100)
-  header.write(`${Buffer.byteLength(content).toString(8).padStart(11, '0')} `, 124)
-  header.fill(' ', 148, 156)
-  header.write(type, 156)
-  header.write(link, 157)
-  header.write('ustar\x0000', 257)
-  header.write(
-    `${header
-      .reduce((sum, byte) => sum + byte, 0)
-      .toString(8)
-      .padStart(6, '0')} \0`,
-    148
-  )
-  const body = Buffer.alloc(Math.ceil(Buffer.byteLength(content) / 512) * 512)
-  body.write(content)
-  return Buffer.concat([header, body])
-}
-
-const writeTarball = (file, blocks) =>
-  writeFileSync(file, gzipSync(Buffer.concat([...blocks, EMPTY_BLOCK, EMPTY_BLOCK])))
-
-// `change` edits the list of seven good manifests before they are packed.
-function tarballDir(change = () => {}, extraBlocks = []) {
+// `change` edits the list of seven good manifests, and `arrange` the files of the first, before packing.
+function tarballDir(change = () => {}, arrange = () => {}) {
   const manifests = ORDER.map(manifestFor)
   change(manifests, (name) => manifests.find((manifest) => manifest.name === `@fullboar/bifold-${name}`))
   const dir = mkdtempSync(join(temporary, 'tarballs-'))
   manifests.forEach((manifest, index) => {
-    const entry = tarEntry('package/package.json', JSON.stringify(manifest))
-    writeTarball(join(dir, `${index}.tgz`), index === 0 ? [entry, ...extraBlocks] : [entry])
+    const staging = mkdtempSync(join(temporary, 'staging-'))
+    mkdirSync(join(staging, 'package'))
+    writeFileSync(join(staging, 'package', 'package.json'), JSON.stringify(manifest))
+    if (index === 0) arrange(staging)
+    execFileSync('tar', ['-czf', join(dir, `${index}.tgz`), '-C', staging, ...readdirSync(staging)])
   })
   return dir
 }
@@ -90,30 +75,35 @@ function fakeFetch(packages, answer) {
   }
 }
 
-// Stands in for npm and the registry. `calls` holds the arguments of every `npm publish`.
+const manifestIn = (folder) => JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'))
+
+// Stands in for npm and the registry. `calls` holds the arguments of every `npm publish`, and `published`
+// what each folder held at the time of the call.
 function fakeNpm({ missing = [], existing = {}, npmVersion = '11.6.0', failOn, onPublish, answer } = {}) {
   const calls = []
+  const published = []
   const packages = Object.fromEntries(
     ORDER.filter((name) => !missing.includes(name)).map((name) => [
       name,
       { 'dist-tags': { latest: '0.0.0' }, versions: { '0.0.0': {}, ...existing[name] } },
     ])
   )
-  const publishTarball = (args) => {
+  const publishFolder = (args, cwd) => {
     calls.push(args)
-    const { name, version } = readTarballManifest(args[1])
+    const { name, version } = manifestIn(args[1])
+    published.push({ name, version, folder: args[1], cwd })
     if (name === failOn) throw new Error('publish failed')
     if (args.includes('--dry-run')) return
     packages[name]['dist-tags'].pilot = version
     onPublish?.(name, packages)
   }
-  const run = (command, args) => {
+  const run = (command, args, { cwd } = {}) => {
     assert.equal(command, 'npm')
     if (args[0] === '--version') return `${npmVersion}\n`
     assert.equal(args[0], 'publish')
-    publishTarball(args)
+    publishFolder(args, cwd)
   }
-  return { calls, run, fetch: fakeFetch(packages, answer) }
+  return { calls, published, run, fetch: fakeFetch(packages, answer) }
 }
 
 const publish = (dir, npm, options = {}) =>
@@ -129,11 +119,10 @@ test('seven good tarballs are published in order under the pilot tag', async () 
   await publish(tarballDir(), npm)
 
   assert.deepEqual(
-    npm.calls.map((args) => readTarballManifest(args[1]).name),
+    npm.published.map(({ name }) => name),
     ORDER
   )
-  for (const [, file, ...flags] of npm.calls) {
-    assert.match(file, /\.tgz$/)
+  for (const [, , ...flags] of npm.calls) {
     assert.deepEqual(flags, [
       '--tag',
       'pilot',
@@ -142,6 +131,7 @@ test('seven good tarballs are published in order under the pilot tag', async () 
       '--ignore-scripts',
       '--registry=https://registry.npmjs.org/',
       '--@fullboar:registry=https://registry.npmjs.org/',
+      '--provenance',
     ])
   }
 })
@@ -150,7 +140,7 @@ test('a dry run is the default and passes --dry-run on every call', async () => 
   const npm = fakeNpm({ missing: ORDER })
   await publishAll({ dir: tarballDir(), env: {}, run: npm.run, fetch: npm.fetch })
   assert.equal(npm.calls.length, 7)
-  assert.ok(npm.calls.every((args) => args.at(-1) === '--dry-run'))
+  assert.ok(npm.calls.every((args) => args.at(-1) === '--dry-run' && !args.includes('--provenance')))
 })
 
 test('a name outside @fullboar is refused', async () => {
@@ -185,6 +175,13 @@ for (const [title, change, reason] of [
   ['a loose peer range', (get) => (get('core').peerDependencies['@bifold/react-hooks'] = '^3.0.22'), /peer is not/],
   ['a missing peer', (get) => delete get('remote-logs').peerDependencies, /expected \[@bifold\/core\]/],
   ['an unexpected peer', (get) => (get('oca').peerDependencies = { '@bifold/core': VERSION }), /expected \[\]/],
+  ['a top-level tag', (get) => (get('expo-attestation').tag = 'latest'), /tag is not an allowed field/],
+  ['private set', (get) => (get('expo-attestation').private = true), /private is not an allowed field/],
+  [
+    'a list of dependencies',
+    (get) => (get('oca').dependencies = ['some-package@1.0.0']),
+    /dependencies must be an object/,
+  ],
 ]) {
   test(`one tarball with ${title} stops all seven`, async () => {
     await assertRefused(
@@ -194,29 +191,73 @@ for (const [title, change, reason] of [
   })
 }
 
-const OTHER = JSON.stringify({ ...manifestFor(ORDER[0]), version: '9.9.9-pilot.1.1' })
-const NOT_PLAIN = /not a plain file/
-const OUTSIDE = /is not a file under package\//
+test('npm is given the unpacked folder that was checked, from a working folder outside it', async () => {
+  // npm takes the manifest of a tarball from any folder in it, so it must not be handed the tarball.
+  const stray = (staging) => {
+    mkdirSync(join(staging, 'x'))
+    writeFileSync(join(staging, 'x', 'package.json'), JSON.stringify({ name: ORDER[0], version: '9.9.9-pilot.1.1' }))
+  }
+  const npm = fakeNpm()
+  await publish(
+    tarballDir(() => {}, stray),
+    npm
+  )
 
-for (const [title, blocks, reason] of [
-  ['a manifest in another folder', [tarEntry('x/package.json', OTHER)], OUTSIDE],
-  ['a second package/package.json', [tarEntry('package/package.json', OTHER)], /package\.json is in it twice/],
-  ['a path with a . segment', [tarEntry('package/./package.json', OTHER)], OUTSIDE],
-  ['a path with a .. segment', [tarEntry('package/x/../package.json', OTHER)], OUTSIDE],
-  ['a path with an empty segment', [tarEntry('package//package.json', OTHER)], OUTSIDE],
-  ['a manifest after one empty block', [EMPTY_BLOCK, tarEntry('x/package.json', OTHER)], /data after the end/],
-  ['a link', [tarEntry('package/a', '', { type: '2', link: 'b' })], NOT_PLAIN],
-  ['an extended header', [tarEntry('package/a', '22 path=x/package.json\n', { type: 'x' })], NOT_PLAIN],
-  ['a file with a link name', [tarEntry('package/a', '', { link: 'b' })], NOT_PLAIN],
-  ['a header npm cannot parse', [tarEntry('package/a', '', { mode: [0x81] })], NOT_PLAIN],
+  assert.equal(npm.published.length, 7)
+  for (const { version, folder, cwd } of npm.published) {
+    assert.equal(version, VERSION)
+    assert.match(relative(folder, cwd), /^\.\./)
+    assert.ok(!existsSync(folder), 'the unpacked folders are removed')
+  }
+})
+
+for (const [title, arrange] of [
+  [
+    'package.json that is a link',
+    (staging) => {
+      renameSync(join(staging, 'package', 'package.json'), join(staging, 'real.json'))
+      symlinkSync('../real.json', join(staging, 'package', 'package.json'))
+    },
+  ],
+  [
+    'package folder that is a link',
+    (staging) => {
+      renameSync(join(staging, 'package'), join(staging, 'real'))
+      symlinkSync('real', join(staging, 'package'))
+    },
+  ],
 ]) {
-  test(`a tarball with ${title} stops all seven`, async () => {
+  test(`a tarball with a ${title} stops all seven`, async () => {
     await assertRefused(
-      tarballDir(() => {}, blocks),
-      reason
+      tarballDir(() => {}, arrange),
+      /not a plain file in a plain folder/
     )
   })
 }
+
+test('started with no flag, the script only asks npm for dry runs', () => {
+  const bin = mkdtempSync(join(temporary, 'bin-'))
+  const calls = join(bin, 'calls')
+  const stub = '#!/bin/sh\nif [ "$1" = --version ]; then echo 11.6.0; else echo "$@" >> "$NPM_CALLS"; fi\n'
+  writeFileSync(join(bin, 'npm'), stub, { mode: 0o755 })
+  // PATH holds the stub and the two programs that unpack, so the real npm cannot be reached.
+  for (const program of ['tar', 'gzip']) {
+    const found = execFileSync('/bin/sh', ['-c', `command -v ${program}`], { encoding: 'utf8' })
+    symlinkSync(found.trim(), join(bin, program))
+  }
+  // The registry and the run are ready for a real publish, so only the missing flag holds it back.
+  const registry = `globalThis.fetch = async (url) => ({ status: 200, json: async () =>
+    url.endsWith('dist-tags') ? { latest: '0.0.0', pilot: '${VERSION}' } : { 'dist-tags': {}, versions: {} } })`
+  const offline = `data:text/javascript,${encodeURIComponent(registry)}`
+  const script = fileURLToPath(new URL('publish.mjs', import.meta.url))
+  const env = { PATH: bin, NPM_CALLS: calls, TMPDIR: temporary, ...WORKFLOW }
+
+  execFileSync(process.execPath, ['--import', offline, script, tarballDir()], { env, stdio: 'pipe', timeout: 60_000 })
+
+  const lines = readFileSync(calls, 'utf8').trim().split('\n')
+  assert.equal(lines.length, 7)
+  assert.ok(lines.every((line) => line.startsWith('publish ') && line.endsWith(' --dry-run')))
+})
 
 test('the command line is a dry run unless --publish-for-real is given, and a mistyped flag stops', () => {
   assert.deepEqual(commandLine(['out']), { dir: 'out', dryRun: true })

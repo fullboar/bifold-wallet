@@ -1,7 +1,8 @@
 // Publishes the tarballs from prepare.mjs. A published version cannot be taken back, so every check runs first.
 // Dry run unless --publish-for-real is given.
-import { appendFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { appendFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 
@@ -12,24 +13,26 @@ import {
   REGISTRY_ARGS,
   REPOSITORY_URL,
   VERSION_PATTERN,
+  extractPackage,
   isMain,
   listTarballs,
   lookupPackage,
   lookupTags,
   print,
   run as runCommand,
+  unknownFields,
 } from './packages.mjs'
-import { readTarballManifest } from './tarball.mjs'
 
 // Trusted publishing needs it.
 const MINIMUM_NPM = '11.5.1'
 const CONFIRM_ATTEMPTS = 6
 
 // The only call that publishes a preview, so a move to staged publishing is made here.
-function npmPublish(run, tarball, { tag, dryRun }) {
-  const args = ['publish', tarball, '--tag', tag, '--access', 'public', '--ignore-scripts', ...REGISTRY_ARGS]
-  if (dryRun) args.push('--dry-run')
-  run('npm', args, { cwd: dirname(tarball) })
+// npm reads `.npmrc` from where it runs, so `cwd` is a folder no tarball was unpacked into.
+function npmPublish(run, folder, { tag, dryRun, cwd }) {
+  const args = ['publish', folder, '--tag', tag, '--access', 'public', '--ignore-scripts', ...REGISTRY_ARGS]
+  args.push(dryRun ? '--dry-run' : '--provenance')
+  run('npm', args, { cwd })
 }
 
 const problemsIn = (rules) => rules.filter(([broken]) => broken).map(([, problem]) => problem)
@@ -76,6 +79,8 @@ function checkLinks(manifest, version) {
   ]
 }
 
+const isMap = (value = {}) => typeof value === 'object' && value !== null && !Array.isArray(value)
+
 function checkManifest(manifest, version) {
   const { name, publishConfig, repository } = manifest
   return [
@@ -84,7 +89,12 @@ function checkManifest(manifest, version) {
       [JSON.stringify(publishConfig) !== '{"access":"public"}', `${name}: publishConfig must only set public access`],
       [repository?.url !== REPOSITORY_URL, `${name}: repository.url is not ${REPOSITORY_URL}`],
     ]),
+    // npm turns a list or a string of dependencies into other entries as it publishes.
+    ...['dependencies', 'peerDependencies']
+      .filter((field) => !isMap(manifest[field]))
+      .map((field) => `${name}: ${field} must be an object`),
     ...checkLinks(manifest, version),
+    ...unknownFields(manifest).map((field) => `${name}: ${field} is not an allowed field`),
   ]
 }
 
@@ -189,6 +199,28 @@ const publishedSummary = (version) => [
   '```',
 ]
 
+async function publishFolders(unpacked, { tag, dryRun, run, fetch, env, wait, cwd }) {
+  const version = checkTarballs(
+    unpacked.map(({ manifest }) => manifest),
+    { tag, env, dryRun }
+  )
+  const { problems, before } = await checkRegistry({ version, dryRun, run, fetch })
+
+  const published = []
+  try {
+    for (const { name } of PACKAGES) {
+      const { dir } = unpacked.find(({ manifest }) => manifest.name === name)
+      npmPublish(run, dir, { tag, dryRun, cwd })
+      published.push(name)
+    }
+    if (!dryRun) await confirmAll({ version, before, fetch, wait })
+  } catch (error) {
+    if (!dryRun) report(env, partialPublish(published, before, version))
+    throw error
+  }
+  report(env, dryRun ? dryRunSummary(version, problems) : publishedSummary(version))
+}
+
 export async function publishAll({
   dir,
   tag = DIST_TAG,
@@ -198,24 +230,14 @@ export async function publishAll({
   env = process.env,
   wait = sleep,
 }) {
-  const tarballs = listTarballs(dir).map((file) => ({ file, manifest: readTarballManifest(file) }))
-  const manifests = tarballs.map((tarball) => tarball.manifest)
-  const version = checkTarballs(manifests, { tag, env, dryRun })
-
-  const { problems, before } = await checkRegistry({ version, dryRun, run, fetch })
-
-  const published = []
+  const work = mkdtempSync(join(tmpdir(), 'preview-publish-'))
   try {
-    for (const { name } of PACKAGES) {
-      npmPublish(run, tarballs.find((tarball) => tarball.manifest.name === name).file, { tag, dryRun })
-      published.push(name)
-    }
-    if (!dryRun) await confirmAll({ version, before, fetch, wait })
-  } catch (error) {
-    if (!dryRun) report(env, partialPublish(published, before, version))
-    throw error
+    // npm publishes these folders, not the tarballs, which it can read differently from system tar.
+    const unpacked = listTarballs(dir).map((file, index) => extractPackage(file, join(work, String(index))))
+    await publishFolders(unpacked, { tag, dryRun, run, fetch, env, wait, cwd: work })
+  } finally {
+    rmSync(work, { recursive: true, force: true })
   }
-  report(env, dryRun ? dryRunSummary(version, problems) : publishedSummary(version))
 }
 
 // parseArgs is strict: a mistyped flag fails the run instead of passing as a dry run.

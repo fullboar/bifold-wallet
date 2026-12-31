@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { readdirSync, realpathSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const PREVIEW_SCOPE = '@fullboar/'
@@ -31,6 +32,40 @@ export const PACKAGES = [
   preview('expo-attestation'),
 ]
 
+// The only fields the rewritten manifests use. npm obeys others, such as `tag`, over its command line.
+const MANIFEST_FIELDS = new Set([
+  'name',
+  'version',
+  'description',
+  'license',
+  'author',
+  'keywords',
+  'repository',
+  'homepage',
+  'bugs',
+  'publishConfig',
+  'files',
+  'bin',
+  'main',
+  'module',
+  'types',
+  'react-native',
+  'exports',
+  'source',
+  'engines',
+  'scripts',
+  'dependencies',
+  'peerDependencies',
+  'installConfig',
+  'codegenConfig',
+  'react-native-builder-bob',
+  'commitlint',
+  'jest',
+  'prettier',
+])
+
+export const unknownFields = (manifest) => Object.keys(manifest).filter((field) => !MANIFEST_FIELDS.has(field))
+
 export const print = (line) => process.stdout.write(`${line}\n`)
 
 export const run = (command, args, { cwd, capture = false } = {}) =>
@@ -43,6 +78,31 @@ export const listTarballs = (dir) =>
   readdirSync(dir)
     .filter((file) => file.endsWith('.tgz'))
     .map((file) => join(resolve(dir), file))
+
+/**
+ * Unpacks into `toDir` with system tar and reads the manifest that landed there, so what is checked is the
+ * file npm later packs from that folder.
+ * @throws when `package` is not a real folder or its package.json not a regular file, as with a link.
+ */
+export function extractPackage(tarball, toDir) {
+  mkdirSync(toDir, { recursive: true })
+  run('tar', ['-xzf', tarball, '-C', toDir])
+  const dir = join(toDir, 'package')
+  const manifest = join(dir, 'package.json')
+  if (!lstatSync(dir).isDirectory() || !lstatSync(manifest).isFile()) {
+    throw new Error(`${basename(tarball)}: package/package.json is not a plain file in a plain folder`)
+  }
+  return { dir, manifest: JSON.parse(readFileSync(manifest, 'utf8')) }
+}
+
+export function readTarballManifest(tarball) {
+  const scratch = mkdtempSync(join(tmpdir(), 'preview-read-'))
+  try {
+    return extractPackage(tarball, scratch).manifest
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
 
 const get = (path, fetch) => fetch(`${REGISTRY}${path}`, { signal: AbortSignal.timeout(30_000) })
 

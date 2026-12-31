@@ -5,9 +5,8 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 
-import { PACKAGES, isMain, listTarballs, print, run } from './packages.mjs'
+import { PACKAGES, isMain, listTarballs, print, readTarballManifest, run } from './packages.mjs'
 import { listFiles } from './prepare.mjs'
-import { readTarballManifest } from './tarball.mjs'
 
 // Yarn's global folder is kept local because it caches registry answers across projects.
 const YARNRC = `nodeLinker: node-modules

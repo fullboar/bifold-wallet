@@ -5,9 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
-import { PACKAGES, listTarballs, run } from './packages.mjs'
+import { PACKAGES, listTarballs, readTarballManifest, run } from './packages.mjs'
 import { assertKnownReferences, listFiles, prepare, rewriteManifest } from './prepare.mjs'
-import { readTarballManifest } from './tarball.mjs'
 
 const VERSION = '3.1.6-pilot.12.1'
 const temporary = mkdtempSync(join(tmpdir(), 'preview-prepare-test-'))
@@ -49,6 +48,14 @@ test('a Bifold name with no preview, or left in an unhandled field, stops the ru
   assert.throws(() => rewrite({ dependencies: { core: 'npm:@bifold/core@3.1.6' } }), /dependencies still mentions/)
 })
 
+test('a manifest field that no preview needs stops the run', () => {
+  const manifest = { name: '@bifold/oca', version: '3.1.6', tag: 'latest', private: true }
+  assert.throws(
+    () => rewriteManifest(manifest, { version: VERSION, dir: 'oca' }),
+    /tag, private is not an allowed field/
+  )
+})
+
 test('a build file that names a package with no preview stops the run', () => {
   const file = join(temporary, 'index.js')
   writeFileSync(file, "require('@bifold/new-package')\n")
@@ -74,10 +81,6 @@ const snapshot = (dir) => listFiles(dir).map((file) => [file, readFileSync(join(
 
 test('prepare packs renamed copies and leaves the source as it was', () => {
   const repoRoot = fixtureRepository()
-  // Long enough that the tarball header has to split the path.
-  const deep = join(repoRoot, 'packages', 'core', 'build', 'a'.repeat(60))
-  mkdirSync(deep)
-  writeFileSync(join(deep, `${'b'.repeat(60)}.js`), '')
   const outDir = join(temporary, 'out')
   const before = snapshot(repoRoot)
 
