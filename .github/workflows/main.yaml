@@ -3,10 +3,17 @@ name: Native Build
 env:
   cacheId: '12' # increment to expire the cache
 
-# Too slow for every pull request. Start it by hand on a branch that changes native code.
+# Too slow for every pull request. On main it runs only for native or dependency changes.
+# Start it by hand on a branch that changes native code.
 on:
   push:
     branches: [main]
+    paths:
+      - 'samples/app/**'
+      - 'packages/react-native-attestation/**'
+      - '**/package.json'
+      - 'yarn.lock'
+      - '.yarnrc.yml'
   workflow_dispatch:
 
 jobs:
