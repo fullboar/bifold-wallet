@@ -316,6 +316,75 @@ describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
     )
   })
 
+  describe('a record changed during the first load', () => {
+    // B changes while A is being fetched. Fetch 0 is A's, then one per update, then the load's for B.
+    const changedWhileLoading = async (updates: number) => {
+      const view = setup()
+      await view.read('a', 'b')
+      for (let update = 0; update < updates; update++) await settle(() => view.fake.update(make('b')))
+      await view.finish(0)
+
+      return view
+    }
+
+    it.each(['refresh', 'load'])('keeps what the load read, with the %s fetch finishing first', async (first) => {
+      const { finish, listed } = await changedWhileLoading(1)
+
+      if (first === 'refresh') await finish(1, 'v1')
+      await finish(2, 'v2')
+      if (first === 'load') await finish(1, 'v1')
+
+      expect(listed()).toEqual(['a:v1', 'b:v2'])
+    })
+
+    it.each(['refresh', 'load'])(
+      'keeps what the load read when a later refresh fails, with the %s fetch finishing first',
+      async (first) => {
+        const surfaced = surfacedErrors()
+        const { fake, finish, listed } = await changedWhileLoading(2)
+        const failure = new Error('fetch failed')
+        await settle(() => fake.fetches[2].reject(failure))
+
+        if (first === 'refresh') await finish(1, 'v1')
+        await finish(3, 'v2')
+        if (first === 'load') await finish(1, 'v1')
+        surfaced.restore()
+
+        expect(listed()).toEqual(['a:v1', 'b:v2'])
+        expect(surfaced.errors).toEqual([failure])
+      }
+    )
+
+    it('lists a record deleted and saved again before the load fetched it, when that save fetch fails', async () => {
+      const surfaced = surfacedErrors()
+      const { fake, read, finish, listed } = setup()
+      await read('b', 'a')
+      await settle(() => fake.remove(make('a')))
+      await settle(() => fake.save(make('a')))
+      const failure = new Error('fetch failed')
+      await settle(() => fake.fetches[1].reject(failure))
+
+      await finish(0)
+      await finish(2, 'v2')
+      surfaced.restore()
+
+      expect(listed()).toEqual(['a:v2', 'b:v1'])
+      expect(surfaced.errors).toEqual([failure])
+    })
+
+    it('drops an older refresh once the load finds the record deleted', async () => {
+      const { fake, read, finish, listed } = setup()
+      await read('a', 'b')
+      await settle(() => fake.update(make('b')))
+      await settle(() => fake.deleteFromStorage('b'))
+
+      await finish(0)
+      await finish(1, 'v1')
+
+      expect(listed()).toEqual(['a:v1'])
+    })
+  })
+
   describe('lifecycle', () => {
     it('ignores events and fetches of a replaced agent', async () => {
       const { fake, setAgent, finish, listed } = await loaded('a')
