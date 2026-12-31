@@ -86,9 +86,13 @@ describe('what the accept screen is wired to', () => {
     expect(ensureCredentialMetadata).toHaveBeenCalledWith(current, agent, undefined, logger())
   })
 
-  test('restores once when the credential is already delivered on opening', async () => {
+  test('restores once when the credential is already delivered on opening, however often it renders', async () => {
     current = record(DidCommCredentialState.Done)
-    render(acceptScreen())
+    const tree = render(acceptScreen())
+    await settle()
+    expect(ensureCredentialMetadata).toHaveBeenCalledTimes(1)
+
+    tree.rerender(acceptScreen())
     await settle()
 
     expect(ensureCredentialMetadata).toHaveBeenCalledTimes(1)
