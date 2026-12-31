@@ -26,7 +26,7 @@ Reference implementation: none yet. The first reworked feature becomes it, and t
 5. **A user cancelling is not an error.** Backing out of a picker or a biometric prompt is a normal result. Handle it before the error path, and show no alert.
 6. **Prefer idempotency to an error.** Deleting something that is already gone succeeds.
 7. **Decide whether a failure matters.** If it stops what the user asked for, report it. If it doesn't, such as failing to save a history entry, log it and carry on. Don't leave a `catch` empty.
-8. **Keep private data out.** An error message is shown and may be sent to a remote log. Never put credential attributes, PINs, tokens or whole messages in one.
+8. **Keep private data out.** An error message is shown and may be sent to a remote log. Never put credential attributes, PINs, tokens or whole messages in one. A feature logs a fixed message and `errorName(thrown)`, from `packages/core/src/features/failure.ts`, never the caught error or its message. This doesn't cover `packages/core/src/utils/credential.ts`, which still logs caught errors, `packages/core/src/modules/history/context/historyManager.tsx`, which traces whole history records, or the old-screen wrappers, which keep their log calls as they are.
 
 ## Existing code
 
