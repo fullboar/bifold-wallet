@@ -9,6 +9,7 @@ import { testIdWithKey } from '../../src/utils/testable'
 
 type ScreenKey =
   | 'AcceptCredentialOffer'
+  | 'AttributeName'
   | 'BackToHome'
   | 'CredentialAddedToYourWallet'
   | 'CredentialOnTheWay'
@@ -19,6 +20,14 @@ type ScreenKey =
   | 'SentProofRequest'
   | 'TakingTooLong'
 
+const messages = {
+  CredentialAddedToYourWallet: 'CredentialOffer.CredentialAddedToYourWallet',
+  CredentialOnTheWay: 'CredentialOffer.CredentialOnTheWay',
+  SendingProofRequest: 'ProofRequest.SendingTheInformationSecurely',
+  SentProofRequest: 'ProofRequest.InformationSentSuccessfully',
+  TakingTooLong: 'Connection.TakingTooLong',
+} as const
+
 export const settle = (ms = 0) =>
   act(async () => {
     await jest.advanceTimersByTimeAsync(ms)
@@ -27,12 +36,38 @@ export const settle = (ms = 0) =>
 // Long enough for a delayed or repeated call to happen before the caller asserts on it.
 export const waitForLateCalls = () => settle(30_000)
 
+// Checked at once, so a delayed result fails, and again later, so one that is undone or repeated does too.
+export const expectNowAndLater = async (check: () => void) => {
+  check()
+  await waitForLateCalls()
+  check()
+}
+
 export const press = async (tree: RenderAPI, key: ScreenKey) => {
   fireEvent.press(tree.getByTestId(testIdWithKey(key)))
-  await waitForLateCalls()
+  await settle()
 }
 
 export const shown = (tree: RenderAPI, key: ScreenKey) => tree.queryByTestId(testIdWithKey(key)) !== null
+
+export const expectMessage = (tree: RenderAPI, key: keyof typeof messages) => {
+  expect(tree.getByTestId(testIdWithKey(key))).toHaveTextContent(messages[key])
+}
+
+export const expectSent = (tree: RenderAPI) => {
+  expectMessage(tree, 'SentProofRequest')
+  expect(shown(tree, 'BackToHome')).toBe(true)
+  expect(shown(tree, 'SendingProofRequest')).toBe(false)
+  expect(shown(tree, 'Done')).toBe(false)
+}
+
+export const expectAdded = (tree: RenderAPI) => {
+  expectMessage(tree, 'CredentialAddedToYourWallet')
+  expect(shown(tree, 'Done')).toBe(true)
+  expect(shown(tree, 'CredentialOnTheWay')).toBe(false)
+  expect(shown(tree, 'BackToHome')).toBe(false)
+  expect(shown(tree, 'TakingTooLong')).toBe(false)
+}
 
 export const idsAskedFor = (lookup: (id: string) => unknown) => [
   ...new Set(jest.mocked(lookup).mock.calls.map(([id]) => id)),
@@ -53,10 +88,9 @@ export const navigationDoubles = (hook: StackNavigationProp<ParamListBase>) => {
   const propParentNavigate = jest.fn()
   const hookParentNavigate = jest.fn()
   const getParent = jest.spyOn(hook, 'getParent').mockReturnValue({ navigate: hookParentNavigate } as never)
-  const all = [
+  const elsewhere = [
     propNavigate,
     propParentNavigate,
-    hookParentNavigate,
     hook.navigate,
     hook.dispatch,
     hook.goBack,
@@ -65,15 +99,21 @@ export const navigationDoubles = (hook: StackNavigationProp<ParamListBase>) => {
     hook.reset,
   ] as jest.Mock[]
 
-  const expectWentNowhere = () => all.forEach((move) => expect(move).not.toHaveBeenCalled())
+  const expectStayedOff = () => elsewhere.forEach((move) => expect(move).not.toHaveBeenCalled())
 
   return {
     navigation: { navigate: propNavigate, getParent: () => ({ navigate: propParentNavigate }) },
-    hookParentNavigate,
-    expectWentNowhere,
-    expectWentOnlyTo: (target: jest.Mock, ...args: unknown[]) => {
-      expect(target.mock.calls).toEqual([args])
-      all.filter((move) => move !== target).forEach((move) => expect(move).not.toHaveBeenCalled())
+    expectWentNowhere: () => {
+      expectStayedOff()
+      expect(hookParentNavigate).not.toHaveBeenCalled()
+    },
+    // Leaving always goes through the hook's parent.
+    expectPressGoesTo: async (tree: RenderAPI, key: ScreenKey, ...args: unknown[]) => {
+      await press(tree, key)
+      await expectNowAndLater(() => {
+        expect(hookParentNavigate.mock.calls).toEqual([args])
+        expectStayedOff()
+      })
     },
     restore: () => getParent.mockRestore(),
   }

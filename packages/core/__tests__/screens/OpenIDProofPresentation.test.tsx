@@ -6,16 +6,18 @@ import React from 'react'
 
 import OpenIDProofPresentation from '../../src/modules/openid/screens/OpenIDProofPresentation'
 import { Screens, TabStacks } from '../../src/types/navigators'
+import { testIdWithKey } from '../../src/utils/testable'
 import { BasicAppContext } from '../helpers/app'
 import { addOpenIdApis } from '../helpers/openid'
 import {
   collectErrors,
+  expectNowAndLater,
+  expectSent,
   idsAskedFor,
   navigationDoubles,
   press,
   settle,
   shown,
-  waitForLateCalls,
 } from '../helpers/screen'
 import {
   difPexCredentialsForRequest,
@@ -36,22 +38,25 @@ const request = () => ({
   },
 })
 
+const expectedPayload = () => ({
+  authorizationRequestPayload: { response_uri: 'https://verifier.example/response', nonce: 'request-nonce' },
+  presentationExchange: {
+    credentials: { age: [{ claimFormat: ClaimFormat.LdpVc, credentialRecord: testW3cCredentialRecord }] },
+  },
+  dcql: undefined,
+  origin: undefined,
+})
+
 const expectNoAcceptScreen = (tree: RenderAPI) => {
   expect(shown(tree, 'SendingProofRequest')).toBe(false)
   expect(shown(tree, 'SentProofRequest')).toBe(false)
 }
 
-const expectSent = (tree: RenderAPI) => {
-  expect(shown(tree, 'SentProofRequest')).toBe(true)
-  expect(shown(tree, 'BackToHome')).toBe(true)
-  expect(shown(tree, 'SendingProofRequest')).toBe(false)
-  expect(shown(tree, 'Done')).toBe(false)
-}
-
-// The Send button without Dismiss: the credential loaded and is selected.
 const expectReadyToSend = (tree: RenderAPI) => {
   expect(shown(tree, 'AcceptCredentialOffer')).toBe(true)
   expect(shown(tree, 'DismissCredentialOffer')).toBe(false)
+  // The fixture credential's `claims`; no attribute is listed unless that credential is the one selected.
+  expect(tree.getByTestId(testIdWithKey('AttributeName'))).toHaveTextContent('Claims')
 }
 
 describe('OpenIDProofPresentation Screen', () => {
@@ -104,25 +109,16 @@ describe('OpenIDProofPresentation Screen', () => {
 
     await press(tree, 'AcceptCredentialOffer')
 
-    expect(apis.acceptPresentation.mock.calls).toStrictEqual([
-      [
-        {
-          authorizationRequestPayload: { response_uri: 'https://verifier.example/response', nonce: 'request-nonce' },
-          presentationExchange: {
-            credentials: { age: [{ claimFormat: ClaimFormat.LdpVc, credentialRecord: testW3cCredentialRecord }] },
-          },
-          dcql: undefined,
-          origin: undefined,
-        },
-      ],
-    ])
+    await expectNowAndLater(() => {
+      expect(apis.acceptPresentation.mock.calls).toStrictEqual([[expectedPayload()]])
+      expectNoAcceptScreen(tree)
+    })
     expect(testW3cCredentialRecord.id).toBe('8eba4449-8a85-4954-b11c-e0590f39cbdb')
-    expectNoAcceptScreen(tree)
 
     finishSharing()
-    await waitForLateCalls()
+    await settle()
 
-    expectSent(tree)
+    await expectNowAndLater(() => expectSent(tree))
     expect(idsAskedFor(useProofById)).toEqual([''])
     expect(useCredentialById).not.toHaveBeenCalled()
     expect(apis.acceptPresentation).toHaveBeenCalledTimes(1)
@@ -136,27 +132,33 @@ describe('OpenIDProofPresentation Screen', () => {
     expectSent(tree)
     doubles.expectWentNowhere()
 
-    await press(tree, 'BackToHome')
-
-    doubles.expectWentOnlyTo(doubles.hookParentNavigate, TabStacks.HomeStack, { screen: Screens.Home })
+    await doubles.expectPressGoesTo(tree, 'BackToHome', TabStacks.HomeStack, { screen: Screens.Home })
   })
 
-  test('a failed share reports error 1027 and shows no sent screen', async () => {
+  test('a failed share reports error 1027, and Send then works again', async () => {
     apis.acceptPresentation.mockRejectedValueOnce(new Error('share failed'))
     const tree = await renderRequest()
 
     await press(tree, 'AcceptCredentialOffer')
 
-    expect(apis.acceptPresentation).toHaveBeenCalledTimes(1)
-    expect(raised.errors).toHaveLength(1)
+    await expectNowAndLater(() => {
+      expect(apis.acceptPresentation).toHaveBeenCalledTimes(1)
+      expect(raised.errors).toHaveLength(1)
+      expectNoAcceptScreen(tree)
+    })
     expect(raised.errors[0]).toMatchObject({
       code: 1027,
       title: 'Error.Title1027',
       description: 'Error.Message1027',
       message: 'Error accepting proof request. share failed',
     })
-    expectNoAcceptScreen(tree)
-    expect(shown(tree, 'AcceptCredentialOffer')).toBe(true)
+    doubles.expectWentNowhere()
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => expectSent(tree))
+    expect(apis.acceptPresentation.mock.calls).toStrictEqual([[expectedPayload()], [expectedPayload()]])
+    expect(raised.errors).toHaveLength(1)
     doubles.expectWentNowhere()
   })
 })

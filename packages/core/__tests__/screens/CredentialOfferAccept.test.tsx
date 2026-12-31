@@ -16,7 +16,15 @@ import { Screens, TabStacks } from '../../src/types/navigators'
 import { testIdWithKey } from '../../src/utils/testable'
 // import timeTravel from '../helpers/timetravel'
 import { BasicAppContext } from '../helpers/app'
-import { idsAskedFor, navigationDoubles, press, settle, shown, waitForLateCalls } from '../helpers/screen'
+import {
+  expectAdded,
+  expectMessage,
+  expectNowAndLater,
+  idsAskedFor,
+  navigationDoubles,
+  settle,
+  shown,
+} from '../helpers/screen'
 
 const credentialId = '123'
 const credentialPath = path.join(__dirname, '../fixtures/degree-credential.json')
@@ -106,18 +114,10 @@ const acceptScreen = (props: CredentialOfferAcceptProps) => (
 )
 
 const expectPending = (tree: RenderAPI) => {
-  expect(shown(tree, 'CredentialOnTheWay')).toBe(true)
+  expectMessage(tree, 'CredentialOnTheWay')
   expect(shown(tree, 'BackToHome')).toBe(true)
   expect(shown(tree, 'CredentialAddedToYourWallet')).toBe(false)
   expect(shown(tree, 'Done')).toBe(false)
-}
-
-const expectAdded = (tree: RenderAPI) => {
-  expect(shown(tree, 'CredentialAddedToYourWallet')).toBe(true)
-  expect(shown(tree, 'Done')).toBe(true)
-  expect(shown(tree, 'CredentialOnTheWay')).toBe(false)
-  expect(shown(tree, 'BackToHome')).toBe(false)
-  expect(shown(tree, 'TakingTooLong')).toBe(false)
 }
 
 describe('what callers rely on', () => {
@@ -161,10 +161,8 @@ describe('what callers rely on', () => {
     expect(idsAskedFor(useCredentialById)).toEqual(['offer-being-accepted'])
     doubles.expectWentNowhere()
 
-    await press(tree, 'BackToHome')
-
+    await doubles.expectPressGoesTo(tree, 'BackToHome', TabStacks.HomeStack, { screen: Screens.Home })
     expectPending(tree)
-    doubles.expectWentOnlyTo(doubles.hookParentNavigate, TabStacks.HomeStack, { screen: Screens.Home })
   })
 
   test.each([DidCommCredentialState.CredentialReceived, DidCommCredentialState.Done])(
@@ -173,14 +171,11 @@ describe('what callers rely on', () => {
       const tree = await renderPending()
 
       await deliver(tree, state)
-      await waitForLateCalls()
 
-      expectAdded(tree)
+      await expectNowAndLater(() => expectAdded(tree))
       doubles.expectWentNowhere()
 
-      await press(tree, 'Done')
-
-      doubles.expectWentOnlyTo(doubles.hookParentNavigate, TabStacks.CredentialStack, { screen: Screens.Credentials })
+      await doubles.expectPressGoesTo(tree, 'Done', TabStacks.CredentialStack, { screen: Screens.Credentials })
     }
   )
 
@@ -198,13 +193,12 @@ describe('what callers rely on', () => {
 
     await settle(1)
 
-    expect(shown(tree, 'TakingTooLong')).toBe(true)
+    expectMessage(tree, 'TakingTooLong')
     expect(announce.mock.calls).toEqual([['Connection.TakingTooLong']])
 
     await deliver(tree, DidCommCredentialState.CredentialReceived)
-    await waitForLateCalls()
 
-    expectAdded(tree)
+    await expectNowAndLater(() => expectAdded(tree))
     expect(announce).toHaveBeenCalledTimes(1)
     doubles.expectWentNowhere()
   })
@@ -213,9 +207,8 @@ describe('what callers rely on', () => {
     const tree = await renderPending()
 
     await deliver(tree, DidCommCredentialState.CredentialReceived)
-    await settle(10_000)
 
-    expectAdded(tree)
+    await expectNowAndLater(() => expectAdded(tree))
     expect(announce).not.toHaveBeenCalled()
     doubles.expectWentNowhere()
   })
@@ -230,15 +223,13 @@ describe('what callers rely on', () => {
     expect(shown(tree, 'Done')).toBe(false)
 
     tree.rerender(acceptScreen({ visible: true, credentialId: '', confirmationOnly: true }))
-    await waitForLateCalls()
+    await settle()
 
-    expectAdded(tree)
+    await expectNowAndLater(() => expectAdded(tree))
     expect(announce).not.toHaveBeenCalled()
     expect(idsAskedFor(useCredentialById)).toEqual([''])
     doubles.expectWentNowhere()
 
-    await press(tree, 'Done')
-
-    doubles.expectWentOnlyTo(doubles.hookParentNavigate, TabStacks.CredentialStack, { screen: Screens.Credentials })
+    await doubles.expectPressGoesTo(tree, 'Done', TabStacks.CredentialStack, { screen: Screens.Credentials })
   })
 })

@@ -7,7 +7,16 @@ import React from 'react'
 import ProofRequestAccept, { ProofRequestAcceptProps } from '../../src/screens/ProofRequestAccept'
 import { Screens, TabStacks } from '../../src/types/navigators'
 import { BasicAppContext } from '../helpers/app'
-import { idsAskedFor, navigationDoubles, press, settle, shown, waitForLateCalls } from '../helpers/screen'
+import {
+  expectMessage,
+  expectNowAndLater,
+  expectSent,
+  idsAskedFor,
+  navigationDoubles,
+  settle,
+  shown,
+  waitForLateCalls,
+} from '../helpers/screen'
 
 type ProofId = 'proof-being-sent' | 'another-proof'
 
@@ -27,16 +36,9 @@ const acceptScreen = (props: ProofRequestAcceptProps) => (
 )
 
 const expectSending = (tree: RenderAPI) => {
-  expect(shown(tree, 'SendingProofRequest')).toBe(true)
+  expectMessage(tree, 'SendingProofRequest')
   expect(shown(tree, 'BackToHome')).toBe(true)
   expect(shown(tree, 'SentProofRequest')).toBe(false)
-  expect(shown(tree, 'Done')).toBe(false)
-}
-
-const expectSent = (tree: RenderAPI) => {
-  expect(shown(tree, 'SentProofRequest')).toBe(true)
-  expect(shown(tree, 'BackToHome')).toBe(true)
-  expect(shown(tree, 'SendingProofRequest')).toBe(false)
   expect(shown(tree, 'Done')).toBe(false)
 }
 
@@ -92,9 +94,8 @@ describe('ProofRequestAccept Screen', () => {
       const tree = await renderSending()
 
       await deliver(tree, state)
-      await waitForLateCalls()
 
-      expectSent(tree)
+      await expectNowAndLater(() => expectSent(tree))
       doubles.expectWentNowhere()
     }
   )
@@ -107,9 +108,7 @@ describe('ProofRequestAccept Screen', () => {
     }
     doubles.expectWentNowhere()
 
-    await press(tree, 'BackToHome')
-
-    doubles.expectWentOnlyTo(doubles.hookParentNavigate, TabStacks.HomeStack, { screen: Screens.Home })
+    await doubles.expectPressGoesTo(tree, 'BackToHome', TabStacks.HomeStack, { screen: Screens.Home })
   })
 
   test('shows nothing while hidden, even for a sent record', async () => {
@@ -128,14 +127,12 @@ describe('ProofRequestAccept Screen', () => {
     expectNothingShown(tree)
 
     tree.rerender(acceptScreen({ visible: true, proofId: '', confirmationOnly: true }))
-    await waitForLateCalls()
+    await settle()
 
-    expectSent(tree)
+    await expectNowAndLater(() => expectSent(tree))
     expect(idsAskedFor(useProofById)).toEqual([''])
     doubles.expectWentNowhere()
 
-    await press(tree, 'BackToHome')
-
-    doubles.expectWentOnlyTo(doubles.hookParentNavigate, TabStacks.HomeStack, { screen: Screens.Home })
+    await doubles.expectPressGoesTo(tree, 'BackToHome', TabStacks.HomeStack, { screen: Screens.Home })
   })
 })
