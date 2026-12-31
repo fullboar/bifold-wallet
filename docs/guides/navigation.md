@@ -55,8 +55,22 @@ Lint enforces this much:
 - A line that matches nothing fails in the file it names, and so does any line naming an exempt file.
 - A line whose file was deleted, renamed or moved fails in the list, and so does a duplicate.
 
-Lint cannot tell an old line from a new one, so **review has to catch a newly added exception**: any added line in a list that isn't a moved or renamed file's old line with its new path. Review also has to catch:
+Lint cannot tell an old line from a new one, so CI checks that separately. On a pull request, the "Linting and formatter" job compares each `eslint-rules/*-exceptions.mjs` in the merged result with the one on the base branch, and fails on an added line. An added line passes only when a line with the same entry was removed from the same list and that line's file is gone, and each removed line covers one added line. There is no override; discuss a good reason on the pull request.
 
+To run it before pushing:
+
+```sh
+node eslint-rules/check-exception-lists.mjs "$(git merge-base origin/<base branch> HEAD)"
+```
+
+It reads commits, so commit first. CI's comparison with the merged result is the one that counts.
+
+Review has to catch:
+
+- a change to `eslint-rules/check-exception-lists.mjs`, `eslint-rules/exception-list.mjs` or the steps of the lint job in `.github/workflows/quality.yaml`;
+- a pull request whose base branch was changed: close and reopen it to run the checks again;
+- a list under another name or folder;
+- a deleted file's entry reused in another file;
 - an `eslint-disable` comment for `bifold/no-navigation-imports` or `bifold/no-route-names`;
 - a wider exemption in `eslint-rules/exception-list.mjs`, or a new `ignores` in `eslint.config.mjs`;
 - a file that isn't a navigator placed in `navigators/`;
@@ -75,7 +89,7 @@ Lint cannot tell an old line from a new one, so **review has to catch a newly ad
 
 ## Checklist
 
-- [ ] No new import from a navigation library, and no new route name, in a package. `yarn lint` rejects an unlisted one; check by eye for added exception lines and for what review has to catch under [The exception lists](#the-exception-lists).
+- [ ] No new import from a navigation library, and no new route name, in a package. `yarn lint` rejects an unlisted one and CI rejects an added exception line; check by eye for what review has to catch under [The exception lists](#the-exception-lists).
 - [ ] No `getParent()` and no `useNavigation()` in a feature or shared component.
 - [ ] Each callback is named for what happened and carries data, not route params.
 - [ ] Each callback documents when it fires and what is final at that point.
