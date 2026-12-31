@@ -1,6 +1,6 @@
 import { useCredentialById } from '@bifold/react-hooks'
 import { DidCommCredentialExchangeRecord, DidCommCredentialState } from '@credo-ts/didcomm'
-import { Dispatch, SetStateAction, useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { TOKENS, useServices } from '../../container-api'
 import { BifoldLogger } from '../../services/logger'
@@ -57,23 +57,21 @@ const useRestoreMetadata = (
   }, [credential, fillCredentialMetadata, logger])
 }
 
-// Fires once: after `hasTimedOut` is set, waiting again starts no new timer.
-const useTimeoutWhile = (
-  isWaiting: boolean,
-  timeoutMs: number | undefined,
-  [hasTimedOut, setHasTimedOut]: [boolean, Dispatch<SetStateAction<boolean>>]
-) => {
-  const isRunning = isWaiting && !hasTimedOut
+// Fires once: after that, waiting again starts no new timer.
+const useHasTimedOut = (isWaiting: boolean, timeoutMs: number | undefined) => {
+  const [hasTimedOut, setHasTimedOut] = useState(false)
 
   useEffect(() => {
-    if (!isRunning) {
+    if (!isWaiting || hasTimedOut) {
       return
     }
 
     const timer = setTimeout(() => setHasTimedOut(true), timeoutMs ?? 10000)
 
     return () => clearTimeout(timer)
-  }, [isRunning, timeoutMs, setHasTimedOut])
+  }, [isWaiting, hasTimedOut, timeoutMs])
+
+  return hasTimedOut
 }
 
 export const useCredentialOfferAcceptViewModel = ({
@@ -88,7 +86,6 @@ export const useCredentialOfferAcceptViewModel = ({
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const credential = useCredentialById(credentialId)
   const [isDelivered, setIsDelivered] = useState(false)
-  const [hasTimedOut, setHasTimedOut] = useState(false)
   // A caller may rebuild `services` on every render, so the restore depends on the function alone.
   const { fillCredentialMetadata } = services
 
@@ -103,7 +100,7 @@ export const useCredentialOfferAcceptViewModel = ({
   }, [credential, confirmationOnly])
 
   useRestoreMetadata(credential, fillCredentialMetadata, logger)
-  useTimeoutWhile(visible && !isDelivered, timeoutMs, [hasTimedOut, setHasTimedOut])
+  const hasTimedOut = useHasTimedOut(visible && !isDelivered, timeoutMs)
 
   const handleClose = useCallback(() => {
     if (isDelivered) {
