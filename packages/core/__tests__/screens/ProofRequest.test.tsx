@@ -676,6 +676,8 @@ describe('displays a proof request screen', () => {
         predicates: { age: [predicates.age[0], second(predicates.age[0], { age: '17' })] },
       }
 
+      const unanswerable = { attributes: { ...attributes, time: [] }, predicates }
+
       const shareOf = (proof: DidCommProofExchangeRecord, pick: 0 | 1 = 0) => ({
         proofExchangeRecordId: proof.id,
         proofFormats: {
@@ -722,6 +724,16 @@ describe('displays a proof request screen', () => {
           </NetworkProvider>
         </BasicAppContext>
       )
+
+      const expectKnownProof = (id: string) => expect(proofs.map((proof) => proof.id)).toContain(id)
+
+      const retrieveCredentials = (indy: object) =>
+        getCredentialsForRequest.mockImplementation(
+          async ({ proofExchangeRecordId }: { proofExchangeRecordId: string }) => {
+            expectKnownProof(proofExchangeRecordId)
+            return { proofFormats: { indy } } as any
+          }
+        )
 
       let errors: BifoldError[]
       let errorSubscription: EmitterSubscription
@@ -780,8 +792,11 @@ describe('displays a proof request screen', () => {
           .mocked(useConnectionById)
           .mockImplementation((id: string) => connections.find((record) => record.id === id))
         findById.mockImplementation(async (id: string) => connections.find((record) => record.id === id) ?? null)
-        getFormatData.mockResolvedValue(testProofFormatData as any)
-        getCredentialsForRequest.mockResolvedValue(testRetrievedCredentials as any)
+        getFormatData.mockImplementation(async (id: string) => {
+          expectKnownProof(id)
+          return testProofFormatData as any
+        })
+        retrieveCredentials(testRetrievedCredentials.proofFormats.indy)
         errors = []
         errorSubscription = DeviceEventEmitter.addListener(EventTypes.ERROR_ADDED, (error: BifoldError) =>
           errors.push(error)
@@ -1057,9 +1072,7 @@ describe('displays a proof request screen', () => {
       })
 
       test('cancelling a request that cannot be answered declines it, then goes home on done', async () => {
-        getCredentialsForRequest.mockResolvedValue({
-          proofFormats: { indy: { attributes: { ...attributes, time: [] }, predicates } },
-        } as any)
+        retrieveCredentials(unanswerable)
         const tree = await renderRequest()
         expect(shown(tree, 'Share')).toBe(false)
 
@@ -1082,8 +1095,47 @@ describe('displays a proof request screen', () => {
         expectNoOperation(sendProblemReport, declineRequest)
       })
 
+      test('cancelling over a one-time connection then deletes that connection', async () => {
+        retrieveCredentials(unanswerable)
+        const tree = await renderRequest(oneTimeProofRequest)
+
+        await press(tree, 'Cancel')
+
+        expect(sendProblemReport).toHaveBeenCalledTimes(1)
+        expect(sendProblemReport).toHaveBeenCalledWith(problemReportOf(oneTimeProofRequest))
+        expect(declineRequest).toHaveBeenCalledTimes(1)
+        expect(declineRequest).toHaveBeenCalledWith({ proofExchangeRecordId: oneTimeProofRequest.id })
+        expect(deleteById).toHaveBeenCalledTimes(1)
+        expect(deleteById).toHaveBeenCalledWith(oneTimeConnection.id)
+        expect(declineRequest.mock.invocationCallOrder[0]).toBeLessThan(deleteById.mock.invocationCallOrder[0])
+        expectNoOperation(sendProblemReport, declineRequest, deleteById)
+        expect(errors).toHaveLength(0)
+        expectNoNavigation()
+      })
+
+      test('a failed cancel reports error 1028 and keeps the connection', async () => {
+        declineRequest.mockRejectedValueOnce(new Error('cancel failed'))
+        retrieveCredentials(unanswerable)
+        const tree = await renderRequest(oneTimeProofRequest)
+
+        await press(tree, 'Cancel')
+
+        expect(errors).toHaveLength(1)
+        expect(errors[0]).toMatchObject({
+          code: 1028,
+          title: 'Error.Title1028',
+          description: 'Error.Message1028',
+          message: 'cancel failed',
+        })
+        expect(sendProblemReport).toHaveBeenCalledTimes(1)
+        expect(declineRequest).toHaveBeenCalledTimes(1)
+        expect(declineRequest).toHaveBeenCalledWith({ proofExchangeRecordId: oneTimeProofRequest.id })
+        expectNoOperation(sendProblemReport, declineRequest)
+        expectNoNavigation()
+      })
+
       test('sharing without choosing sends the first of two credentials', async () => {
-        getCredentialsForRequest.mockResolvedValue({ proofFormats: { indy: two } } as any)
+        retrieveCredentials(two)
         const tree = await renderRequest()
 
         await press(tree, 'Share')
@@ -1096,7 +1148,7 @@ describe('displays a proof request screen', () => {
       })
 
       test('choosing the other credential in the picker changes what is shared', async () => {
-        getCredentialsForRequest.mockResolvedValue({ proofFormats: { indy: two } } as any)
+        retrieveCredentials(two)
         const tree = await renderRequest()
         expect(tree.getByText(testEmail)).toBeTruthy()
         expect(tree.queryByText(secondEmail)).toBeNull()

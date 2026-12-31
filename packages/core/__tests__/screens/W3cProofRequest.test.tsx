@@ -1,9 +1,12 @@
 import { AnonCredsCredentialsForProofRequest, getCredentialsForAnonCredsProofRequest } from '@credo-ts/anoncreds'
-import { useAgent, useProofById } from '@bifold/react-hooks'
+import { useAgent, useConnectionById, useProofById } from '@bifold/react-hooks'
 import {
+  DidCommConnectionRecord,
   DidCommCredentialExchangeRecord,
   DidCommCredentialRole,
   DidCommCredentialState,
+  DidCommDidExchangeRole,
+  DidCommDidExchangeState,
   DidCommProofExchangeRecord,
   DidCommProofRole,
   DidCommProofState,
@@ -106,6 +109,21 @@ describe('displays a proof request screen', () => {
       protocolVersion: 'v1',
     })
 
+    const oneTimeConnection = new DidCommConnectionRecord({
+      id: 'one-time-connection',
+      outOfBandId: '27cfe0f6-253d-4105-a87e-2d8b1b0234c3', // aries.vc.verify.once in the shared react-hooks mock
+      role: DidCommDidExchangeRole.Requester,
+      state: DidCommDidExchangeState.Completed,
+    })
+
+    const oneTimeProofRequest = new DidCommProofExchangeRecord({
+      connectionId: oneTimeConnection.id,
+      state: DidCommProofState.RequestReceived,
+      role: DidCommProofRole.Prover,
+      threadId: 'one-time-thread',
+      protocolVersion: 'v1',
+    })
+
     const attributeBase = {
       referent: '',
       schemaId: '',
@@ -186,8 +204,15 @@ describe('displays a proof request screen', () => {
       expect(declineButton).not.toBeNull()
     })
 
-    test('sharing sends the record listed for each descriptor, for this exchange', async () => {
+    test.each([
+      { over: 'no connection', proof: testProofRequest, deleted: [] },
+      { over: 'a one-time connection', proof: oneTimeProofRequest, deleted: [[oneTimeConnection.id]] },
+    ])('sharing over $over sends the record listed for each descriptor', async ({ proof, deleted }) => {
       const { agent } = useAgent()
+      jest.mocked(useProofById).mockReturnValue(proof)
+      jest
+        .mocked(useConnectionById)
+        .mockImplementation((id: string) => (id === oneTimeConnection.id ? oneTimeConnection : undefined))
       const acceptRequest = jest.mocked(agent!.modules.didcomm.proofs.acceptRequest)
 
       // @ts-expect-error this method will be replaced with a mock which does have this method
@@ -213,7 +238,7 @@ describe('displays a proof request screen', () => {
       const tree = render(
         <BasicAppContext>
           <NetworkProvider>
-            <ProofRequest navigation={navigation} proofId={testProofRequest.id} />
+            <ProofRequest navigation={navigation} proofId={proof.id} />
           </NetworkProvider>
         </BasicAppContext>
       )
@@ -222,14 +247,15 @@ describe('displays a proof request screen', () => {
       const expectNoOtherEffect = () => {
         expect(agent!.modules.didcomm.proofs.declineRequest).not.toHaveBeenCalled()
         expect(agent!.modules.didcomm.proofs.sendProblemReport).not.toHaveBeenCalled()
-        expect(agent!.modules.didcomm.connections.deleteById).not.toHaveBeenCalled()
         expect(parentNavigate).not.toHaveBeenCalled()
         expect(ownNavigate).not.toHaveBeenCalled()
         expect(sharedNavigate).not.toHaveBeenCalled()
         expect(errors).toHaveLength(0)
       }
 
+      const deleteById = jest.mocked(agent!.modules.didcomm.connections.deleteById)
       expect(acceptRequest).not.toHaveBeenCalled()
+      expect(deleteById).not.toHaveBeenCalled()
       expect(tree.queryByTestId(testIdWithKey('SendingProofRequest'))).toBeNull()
       expectNoOtherEffect()
 
@@ -240,9 +266,10 @@ describe('displays a proof request screen', () => {
       const entry = [{ claimFormat: ClaimFormat.JwtVc, credentialRecord: testW3cCredentialRecord }]
       expect(acceptRequest).toHaveBeenCalledTimes(1)
       expect(acceptRequest).toHaveBeenCalledWith({
-        proofExchangeRecordId: testProofRequest.id,
+        proofExchangeRecordId: proof.id,
         proofFormats: { presentationExchange: { credentials: { age: entry, email: entry, time: entry } } },
       })
+      expect(deleteById.mock.calls).toEqual(deleted)
       expect(tree.getByTestId(testIdWithKey('SendingProofRequest'))).toBeTruthy()
       expectNoOtherEffect()
       errorSubscription.remove()
