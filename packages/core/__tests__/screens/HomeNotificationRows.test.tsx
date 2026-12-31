@@ -143,8 +143,9 @@ describe('a notification row stays with its own record', () => {
     await press(tree, 'ConfirmDeclineButton')
 
     await expectNowAndLater(() => {
-      const calls: object[][] = jest.mocked(agent!.modules.didcomm.proofs.declineRequest).mock.calls
-      expect(calls.map(([options]) => Object.values(options))).toEqual([expect.arrayContaining(['proof-a'])])
+      expect(jest.mocked(agent!.modules.didcomm.proofs.declineRequest).mock.calls).toStrictEqual([
+        [{ proofRecordId: 'proof-a' }],
+      ])
       expect(agent!.modules.didcomm.credentials.declineOffer).not.toHaveBeenCalled()
       expect(raised.errors).toEqual([])
       doubles.expectWentNowhere()

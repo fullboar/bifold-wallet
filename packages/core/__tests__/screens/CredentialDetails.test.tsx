@@ -12,7 +12,7 @@ import { hiddenFieldValue } from '../../src/constants'
 import CredentialDetails from '../../src/screens/CredentialDetails'
 import { ToastType } from '../../src/components/toast/BaseToast'
 import { TOKENS } from '../../src/container-api'
-import { MainContainer } from '../../src/container-impl'
+import { defaultHistoryEventsLogger, MainContainer } from '../../src/container-impl'
 import { AgentShape, agentShapes, agentWithCredentials, expectNeverCalled } from '../helpers/agent'
 import { BasicAppContext, CustomBasicAppContext } from '../helpers/app'
 import { collectErrors, expectNowAndLater, navigationDoubles, press, settle, shown } from '../helpers/screen'
@@ -433,10 +433,14 @@ describe('removing a credential', () => {
     return built
   }
 
-  const historyOn = () => {
+  const historySetTo = (on: boolean) => {
     const saveHistory = jest.fn(async () => undefined)
     const context = new MainContainer(container.createChildContainer()).init()
-    context.container.registerInstance(TOKENS.HISTORY_ENABLED, true)
+    context.container.registerInstance(TOKENS.HISTORY_ENABLED, on)
+    context.container.registerInstance(TOKENS.HISTORY_EVENTS_LOGGER, {
+      ...defaultHistoryEventsLogger,
+      logAttestationRemoved: on,
+    })
     context.container.registerInstance(TOKENS.FN_LOAD_HISTORY, () => ({ saveHistory }))
     return { context, saveHistory }
   }
@@ -447,7 +451,7 @@ describe('removing a credential', () => {
     )
   }
 
-  const renderDetails = async (context?: ReturnType<typeof historyOn>['context']) => {
+  const renderDetails = async (context?: ReturnType<typeof historySetTo>['context']) => {
     const screen = (
       <CredentialDetails
         navigation={{ ...doubles.navigation, pop } as never}
@@ -589,12 +593,13 @@ describe('removing a credential', () => {
   })
 
   test.each([
-    ['an anoncreds entry', ['anoncreds']],
-    ['a w3c entry, then an anoncreds one', ['w3c', 'anoncreds']],
-  ])('does not start a removal that cannot finish, for %s', async (_, recordTypes) => {
+    ['an anoncreds entry', ['anoncreds'], true],
+    ['a w3c entry, then an anoncreds one', ['w3c', 'anoncreds'], true],
+    ['an anoncreds entry, then a w3c one, with history off', ['anoncreds', 'w3c'], false],
+  ])('does not start a removal that cannot finish, for %s', async (_, recordTypes, historyIsOn) => {
     const { didcomm } = setUpAgent('didcomm only')
     records.set('credential-being-removed', storedCredential('credential-being-removed', recordTypes))
-    const { context, saveHistory } = historyOn()
+    const { context, saveHistory } = historySetTo(historyIsOn)
     const tree = await renderDetails(context)
 
     await confirmRemoval(tree)
@@ -620,7 +625,7 @@ describe('removing a credential', () => {
   ])('still deletes a credential with %s', async (_, recordTypes) => {
     const { didcomm } = setUpAgent('didcomm only')
     records.set('credential-being-removed', storedCredential('credential-being-removed', recordTypes))
-    const { context, saveHistory } = historyOn()
+    const { context, saveHistory } = historySetTo(true)
     const tree = await renderDetails(context)
 
     await confirmRemoval(tree)
