@@ -43,8 +43,9 @@ test('a move cannot bring a new entry', () => {
 
 test('a move must keep the whole entry', () => {
   const base = ['a.ts @react-navigation/native useNavigation']
-  const head = ['z.ts @react-navigation/native useRoute']
-  assert.deepEqual(added(base, head, ['a.ts']), [[2, 'z.ts @react-navigation/native useRoute', undefined]])
+  for (const line of ['z.ts @react-navigation/native useRoute', 'z.ts @react-navigation/stack useNavigation']) {
+    assert.deepEqual(added(base, [line], ['a.ts']), [[2, line, undefined]])
+  }
 })
 
 test('removing lines adds nothing', () => {
@@ -147,6 +148,13 @@ test('the script compares a merge commit with its first parent', (t) => {
   assert.equal(newList.status, 1)
   assert.match(newList.stdout, /other-exceptions\.mjs:2: adds 'b\.ts K2'.*isn't on the base branch/)
 
+  // git lists `other` first, so this fails only if the check goes on to `some`.
+  git('checkout', '-b', 'second-list', 'new-list')
+  commit('some', 'b.ts K2', 'c.ts K3', 'd.ts K4')
+  const second = check('new-list')
+  assert.equal(second.status, 1)
+  assert.match(second.stdout, /some-exceptions\.mjs:4: adds 'd\.ts K4'/)
+
   git('checkout', '-b', 'move', 'main')
   commit('some', 'c.ts K3', 'e.ts K2')
   const swap = check('main')
@@ -163,6 +171,12 @@ test('the script compares a merge commit with its first parent', (t) => {
   const unreadable = check('main')
   assert.equal(unreadable.status, 1)
   assert.match(unreadable.stdout, /some-exceptions\.mjs: can't read this file at HEAD/)
+
+  git('checkout', '-b', 'repaired')
+  commit('some', 'b.ts K2', 'c.ts K3')
+  const unreadableBase = check('unreadable')
+  assert.equal(unreadableBase.status, 1)
+  assert.match(unreadableBase.stdout, /some-exceptions\.mjs: can't read this file at unreadable/)
 
   const emptyTree = git('mktree').trim()
   const noLists = check(emptyTree, emptyTree)
