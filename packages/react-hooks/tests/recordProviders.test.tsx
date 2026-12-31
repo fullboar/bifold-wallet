@@ -60,7 +60,7 @@ const cases: Case[] = [
     make: (id, version = 'old') =>
       new DidCommCredentialExchangeRecord({
         id,
-        threadId: id,
+        threadId: `thread-${id}`,
         protocolVersion: 'v2',
         role: DidCommCredentialRole.Holder,
         state: version === 'old' ? DidCommCredentialState.OfferReceived : DidCommCredentialState.Done,
@@ -76,7 +76,7 @@ const cases: Case[] = [
     make: (id, version = 'old') =>
       new DidCommProofExchangeRecord({
         id,
-        threadId: id,
+        threadId: `thread-${id}`,
         protocolVersion: 'v2',
         role: DidCommProofRole.Prover,
         state: version === 'old' ? DidCommProofState.RequestReceived : DidCommProofState.Done,

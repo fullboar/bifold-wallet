@@ -32,7 +32,7 @@ const cases: Case[] = [
     make: (id) =>
       new DidCommCredentialExchangeRecord({
         id,
-        threadId: id,
+        threadId: `thread-${id}`,
         protocolVersion: 'v2',
         role: DidCommCredentialRole.Holder,
         state: DidCommCredentialState.OfferReceived,
@@ -46,7 +46,7 @@ const cases: Case[] = [
     make: (id) =>
       new DidCommProofExchangeRecord({
         id,
-        threadId: id,
+        threadId: `thread-${id}`,
         protocolVersion: 'v2',
         role: DidCommProofRole.Prover,
         state: DidCommProofState.RequestReceived,
@@ -96,6 +96,15 @@ describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
     expect(fake.requested).toEqual([`${api}:a`, `${api}:b`])
     expect(latest.current.loading).toBe(false)
     expect(listed()).toEqual(['a:v1', 'b:v1'])
+  })
+
+  it('fetches a saved and an updated record by its record id', async () => {
+    const { fake } = await loaded()
+
+    await settle(() => fake.save(make('a')))
+    await settle(() => fake.update(make('b')))
+
+    expect(fake.requested).toEqual([`${api}:a`, `${api}:b`])
   })
 
   it('stays loading and surfaces the error when a fetch of the first load fails', async () => {
@@ -162,7 +171,7 @@ describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
     it.each(['save', 'update'] as const)(
       'carries on when the fetch for a %s fails because the record is already deleted',
       async (event) => {
-        const { fake, listed } = await loaded()
+        const { fake, finish, listed } = await loaded()
 
         await settle(() => fake[event](make('a')))
         await settle(() => {
@@ -170,8 +179,10 @@ describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
           fake.fetches[0].reject(notFound('a'))
         })
         await settle(() => fake.remove(make('a')))
+        await settle(() => fake.save(make('b')))
+        await finish(1)
 
-        expect(listed()).toEqual([])
+        expect(listed()).toEqual(['b:v1'])
       }
     )
 
@@ -240,6 +251,7 @@ describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
       await settle(() => fake.remove(make('a')))
       await settle(() => fake.save(make('a')))
       await finish(0, 'v1')
+      expect(listed()).toEqual([])
       await finish(1, 'v2')
 
       expect(listed()).toEqual(['a:v2'])
