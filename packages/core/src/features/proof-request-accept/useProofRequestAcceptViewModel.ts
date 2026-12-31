@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 export type ProofRequestAcceptActions = {
   /** The user pressed "Back to home" after the view showed the record as `presentation-sent` or `done`, or with `confirmationOnly`. Not proof that it was sent. */
   onDone: () => void
-  /** The user pressed it before that. The share may still finish or fail. */
+  /** The user pressed "Back to home" before the view showed "sent". The share may still finish or fail. */
   onLeft: () => void
 }
 

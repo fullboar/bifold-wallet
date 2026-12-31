@@ -17,7 +17,10 @@ export type CredentialOfferAcceptViewModelArgs = {
   credentialId: string
   confirmationOnly?: boolean
   services: {
-    /** Best effort: the result is ignored, and an error is logged, so it must carry no private data. Runs again when its identity changes, so keep it stable. */
+    /**
+     * Best effort: the result is ignored, and an error is logged, so it must carry no private data.
+     * Runs again when its identity changes, so keep it stable.
+     */
     fillCredentialMetadata: (credential: DidCommCredentialExchangeRecord) => Promise<unknown>
   }
   /** Milliseconds the view is shown before "taking too long". Default 10,000; 0 means at once. */
