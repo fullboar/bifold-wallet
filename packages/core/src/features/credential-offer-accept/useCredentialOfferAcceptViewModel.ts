@@ -54,13 +54,17 @@ const useRestoreMetadata = (
   }, [credential, fillCredentialMetadata, logger])
 }
 
-const useTimeoutWhile = (isWaiting: boolean, timeoutMs: number, setTimedOut: Dispatch<SetStateAction<boolean>>) => {
+const useTimeoutWhile = (
+  isWaiting: boolean,
+  timeoutMs: number | undefined,
+  setTimedOut: Dispatch<SetStateAction<boolean>>
+) => {
   useEffect(() => {
     if (!isWaiting) {
       return
     }
 
-    const timer = setTimeout(() => setTimedOut(true), timeoutMs)
+    const timer = setTimeout(() => setTimedOut(true), timeoutMs ?? 10000)
 
     return () => clearTimeout(timer)
   }, [isWaiting, timeoutMs, setTimedOut])
@@ -93,7 +97,7 @@ export const useCredentialOfferAcceptViewModel = ({
   }, [credential, confirmationOnly])
 
   useRestoreMetadata(credential, fillCredentialMetadata, logger)
-  useTimeoutWhile(visible && !isDelivered && !hasTimedOut, timeoutMs ?? 10000, setHasTimedOut)
+  useTimeoutWhile(visible && !isDelivered && !hasTimedOut, timeoutMs, setHasTimedOut)
 
   const handleClose = useCallback(() => {
     if (isDelivered) {
