@@ -1,14 +1,9 @@
-import { useHeaderHeight } from '@react-navigation/elements'
 import React, { RefObject } from 'react'
 import { KeyboardAvoidingView, Platform, ScrollView, ScrollViewProps } from 'react-native'
 import { KeyboardAwareScrollView, KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
 
 const useSafeHeaderHeight = (): number => {
-  try {
-    return useHeaderHeight()
-  } catch {
-    return 100
-  }
+  return 0
 }
 
 /**

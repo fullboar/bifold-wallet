@@ -18,7 +18,7 @@ export default [
   'packages/core/src/components/modals/ErrorModal.tsx @react-navigation/native useNavigation',
   'packages/core/src/components/views/HeaderWithBanner.tsx @react-navigation/stack Header',
   'packages/core/src/components/views/HeaderWithBanner.tsx @react-navigation/stack StackHeaderProps',
-  'packages/core/src/components/views/KeyboardView.tsx @react-navigation/elements useHeaderHeight',
+  'packages/core/src/components/views/ScreenWrapper.tsx @react-navigation/elements useHeaderHeight',
   'packages/core/src/container-api.ts @react-navigation/stack StackNavigationProp',
   'packages/core/src/contexts/navigation.tsx @react-navigation/native NavigationContainer',
   'packages/core/src/contexts/navigation.tsx @react-navigation/native useNavigationContainerRef',
