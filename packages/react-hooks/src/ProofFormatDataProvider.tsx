@@ -5,7 +5,7 @@ import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
 import { useState, createContext, useContext, useEffect } from 'react'
 import * as React from 'react'
 
-import { recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
+import { logReadFailure, recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
 import { bufferUntilLoaded, resultOrder } from './recordState'
 import { BifoldAgent } from './agent'
 
@@ -126,7 +126,20 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
     // refresh that was queued before it.
     const refresh = async (record: DidCommProofExchangeRecord) => {
       const number = order.next()
-      const formatData = await fetchProofInformation(agent, record)
+      let fetched: ProofFormatData | undefined
+      try {
+        fetched = await fetchProofInformation(agent, record)
+      } catch (error) {
+        if (active)
+          logReadFailure(
+            agent,
+            'warn',
+            'ProofFormatDataProvider: left out a record whose format data could not be read',
+            error
+          )
+        return undefined
+      }
+      const formatData = fetched
       const claimed = active && order.claim(record.id, number)
       if (claimed && formatData) changes.apply((current) => upsertRecord(formatData, current))
       return formatData
@@ -148,7 +161,9 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
     }
     void load().catch((error) => {
       changes.discard()
-      throw error
+      if (!active) return
+      setState({ formattedData: [], loading: true })
+      logReadFailure(agent, 'error', 'ProofFormatDataProvider: first load failed', error)
     })
 
     return () => {

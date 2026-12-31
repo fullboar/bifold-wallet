@@ -3,7 +3,7 @@ import { RecordNotFoundError } from '@credo-ts/core'
 import { DidCommCredentialExchangeRecord } from '@credo-ts/didcomm'
 import React, { useState, createContext, useContext, useEffect } from 'react'
 
-import { recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
+import { logReadFailure, recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
 import { bufferUntilLoaded, resultOrder } from './recordState'
 import { BifoldAgent } from './agent'
 
@@ -126,7 +126,20 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     // refresh that was queued before it.
     const refresh = async (record: DidCommCredentialExchangeRecord) => {
       const number = order.next()
-      const formatData = await fetchCredentialInformation(agent, record)
+      let fetched: CredentialFormatData | undefined
+      try {
+        fetched = await fetchCredentialInformation(agent, record)
+      } catch (error) {
+        if (active)
+          logReadFailure(
+            agent,
+            'warn',
+            'CredentialFormatDataProvider: left out a record whose format data could not be read',
+            error
+          )
+        return undefined
+      }
+      const formatData = fetched
       const claimed = active && order.claim(record.id, number)
       if (claimed && formatData) changes.apply((current) => upsertRecord(formatData, current))
       return formatData
@@ -148,7 +161,9 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     }
     void load().catch((error) => {
       changes.discard()
-      throw error
+      if (!active) return
+      setState({ formattedData: [], loading: true })
+      logReadFailure(agent, 'error', 'CredentialFormatDataProvider: first load failed', error)
     })
 
     return () => {

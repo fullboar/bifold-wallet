@@ -12,7 +12,7 @@ import {
 import CredentialFormatDataProvider, { useCredentialsFormatData } from '../src/CredentialFormatDataProvider'
 import ProofFormatDataProvider, { useProofsFormatData } from '../src/ProofFormatDataProvider'
 
-import { fakeAgent, FakeAgent, notFound, renderProvider, settle, surfacedErrors } from './helpers'
+import { AskarError, fakeAgent, FakeAgent, MARKER, notFound, renderProvider, settle, surfacedErrors } from './helpers'
 
 interface Case {
   name: string
@@ -61,7 +61,10 @@ const finishBoth = async (finish: (index: number, version: string) => Promise<vo
   if (!olderFirst) await finish(0, 'v1')
 }
 
-describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
+describe.each(cases)('$name', ({ name, Provider, api, useData, make }) => {
+  const leftOut = `${name}: left out a record whose format data could not be read`
+  const loadFailed = `${name}: first load failed`
+
   const setup = () => {
     const fake = fakeAgent()
     const view = renderProvider(Provider, useData, fake)
@@ -107,17 +110,131 @@ describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
     expect(fake.requested).toEqual([`${api}:a`, `${api}:b`])
   })
 
-  it('stays loading and surfaces the error when a fetch of the first load fails', async () => {
-    const surfaced = surfacedErrors()
-    const { fake, latest, read } = setup()
-    await read('a')
-    const failure = new Error('fetch failed')
+  describe('a read that fails', () => {
+    let surfaced: ReturnType<typeof surfacedErrors>
+    beforeEach(() => {
+      surfaced = surfacedErrors()
+    })
+    afterEach(() => surfaced.restore())
 
-    await settle(() => fake.fetches[0].reject(failure))
-    surfaced.restore()
+    const fail = (fake: FakeAgent, index: number, error: unknown = new Error('fetch failed')) =>
+      settle(() => fake.fetches[index].reject(error))
 
-    expect(surfaced.errors).toEqual([failure])
-    expect(latest.current.loading).toBe(true)
+    // Reads a, b and c, of which b cannot be read.
+    const withoutB = async () => {
+      const view = setup()
+      await view.read('a', 'b', 'c')
+      await view.finish(0)
+      await fail(view.fake, 1)
+      await view.finish(2)
+
+      return view
+    }
+
+    it('leaves out a record whose data cannot be read and lists the rest', async () => {
+      const { fake, latest, listed } = await withoutB()
+
+      expect(latest.current.loading).toBe(false)
+      expect(listed()).toEqual(['a:v1', 'c:v1'])
+      expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'Error' }]])
+      expect(surfaced.errors).toEqual([])
+    })
+
+    it('lists the record once a later event for it can be read', async () => {
+      const { fake, finish, listed } = await withoutB()
+
+      await settle(() => fake.update(make('b')))
+      await finish(3, 'v2')
+
+      expect(listed()).toEqual(['b:v2', 'a:v1', 'c:v1'])
+    })
+
+    it('logs again and changes nothing when a later event for it fails', async () => {
+      const { fake, listed } = await withoutB()
+
+      await settle(() => fake.update(make('b')))
+      await fail(fake, 3)
+
+      expect(listed()).toEqual(['a:v1', 'c:v1'])
+      expect(fake.logger.warn.mock.calls).toEqual([
+        [leftOut, { error: 'Error' }],
+        [leftOut, { error: 'Error' }],
+      ])
+      expect(surfaced.errors).toEqual([])
+    })
+
+    it('logs class names and the Askar code, and nothing from the error', async () => {
+      const { fake, read } = setup()
+      await read('a')
+
+      await fail(fake, 0, new AskarError(new AskarError(undefined, 2)))
+
+      expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'AskarError', cause: 'AskarError', code: 2 }]])
+      expect(JSON.stringify(fake.logger.warn.mock.calls)).not.toContain(MARKER)
+    })
+
+    it('lists nothing and finishes loading when no record can be read', async () => {
+      const { fake, latest, read, listed } = setup()
+      await read('a', 'b')
+
+      await fail(fake, 0)
+      await fail(fake, 1)
+
+      expect(latest.current.loading).toBe(false)
+      expect(listed()).toEqual([])
+    })
+
+    it.each(['load', 'update'])(
+      'lists a record once when only the event fetch works, with the %s fetch settling first',
+      async (first) => {
+        const { fake, read, finish, listed } = setup()
+        await read('a')
+        await settle(() => fake.update(make('a')))
+
+        if (first === 'load') await fail(fake, 0)
+        await finish(1, 'v2')
+        if (first === 'update') await fail(fake, 0)
+
+        expect(listed()).toEqual(['a:v2'])
+        expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'Error' }]])
+      }
+    )
+
+    it('logs a failed list read and stays loading', async () => {
+      const { fake, latest, listed } = setup()
+
+      await settle(() => fake.reads[0].reject(new Error('read failed')))
+
+      expect(latest.current.loading).toBe(true)
+      expect(listed()).toEqual([])
+      expect(fake.logger.error.mock.calls).toEqual([[loadFailed, { error: 'Error' }]])
+      expect(surfaced.errors).toEqual([])
+    })
+
+    it("clears the previous agent's list when the next agent's first read fails", async () => {
+      const { latest, setAgent, listed } = await loaded('a')
+      const next = fakeAgent()
+      setAgent(next)
+
+      await settle(() => next.reads[0].reject(new Error('read failed')))
+
+      expect(latest.current.loading).toBe(true)
+      expect(listed()).toEqual([])
+      expect(next.logger.error.mock.calls).toEqual([[loadFailed, { error: 'Error' }]])
+    })
+
+    it('does not log a fetch that fails after its agent was replaced', async () => {
+      const { fake, setAgent } = await loaded()
+      await settle(() => fake.save(make('a')))
+      const next = fakeAgent()
+      setAgent(next)
+
+      await fail(fake, 0)
+
+      expect(fake.logger.warn).not.toHaveBeenCalled()
+      expect(next.logger.warn).not.toHaveBeenCalled()
+      expect(surfaced.errors).toEqual([])
+    })
   })
 
   describe('two events before a re-render', () => {
@@ -226,7 +343,8 @@ describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
         surfaced.restore()
 
         expect(listed()).toEqual(['a:v1'])
-        expect(surfaced.errors).toEqual([failure])
+        expect(surfaced.errors).toEqual([])
+        expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'Error' }]])
       }
     )
 
@@ -363,7 +481,8 @@ describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
         surfaced.restore()
 
         expect(listed()).toEqual(['a:v1', 'b:v2'])
-        expect(surfaced.errors).toEqual([failure])
+        expect(surfaced.errors).toEqual([])
+        expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'Error' }]])
       }
     )
 
@@ -381,7 +500,8 @@ describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
       surfaced.restore()
 
       expect(listed()).toEqual(['a:v2', 'b:v1'])
-      expect(surfaced.errors).toEqual([failure])
+      expect(surfaced.errors).toEqual([])
+      expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'Error' }]])
     })
 
     it('drops an older refresh once the load finds the record deleted', async () => {

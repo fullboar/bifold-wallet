@@ -9,6 +9,7 @@ import {
   recordsUpdatedByType,
   removeRecord,
   updateRecord,
+  logReadFailure,
 } from './recordUtils'
 import { bufferUntilLoaded, upsertRecord } from './recordState'
 import { BifoldAgent } from './agent'
@@ -71,7 +72,9 @@ const BasicMessageProvider: React.FC<PropsWithChildren<Props>> = ({ agent, child
     }
     void load().catch((error) => {
       changes.discard()
-      throw error
+      if (!active) return
+      setState({ records: [], loading: true })
+      logReadFailure(agent, 'error', 'BasicMessageProvider: first load failed', error)
     })
 
     return () => {
