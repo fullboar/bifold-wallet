@@ -2,7 +2,7 @@
 
 Read before adding state to a package, changing what is stored, or writing anything that is computed from other state.
 
-Reference implementation: [`rules.ts`](../../packages/core/src/state/proof-request/rules.ts) in `packages/core/src/state/proof-request/`. It covers the rule layer only: `ProofRequest` still keeps the results in screen state until [#97](https://github.com/fullboar/bifold-wallet/issues/97), and the credential picker keeps its own copies until [#98](https://github.com/fullboar/bifold-wallet/issues/98).
+Reference implementation: [`rules.ts`](../../packages/core/src/state/proof-request/rules.ts) in `packages/core/src/state/proof-request/`. It covers the rule layer only: `ProofRequest` still keeps the results in screen state until [#97](https://github.com/fullboar/bifold-wallet/issues/97), and the credential picker keeps its own copies until [#98](https://github.com/fullboar/bifold-wallet/issues/98). For a rule whose [facts the app owns](#facts-the-app-owns), see [`rules.ts`](../../packages/core/src/state/tours/rules.ts) in `packages/core/src/state/tours/`.
 
 ## Core rule: derive, don't store
 

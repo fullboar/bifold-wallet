@@ -22,6 +22,7 @@ import { useTheme } from '../contexts/theme'
 import { useTour } from '../contexts/tour/tour-context'
 import { useOutOfBandByConnectionId } from '../hooks/connections'
 import { HistoryCardType, HistoryRecord } from '../modules/history/types'
+import { isTourDue } from '../state/tours/rules'
 import { BifoldError } from '../types/error'
 import { Screens, TabStacks } from '../types/navigators'
 import { ModalUsage } from '../types/remove'
@@ -94,7 +95,11 @@ const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentia
   })
 
   useEffect(() => {
-    const shouldShowTour = enableToursConfig && store.tours.enableTours && !store.tours.seenCredentialOfferTour
+    const shouldShowTour = isTourDue({
+      isEnabledByApp: enableToursConfig,
+      isEnabledByUser: store.tours.enableTours,
+      hasBeenSeen: store.tours.seenCredentialOfferTour,
+    })
     if (shouldShowTour && screenIsFocused) {
       start(BaseTourID.CredentialOfferTour)
       dispatch({
