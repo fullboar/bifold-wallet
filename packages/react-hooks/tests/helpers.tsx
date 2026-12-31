@@ -38,10 +38,8 @@ interface EventRecord {
 
 export const notFound = (id: string) => new RecordNotFoundError(`Record ${id} not found`, { recordType: 'Record' })
 
-/**
- * An agent with Credo's own event emitter and storage reads the test settles by hand.
- * The test emits the events a `Repository` would.
- */
+// An agent with Credo's own event emitter and storage reads the test settles by hand.
+// The test emits the events a `Repository` would.
 export const fakeAgent = () => {
   const events = new EventEmitter(
     { EventEmitterClass: NodeEventEmitter } as unknown as AgentDependencies,
