@@ -1,0 +1,253 @@
+# Feature Actions Guide
+
+Read before reworking a pilot screen, or wiring a pilot feature into a wallet. It lists what each feature reports, what it takes as arguments, and what happens to a question with no answer. The sections below replace `Connection`, `CredentialOffer`, `CredentialOfferAccept`, `ProofRequest`, `ProofRequestAccept` and `ProofChangeCredential`, in that order.
+
+**Status: agreed in [#92](https://github.com/fullboar/bifold-wallet/issues/92).** [#98](https://github.com/fullboar/bifold-wallet/issues/98) may correct the credential picker. The type names are working names: [#99](https://github.com/fullboar/bifold-wallet/issues/99) settles the names and what is exported.
+
+## Common rules
+
+```ts
+/** `operation` tells the app which step failed, for example a decline or a share. */
+type Failure<Operation extends string> = { error: BifoldError; operation: Operation }
+```
+
+- **An outcome action fires once, when its Credo call has resolved**, not when the button is pressed. These are the offer's `onAccepted` and `onDeclined`, and the proof request's `onShared`, `onDeclined` and `onCancelled`. The tables say when every other action fires, and which can repeat.
+- **The resolved call is the only signal that a message was sent.** It means Credo's send call completed, not that the other side received the message, which may only be queued for pickup. A rejected call doesn't prove that nothing arrived. Credo saves the record's new state before it sends. A view that follows the record can move on, and `onDone` can fire, before `onAccepted` or `onShared`, or before `onFailed`.
+- **A failed operation can be tried again only while the record is still `offer-received` or `request-received`.** Once the record has moved on, Credo rejects another accept and a decline. The app can read the record to tell which case it is in.
+- **The feature reports a failure through `onFailed` and shows nothing itself** ([`error-handling.md`](error-handling.md)). Today's wrapper emits `ERROR_ADDED` with the same error.
+- **A failed problem report, connection deletion or history write never reverses an outcome and never reaches `onFailed`.** The feature logs the first two, without record contents. The wrapper logs a failed history write.
+- **Loading is not missing.** `onFailed` for `load` waits until the record lists have loaded. The app shows a feature only once its agent is ready.
+- **When the app removes a feature** ([`navigation.md`](navigation.md#rules), rule 10):
+  - **While idle:** nothing is reported and no record changes.
+  - **With an operation in flight:** the operation is not stopped. If its call settles, the outcome is reported as usual, so the app must tolerate a report after it has moved on. After a lock the agent is shut down, and the call may reject or never settle.
+  - **With a question open:** the question is abandoned, and a later reply is ignored.
+- **Pass-through.** The offer view draws the accept view, and the proof view draws the sending view. Their `onDone` and `onLeft` are passed through under the same names.
+- **The network check is the app's.** It is `() => boolean`, a yes-or-no check and not a service ([`mvvm.md`](mvvm.md#viewmodel-shape)). The app may show its own UI before it answers, as today's does. When it says no, Accept and Share do nothing and report nothing.
+- **The tables state what each action means.** Where a bug still makes the code differ, see [Until fixed](#until-fixed). The last column says what the wrapper that keeps the old screen working does.
+
+## Connection
+
+```ts
+type ConnectionInfo = { connectionId?: string; goalCode?: string }
+
+type ConnectionActions = {
+  onConnected: (result: { connectionId: string; goalCode?: string }) => void
+  onOfferReady: (result: ConnectionInfo & { credentialId: string }) => void
+  onProofRequestReady: (result: ConnectionInfo & { proofId: string }) => void
+  onCancelled: (result: ConnectionInfo) => void
+  onTimedOut?: (result: ConnectionInfo) => void
+}
+```
+
+Both `ConnectionInfo` fields are absent when the feature was opened with `credentialId` or `proofId`.
+
+| Action                | Fires when                                                                                                                                                                                                          | What is final                                                                                                                                                                      | Old-screen wrapper                                                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `onConnected`         | A connection record exists for the invitation, new or reused, and the goal code is missing or not `aries.vc.issue`, `aries.vc.verify` or `aries.vc.verify.once`. It does not wait for an offer or request.          | The record exists. Its exchange may not have reached `completed`. The feature is finished.                                                                                         | Chat on: resets the parent to the tab stack with `Chat` for `connectionId`. Chat off: Home, and the "connection completed" toast. An unhandled goal code is treated the same. |
+| `onOfferReady`        | The offer that belongs to this invitation is in the app's notification list, or the feature was opened with `credentialId`. It fires whatever `workflowInProgress` says.                                            | The offer is waiting and nothing is accepted. With `credentialId`, nothing is checked. The feature keeps running only to show its loading view while `workflowInProgress` is true. | Sets the title to the `Screens.CredentialOffer` text and draws `CredentialOffer` inside itself.                                                                               |
+| `onProofRequestReady` | The same for a proof request, including one with no connection, matched by thread. Or opened with `proofId`.                                                                                                        | The same. `connectionId` is absent for a connectionless request.                                                                                                                   | Sets the title to the `Screens.ProofRequest` text and draws `ProofRequest` inside itself.                                                                                     |
+| `onCancelled`         | The user pressed Cancel on the loading view, while connecting or while a workflow runs after "ready".                                                                                                               | Nothing is undone. The connection may exist or still complete. An offer or request may still arrive, or stays pending undeclined, and shows in the app's notifications.            | Home.                                                                                                                                                                         |
+| `onTimedOut`          | The loading view has been up without a break for `timeoutMs` (default 10,000; 0 turns the timer off). It fires once for each such stretch, so it can fire again if loading comes back for a workflow after "ready". | Nothing has ended, and the feature keeps waiting.                                                                                                                                  | Home when `autoRedirectConnectionToHome` is on, otherwise nothing.                                                                                                            |
+
+**Order.** At most one of `onConnected`, `onOfferReady` and `onProofRequestReady` fires, once. `onTimedOut` can come before it, and again after a "ready". `onCancelled` fires at most once, before any of them or after a "ready", and nothing follows it. Nothing follows `onConnected`.
+
+**Connection history.** The wrapper writes one record, on the first of these: `onConnected`, a "ready", `onCancelled`, or an `onTimedOut` that goes Home. It writes none without a connection, or when the goal code is `aries.vc.verify.once`.
+
+There is no `onFailed`: an invitation that leads nowhere keeps loading until the user cancels.
+
+**Replacing the offer or proof screen.** The connection feature never draws an offer or a proof request. A wallet renders Bifold's connection view with its own callbacks and maps `onOfferReady` or `onProofRequestReady` to its own screen, drawn in place or as its own route. Today's `Connection` export maps them to today's `CredentialOffer` and `ProofRequest`.
+
+## Credential offer
+
+```ts
+type CredentialOfferResult = { credentialId: string; credentialName: string; contactName?: string }
+
+type CredentialOfferActions = {
+  onAccepted: (result: CredentialOfferResult) => void
+  onDeclined: (result: CredentialOfferResult) => void
+  onFailed: (failure: Failure<'load' | 'accept' | 'decline'>) => void
+} & CredentialOfferAcceptActions
+```
+
+`credentialName` and `contactName` are the names today's history stores, so the app can write history without resolving the bundle again. `contactName` is the connection's `alias`, then its `theirLabel`, then the issuer name from the OCA bundle. Failing those, it is the connection id, or "Unknown Contact" without a connection. It never uses the name the user gave the contact ([owner decision 2](state-ownership.md#owner-decisions)).
+
+| Action                | Fires when                                                                                                     | What is final                                                                                                                                                                                                                               | Old-screen wrapper                                          |
+| --------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `onAccepted`          | `acceptOffer` has resolved. The accept view has been up since the press.                                       | Credo's send of the credential request has completed. The credential may not have arrived, and may never. The offer can no longer be declined.                                                                                              | Writes "card accepted" history when enabled. No navigation. |
+| `onDeclined`          | `declineOffer` has resolved.                                                                                   | The record is `declined`. Final: it can't be accepted or declined again. Telling the issuer is best effort.                                                                                                                                 | Writes "card declined" history, then Home.                  |
+| `onFailed`, `load`    | The record is missing once the record lists have loaded (1035), or the offer couldn't be prepared for display. | Nothing changed. With no record there is nothing to retry. If only preparing the display failed, the offer can still be accepted or declined.                                                                                               | Emits the error.                                            |
+| `onFailed`, `accept`  | `acceptOffer` rejected (1024).                                                                                 | Not final. If the record is still `offer-received`, nothing was sent, and the user can accept again or decline. If it is `request-sent`, the request was saved and may or may not have arrived, and it can't be accepted again or declined. | Emits the error.                                            |
+| `onFailed`, `decline` | `declineOffer` rejected (1025).                                                                                | The record is unchanged. The confirmation stays open; another try works only while the record is `offer-received`.                                                                                                                          | Emits the error.                                            |
+
+**Order.**
+
+- `onFailed` for `load` with no record (1035) comes alone. With a record it can fire more than once, and the user can still accept or decline. The app must not treat it as the end of the exchange or leave the screen because of it.
+- After Accept: `onAccepted`, or `onFailed` for `accept`, once. `onLeft` can come before either. `onDone` normally follows `onAccepted`, but it follows the record, so don't rely on that.
+- After Decline: `onDeclined`, and nothing follows. Or `onFailed`.
+- `onDeclined` never follows `onAccepted`.
+
+## Credential accept
+
+```ts
+type CredentialOfferAcceptActions = { onDone: () => void; onLeft: () => void }
+```
+
+| Action   | Fires when                                                                                                              | What is final                                                                                                                              | Old-screen wrapper                                    |
+| -------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| `onDone` | The user pressed Done. It shows once the record is `credential-received` or `done`, or at once with `confirmationOnly`. | The credential is in the wallet. Restoring its cached metadata may still be running. With `confirmationOnly`, the caller vouches for that. | `useNavigation().getParent()` to the credential list. |
+| `onLeft` | The user pressed "Back to home" while still waiting.                                                                    | Not final. The exchange continues: the credential may still arrive, or the accept may fail and be reported by the offer.                   | The same parent, to Home.                             |
+
+**Order.** One of the two, when the user presses. The app is expected to leave.
+
+It reports no failure. A credential that hasn't arrived `timeoutMs` after the view is shown (default 10,000) shows "taking too long". Here 0 means at once, not off. A failure to restore the metadata is logged.
+
+## Proof request
+
+```ts
+type ProofRequestResult = { proofId: string; connectionId?: string; contactName?: string }
+
+type ProofRequestActions = {
+  onShared: (result: ProofRequestResult & { format: 'anoncreds' | 'indy' | 'presentationExchange' }) => void
+  onDeclined: (result: ProofRequestResult) => void
+  onCancelled: (result: ProofRequestResult) => void
+  onEndedElsewhere: (result: ProofRequestResult & { state: 'declined' | 'abandoned' }) => void
+  onFailed: (failure: Failure<'load' | 'share' | 'decline' | 'cancel'>) => void
+  onChooseCredential?: (request: ChooseCredentialRequest) => Promise<ChooseCredentialReply>
+  onViewJson?: (json: string) => void
+} & ProofRequestAcceptActions
+```
+
+`contactName` is the name the user gave the contact, if there is one, then the connection's own label (`getConnectionName`). It is absent without a connection, and the wrapper then writes `''` to history, as today. The view may show the invitation's label instead. That label is for display only.
+
+| Action                | Fires when                                                                                                                  | What is final                                                                                                                                                                                                                             | Old-screen wrapper                                                                                         |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `onShared`            | `acceptRequest` has resolved. The sending view has been up since the press.                                                 | Credo's send of the presentation has completed. The verifier's acknowledgement (`done`) may follow. For a `verify.once` goal code, deleting the connection has started and is not awaited.                                                | Writes "information sent" history. No navigation.                                                          |
+| `onDeclined`          | The user confirmed Decline, or pressed Cancel on the loading view, and `declineRequest` has resolved.                       | The record is `declined`. Final. Telling the verifier is best effort. The `verify.once` deletion has started.                                                                                                                             | Writes "information not sent" history, then Home.                                                          |
+| `onCancelled`         | The user gave up on a request the wallet can't answer, and `declineRequest` has resolved.                                   | The record is `declined`. Final. The `verify.once` deletion has started. The "no information shared" view then shows, and `onDone` reports when it closes.                                                                                | Writes "information not sent" history. No navigation.                                                      |
+| `onEndedElsewhere`    | The record is seen as `declined` or `abandoned` and this feature didn't do it. Also on opening such a record.               | The exchange is over. An open question is abandoned.                                                                                                                                                                                      | Home.                                                                                                      |
+| `onFailed`, `load`    | The record is missing once the record lists have loaded (1034), or the credentials for the request couldn't be read (1043). | Nothing changed. With no record there is nothing to retry. After a failed lookup the request is still open.                                                                                                                               | Emits the error.                                                                                           |
+| `onFailed`, `share`   | `acceptRequest` or its preparation rejected (1027). The sending view closes.                                                | Not final. If the record is still `request-received`, nothing was sent, and the user can share again. If it is `presentation-sent`, the presentation was saved and may or may not have arrived, and it can't be shared again or declined. | Emits the error.                                                                                           |
+| `onFailed`, `decline` | The decline rejected (1028).                                                                                                | The record is unchanged, and a one-time connection is not deleted. The request stays open; another try works only while the record is `request-received`.                                                                                 | Emits the error.                                                                                           |
+| `onFailed`, `cancel`  | The same, from the cancel path (1028).                                                                                      | The same. The "no information shared" view does not show.                                                                                                                                                                                 | Emits the error.                                                                                           |
+| `onViewJson`          | The user asked for the raw data. Without the callback, the view offers no button.                                           | Nothing changes. The text holds credential values, so never log it.                                                                                                                                                                       | `navigation.navigate` to the contact stack's `JSONDetails` with `jsonBlob`. Passed only in developer mode. |
+| `onChooseCredential`  | The user asked to change a credential that has alternatives. Without the callback, the view offers no change.               | Nothing changes until the app answers. See [A question with no answer](#a-question-with-no-answer).                                                                                                                                       | Opens the `ProofChangeCredential` route.                                                                   |
+| `onDone`, `onLeft`    | See [Proof request accept](#proof-request-accept). `onDone` also fires for Done on the "no information shared" view.        |                                                                                                                                                                                                                                           | Home.                                                                                                      |
+
+`format` is there only so the wrapper can keep [#44](https://github.com/fullboar/bifold-wallet/issues/44)'s behaviour. The pull request that fixes #44 removes it from this file.
+
+**Order.**
+
+- `onFailed` for `load` with no record (1034) comes alone. With a record it can fire more than once: the lookup runs again when the records change, and can fail again or succeed. With no matches loaded, the user can still cancel. The app must not treat it as the end of the exchange or leave the screen because of it.
+- `onChooseCredential` and `onViewJson` can fire any number of times while no Share, Decline or Cancel is running.
+- After Share: `onShared`, or `onFailed` for `share`, once. `onLeft` or `onDone` can come before either, because the sending view follows the record.
+- After Decline: `onDeclined`, and nothing follows. Or `onFailed`.
+- After Cancel: `onCancelled`, then `onDone`. Or `onFailed`.
+- `onEndedElsewhere` fires at most once. It can follow `onShared` or a failed operation, if the verifier abandons the exchange. It never follows `onDeclined` or `onCancelled`.
+
+## Proof request accept
+
+```ts
+type ProofRequestAcceptActions = { onDone: () => void; onLeft: () => void }
+```
+
+| Action   | Fires when                                                                                                                     | What is final                                                                                                                                                                                              | Old-screen wrapper                     |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `onDone` | The user pressed "Back to home" after the view showed the record as `presentation-sent` or `done`, or with `confirmationOnly`. | Nothing by itself. The record reaches `presentation-sent` before Credo sends, so the view can say "sent" while the send is still running or about to fail. `onShared` is the only signal that it was sent. | `useNavigation().getParent()` to Home. |
+| `onLeft` | The user pressed it before the view showed either state.                                                                       | Not final. The share may still finish or fail, and `onShared` or `onFailed` still reports.                                                                                                                 | The same.                              |
+
+**Order.** One of the two, when the user presses.
+
+## Credential picker
+
+```ts
+type CredentialPickerActions = {
+  onChosen: (credentialId: string) => void
+  onFailed: (failure: Failure<'load'>) => void
+}
+```
+
+| Action             | Fires when                                                                                 | What is final                                                           | Old-screen wrapper                                                |
+| ------------------ | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `onChosen`         | The user tapped a credential. The id is a stored credential record id, not an exchange id. | Nothing in Credo. The choice is the proof request's until it is shared. | Calls the route's `onCredChange(id)`, then `navigation.goBack()`. |
+| `onFailed`, `load` | The credentials for the request couldn't be read (1043).                                   | Nothing changed.                                                        | Emits the error.                                                  |
+
+**Order.** `onChosen` once, or `onFailed`, after which the user can only back out.
+
+The picker has no cancel control. Backing out is navigation, so the app answers `cancelled`.
+
+## Arguments
+
+Numbers are entries in [`state-ownership.md`](state-ownership.md#entries). Services are plain functions the app builds from its agent, and they follow the [service layer's rules](mvvm.md#layers). Their exact signatures are settled in each rework.
+
+| Feature              | Ids and view inputs                                                | Services                                                                                                                                                                     | Supplied by the app                                                                 | Stays with the wrapper or app                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connection           | One of `oobRecordId`, `credentialId`, `proofId` (10)               | Find the out-of-band record; list connections                                                                                                                                | `notifications` (6), `workflowInProgress` (5), `timeoutMs` (`connectionTimerDelay`) | `enableChat`, `autoRedirectConnectionToHome`, the OpenID URIs for the notification hook (10), history (4), monitor failure events (5), the Android back button |
+| Credential offer     | `credentialId` (7)                                                 | Accept, decline, send problem report, find connection, offer format data, fill metadata (8), resolve the OCA bundle, goal code lookup                                        | The network check                                                                   | Tour (3), history (4), the connection alert component, the `RecordLoading` animation                                                                           |
+| Credential accept    | `visible`, `credentialId`, `confirmationOnly` (11)                 | Fill metadata (8)                                                                                                                                                            | `timeoutMs` (`connectionTimerDelay`)                                                | The `CredentialAdded` and `CredentialPending` animations                                                                                                       |
+| Proof request        | `proofId` (7)                                                      | Credentials for the request, request format data, accept, decline, send problem report, find and delete connection, resolve the OCA bundle, goal code and invitation lookups | `contactNames` (1), `workflowInProgress` (5), `onViewJson` (2), the network check   | Tour (3), history (4), monitor failure events (5), the connection alert component, the group-by-referent setting                                               |
+| Proof request accept | `visible`, `proofId`, `confirmationOnly` (11)                      | None                                                                                                                                                                         | None                                                                                | The `SendingProof` and `SentProof` animations                                                                                                                  |
+| Credential picker    | `proofId`, `selectedCredentialId`, `alternativeCredentialIds` (10) | Credentials for the request                                                                                                                                                  | None                                                                                | The group-by-referent setting                                                                                                                                  |
+
+- **Notifications.** The connection logic reads five fields of each item: `type`, `id`, `state`, `connectionId` and `threadId`. It skips basic messages. Entry [6](state-ownership.md#6-the-notification-list) has the matching rules.
+- **`visible` and `confirmationOnly`.** Both accept features are modals shown by `visible`. While it is false they draw nothing, run no timer and report nothing, but a credential that arrives still has its metadata restored. With `confirmationOnly` the id is not used and no record is read or required: the finished state shows at once, and the only action is `onDone`. A caller with no exchange record passes an empty id, as both OpenID screens do. Today's `CredentialOfferAccept` and `ProofRequestAccept` keep these three props, so those callers don't change.
+- **The connection alert component and the animations** are drawn by the view, so they are props of the default view, not ViewModel arguments. The wrapper passes the registered alert, and the animations from `useAnimatedComponents()`. The offer and proof views also take the animations of the accept views they draw.
+- **The group-by-referent setting** changes what the credential lookup returns, so the app builds it into that service. The proof request and the picker must be given the same one.
+
+No pilot feature changes an app-owned value, so none is reported through a callback. The wrapper writes history from the actions, and starts a tour and marks it seen when its screen has focus ([owner decisions](state-ownership.md#owner-decisions) 3 and 4). The credential choice is the package's (10).
+
+## A question with no answer
+
+```ts
+type ChooseCredentialRequest = {
+  proofId: string
+  selectedCredentialId: string
+  alternativeCredentialIds: string[] // stored credential record ids, including the selected one
+}
+type ChooseCredentialReply = { status: 'chosen'; credentialId: string } | { status: 'cancelled' }
+```
+
+The app implements `onChooseCredential`, so the app settles the promise. The feature never blocks on it.
+
+**A question is open from the call until the first of these:** the app replies; the user starts Share, Decline or Cancel; a newer question is asked; the feature ends or is removed. Starting an operation abandons the question and fixes the selection. A failed operation does not reopen it; the user asks again. A reply to a question that is no longer open is ignored: no change, no report, no error.
+
+| Case                                                      | Who settles the promise                                           | Exact outcome                                                                                                                                                      |
+| --------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Chosen                                                    | The app, with `chosen`                                            | The feature swaps the chosen id in for the ids in `alternativeCredentialIds` and changes nothing else. That credential is the one shared. Nothing is reported.     |
+| The user backs out                                        | The app, with `cancelled`                                         | The selection is unchanged. No error and no report.                                                                                                                |
+| The user starts Share, Decline or Cancel                  | Nobody has to                                                     | Abandoned. The operation uses the selection as it was.                                                                                                             |
+| The wallet locks                                          | Nobody has to. The app may answer `cancelled` or drop the promise | The app removes its screens and shuts the agent down, so the feature is gone. The selection is lost. Reopening the request reads whatever state Credo has by then. |
+| The exchange ends                                         | Nobody has to                                                     | The feature reports `onEndedElsewhere` once and abandons the question. It can't close the picker; the app does that when it handles the action.                    |
+| The feature is removed                                    | Nobody has to                                                     | Abandoned.                                                                                                                                                         |
+| Asked again while open                                    | The app, for the newer one                                        | The older question is abandoned.                                                                                                                                   |
+| The app rejects, or names an id that isn't an alternative | Treated as `cancelled`                                            | Logged without credential data. Nothing is reported.                                                                                                               |
+
+**Today's wrapper** resolves `chosen` from `onCredChange`. It resolves `cancelled` when its screen regains focus with the question still open. When the record ends elsewhere it goes Home, which also removes the picker.
+
+## Until fixed
+
+Each line is what the wrapper or view still does that differs from the tables.
+
+- **[#31](https://github.com/fullboar/bifold-wallet/issues/31):** after `onFailed` for `accept`, the accept view stays up, and the only way on is `onLeft`.
+- **[#32](https://github.com/fullboar/bifold-wallet/issues/32):** `onDeclined` waits for the problem report. If the report fails, `onFailed` for `decline` fires instead and the confirmation stays open, although Credo has `declined`.
+- **[#33](https://github.com/fullboar/bifold-wallet/issues/33), [#43](https://github.com/fullboar/bifold-wallet/issues/43):** without `confirmationOnly`, the accept views throw while rendering when the record is missing. The offer and proof screens always draw them, so those throw too, and `onFailed` for `load` never fires. Where it does fire, it doesn't wait for the record lists to load.
+- **[#40](https://github.com/fullboar/bifold-wallet/issues/40):**
+  - The proof request sends the problem report before the decline, so a failed report fires `onFailed` and nothing is declined. A fix can't just swap the order: without a connection, Credo rejects a report once the record is `declined`, so Cancel still sends it first, and declines even if it fails.
+  - On `onFailed` for `decline`, the wrapper still goes Home.
+  - Cancel opens the "no information shared" view before the decline runs, so `onDone` can arrive before `onCancelled` or `onFailed`. After `onFailed` for `cancel` the view stays up with Done available, and Done leaves the request undeclined.
+- **[#41](https://github.com/fullboar/bifold-wallet/issues/41):** the proof view also draws its own error box when the record leaves `request-received` for any state but `declined` or `abandoned`, including after `onShared` and beside `onFailed`.
+- **[#44](https://github.com/fullboar/bifold-wallet/issues/44):** the wrapper writes no history for a `presentationExchange` share. It writes none on `onCancelled`, and writes one on `onFailed` for `decline`.
+- **[#56](https://github.com/fullboar/bifold-wallet/issues/56):** the wrapper doesn't log a failed history write.
+- **[#70](https://github.com/fullboar/bifold-wallet/issues/70):** the `Connection` and `ProofRequest` wrappers both emit a monitor's failure.
+- **[#82](https://github.com/fullboar/bifold-wallet/issues/82), [#83](https://github.com/fullboar/bifold-wallet/issues/83):** `onOfferReady` or `onProofRequestReady` can name an older or wrong record on a reused connection.
+- **[#97](https://github.com/fullboar/bifold-wallet/issues/97), [#98](https://github.com/fullboar/bifold-wallet/issues/98):** until each lands, a failed credential lookup is shown by the lookup itself (1043), and `onFailed` for `load` doesn't fire for it.
+- **[#107](https://github.com/fullboar/bifold-wallet/issues/107):** preparing an offer for display has no failure path. If it fails, the view loads forever and nothing is reported.
+- **[#108](https://github.com/fullboar/bifold-wallet/issues/108):** when a send fails after Credo has saved the new state, the views still offer a retry or a decline that can't work.
+
+## Checklist
+
+- [ ] Every way out of the feature is an action in this file, or the app removing it.
+- [ ] Each outcome action fires once, after its Credo call has resolved, and its "what is final" cell is true of the code.
+- [ ] A failure is reported through `onFailed` with its operation, and shown once.
+- [ ] Nothing the app owns is read or written except through an argument or a callback.
+- [ ] A question can be answered "cancelled", and a reply after it has closed changes nothing.
+- [ ] A difference from the tables has a line under [Until fixed](#until-fixed).

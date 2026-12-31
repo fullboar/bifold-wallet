@@ -9,6 +9,7 @@ Read the guide for the kind of change you are making before you start. Each one 
 | [`navigation.md`](navigation.md)           | Anything in a package that would move the user to another screen                    |
 | [`error-handling.md`](error-handling.md)   | Adding or changing how a package handles a failure                                  |
 | [`state-ownership.md`](state-ownership.md) | Reworking a pilot screen, or passing a feature state it used to read from the store |
+| [`feature-actions.md`](feature-actions.md) | Reworking a pilot screen, or wiring a pilot feature into a wallet                   |
 
 **Status: seed.** These describe the target for new work. Most existing code in `@bifold/core` predates them. When editing existing code, follow the pattern in the file you're in; migrate only when the issue asks for it. Sections marked _Proposed_ are not yet agreed.
 
@@ -26,7 +27,7 @@ Bifold is two things: packages to contribute to, and a reference wallet to start
 
 - **A wallet feature never chooses the next screen.** It reports what happened; the app decides where to go. See [`navigation.md`](navigation.md).
 - **A wallet feature is logic plus a view.** An app can replace the view and keep the logic. See [`mvvm.md`](mvvm.md).
-- **A wallet feature says what it needs.** State and services arrive as arguments, not through a lookup. The logger, translations and theme are the only exceptions. See [`mvvm.md`](mvvm.md).
+- **A wallet feature says what it needs.** State and services arrive as arguments, not through a lookup. The logger, translations, theme and the hooks that read Credo records by id or as a list are the only exceptions. See [`mvvm.md`](mvvm.md).
 - **A failure is shown once.** The feature reports it; the app shows it. See [`error-handling.md`](error-handling.md).
 - **Packages store facts and compute conclusions.** One pure rule answers each question. See [`derived-state.md`](derived-state.md).
 - **Existing public imports keep working.** A reworked feature ships next to the screen it replaces, and that screen becomes a thin wrapper over the new logic.
