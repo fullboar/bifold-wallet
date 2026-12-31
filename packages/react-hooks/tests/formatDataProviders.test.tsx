@@ -17,6 +17,8 @@ import { fakeAgent, FakeAgent, notFound, renderProvider, settle, surfacedErrors 
 interface Case {
   name: string
   Provider: FC<PropsWithChildren<{ agent: never }>>
+  // The API the records and their format data are read from.
+  api: 'credentials' | 'proofs'
   useData: () => { loading: boolean; formattedData: Array<{ id: string; request?: unknown }> }
   make: (id: string) => DidCommCredentialExchangeRecord | DidCommProofExchangeRecord
 }
@@ -25,6 +27,7 @@ const cases: Case[] = [
   {
     name: 'CredentialFormatDataProvider',
     Provider: CredentialFormatDataProvider,
+    api: 'credentials',
     useData: useCredentialsFormatData,
     make: (id) =>
       new DidCommCredentialExchangeRecord({
@@ -38,6 +41,7 @@ const cases: Case[] = [
   {
     name: 'ProofFormatDataProvider',
     Provider: ProofFormatDataProvider,
+    api: 'proofs',
     useData: useProofsFormatData,
     make: (id) =>
       new DidCommProofExchangeRecord({
@@ -57,7 +61,7 @@ const finishBoth = async (finish: (index: number, version: string) => Promise<vo
   if (!olderFirst) await finish(0, 'v1')
 }
 
-describe.each(cases)('$name', ({ Provider, useData, make }) => {
+describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
   const setup = () => {
     const fake = fakeAgent()
     const view = renderProvider(Provider, useData, fake)
@@ -86,10 +90,25 @@ describe.each(cases)('$name', ({ Provider, useData, make }) => {
   }
 
   it('loads the stored records', async () => {
-    const { latest, listed } = await loaded('a', 'b')
+    const { fake, latest, listed } = await loaded('a', 'b')
 
+    expect(fake.reads[0].from).toEqual([api])
+    expect(fake.requested).toEqual([`${api}:a`, `${api}:b`])
     expect(latest.current.loading).toBe(false)
     expect(listed()).toEqual(['a:v1', 'b:v1'])
+  })
+
+  it('stays loading and surfaces the error when a fetch of the first load fails', async () => {
+    const surfaced = surfacedErrors()
+    const { fake, latest, read } = setup()
+    await read('a')
+    const failure = new Error('fetch failed')
+
+    await settle(() => fake.fetches[0].reject(failure))
+    surfaced.restore()
+
+    expect(surfaced.errors).toEqual([failure])
+    expect(latest.current.loading).toBe(true)
   })
 
   describe('two events before a re-render', () => {
@@ -316,7 +335,7 @@ describe.each(cases)('$name', ({ Provider, useData, make }) => {
       await finish(0)
       await finish(1)
 
-      expect(fake.requested).toEqual(['a'])
+      expect(fake.requested).toEqual([`${api}:a`])
       expect(listed()).toEqual(['c:v1'])
     })
 

@@ -28,6 +28,8 @@ type Version = 'old' | 'new'
 interface Case {
   name: string
   Provider: FC<PropsWithChildren<{ agent: never }>>
+  // What the first read is asked of.
+  from: unknown[]
   useRecords: () => { loading?: boolean; records: BaseRecordAny[] }
   make: (id: string, version?: Version) => BaseRecordAny
   versionOf: (record: BaseRecordAny) => Version
@@ -44,6 +46,7 @@ const cases: Case[] = [
   {
     name: 'ConnectionProvider',
     Provider: ConnectionProvider,
+    from: ['connections'],
     useRecords: useConnections,
     make: connection,
     versionOf: (record) =>
@@ -52,6 +55,7 @@ const cases: Case[] = [
   {
     name: 'CredentialProvider',
     Provider: CredentialProvider,
+    from: ['credentials'],
     useRecords: useCredentials,
     make: (id, version = 'old') =>
       new DidCommCredentialExchangeRecord({
@@ -67,6 +71,7 @@ const cases: Case[] = [
   {
     name: 'ProofProvider',
     Provider: ProofProvider,
+    from: ['proofs'],
     useRecords: useProofs,
     make: (id, version = 'old') =>
       new DidCommProofExchangeRecord({
@@ -81,6 +86,7 @@ const cases: Case[] = [
   {
     name: 'BasicMessageProvider',
     Provider: BasicMessageProvider,
+    from: ['basicMessages', {}],
     useRecords: useBasicMessages,
     make: (id, version = 'old') =>
       new DidCommBasicMessageRecord({
@@ -94,7 +100,7 @@ const cases: Case[] = [
   },
 ]
 
-describe.each(cases)('$name', ({ Provider, useRecords, make, versionOf }) => {
+describe.each(cases)('$name', ({ Provider, from, useRecords, make, versionOf }) => {
   const setup = () => {
     const fake = fakeAgent()
     const { latest, setAgent } = renderProvider(Provider, useRecords, fake)
@@ -109,12 +115,13 @@ describe.each(cases)('$name', ({ Provider, useRecords, make, versionOf }) => {
   }
 
   it('loads the stored records', async () => {
-    const { latest, load, listed } = setup()
+    const { fake, latest, load, listed } = setup()
     expect(latest.current.loading).toBe(true)
     expect(listed()).toEqual([])
 
     await load(make('a'), make('b'))
 
+    expect(fake.reads[0].from).toEqual(from)
     expect(latest.current.loading).toBe(false)
     expect(listed()).toEqual(['a:old', 'b:old'])
   })

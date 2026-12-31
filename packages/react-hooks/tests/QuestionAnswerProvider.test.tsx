@@ -1,4 +1,9 @@
-import { QuestionAnswerRecord, QuestionAnswerRole, QuestionAnswerState } from '@credo-ts/question-answer'
+import {
+  QuestionAnswerApi,
+  QuestionAnswerRecord,
+  QuestionAnswerRole,
+  QuestionAnswerState,
+} from '@credo-ts/question-answer'
 
 import QuestionAnswerProvider, { useQuestionAnswer } from '../src/QuestionAnswerProvider'
 
@@ -33,10 +38,11 @@ describe('QuestionAnswerProvider', () => {
   }
 
   it('loads the stored records', async () => {
-    const { latest, load, listed } = setup()
+    const { fake, latest, load, listed } = setup()
 
     await load(question('a'))
 
+    expect(fake.reads[0].from).toEqual([QuestionAnswerApi])
     expect(latest.current.loading).toBe(false)
     expect(listed()).toEqual(['a:question-received'])
   })

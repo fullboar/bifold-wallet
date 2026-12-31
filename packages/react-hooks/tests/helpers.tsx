@@ -20,7 +20,7 @@ jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
   consoleError(...args)
 })
 
-export const deferred = <T,>() => {
+const deferred = <T,>() => {
   let resolve!: (value: T) => void
   let reject!: (error: unknown) => void
   const promise = new Promise<T>((onResolve, onReject) => {
@@ -84,22 +84,23 @@ export const fakeAgent = () => {
   const context = { contextCorrelationId: 'test' } as AgentContext
   const emit = (type: string, payload: Record<string, unknown>) => events.emit(context, { type, payload })
 
-  const reads: Array<ReturnType<typeof deferred<unknown[]>>> = []
-  const read = () => {
-    const next = deferred<unknown[]>()
+  // Reads and fetches note what they were asked of, so a provider reading the wrong records fails.
+  const reads: Array<ReturnType<typeof deferred<unknown[]>> & { from: unknown[] }> = []
+  const read = (...from: unknown[]) => {
+    const next = { ...deferred<unknown[]>(), from }
     reads.push(next)
     return next.promise
   }
 
   const requested: string[] = []
-  const fetches: Array<ReturnType<typeof deferred<object>> & { id: string }> = []
+  const fetches: Array<ReturnType<typeof deferred<object>>> = []
   const deleted = new Set<string>()
   // Like Credo's getFormatData, which starts with getById.
-  const getFormatData = (id: string) => {
-    requested.push(id)
+  const getFormatData = (api: string) => (id: string) => {
+    requested.push(`${api}:${id}`)
     if (deleted.has(id)) return Promise.reject(notFound(id))
     const next = deferred<object>()
-    fetches.push({ ...next, id })
+    fetches.push(next)
     return next.promise
   }
 
@@ -107,15 +108,15 @@ export const fakeAgent = () => {
     events,
     modules: {
       didcomm: {
-        connections: { getAll: read },
-        credentials: { getAll: read, getFormatData },
-        proofs: { getAll: read, getFormatData },
-        basicMessages: { findAllByQuery: read },
+        connections: { getAll: () => read('connections') },
+        credentials: { getAll: () => read('credentials'), getFormatData: getFormatData('credentials') },
+        proofs: { getAll: () => read('proofs'), getFormatData: getFormatData('proofs') },
+        basicMessages: { findAllByQuery: (query: unknown) => read('basicMessages', query) },
       },
     },
     dependencyManager: {
       registeredModules: { questionAnswer: new QuestionAnswerModule() } as Record<string, unknown>,
-      resolve: () => ({ getAll: read }),
+      resolve: (resolved: unknown) => ({ getAll: () => read(resolved) }),
     },
   }
 
@@ -136,8 +137,8 @@ export const fakeAgent = () => {
     },
     // A repository deletes from storage before it emits, so a fetch can fail in between.
     deleteFromStorage: (id: string) => deleted.add(id),
-    questionAnswerChanged: (questionAnswerRecord: QuestionAnswerRecord, previousState: string | null = null) =>
-      emit(QuestionAnswerEventTypes.QuestionAnswerStateChanged, { previousState, questionAnswerRecord }),
+    questionAnswerChanged: (questionAnswerRecord: QuestionAnswerRecord) =>
+      emit(QuestionAnswerEventTypes.QuestionAnswerStateChanged, { previousState: null, questionAnswerRecord }),
     listenerCount: () => {
       const { eventEmitter } = events as unknown as { eventEmitter: NodeEventEmitter }
       return eventEmitter.eventNames().reduce((count, name) => count + eventEmitter.listenerCount(name), 0)
@@ -150,15 +151,15 @@ export type FakeAgent = ReturnType<typeof fakeAgent>
 export const renderProvider = <V,>(
   Provider: FC<PropsWithChildren<{ agent: never }>>,
   useValue: () => V,
-  initial: FakeAgent | undefined
+  initial: FakeAgent
 ) => {
   const latest = {} as { current: V }
   const Probe = () => {
     latest.current = useValue()
     return null
   }
-  const element = (fake: FakeAgent | undefined) => (
-    <Provider agent={fake?.agent as never}>
+  const element = (fake: FakeAgent) => (
+    <Provider agent={fake.agent as never}>
       <Probe />
     </Provider>
   )
@@ -170,7 +171,7 @@ export const renderProvider = <V,>(
 
   return {
     latest,
-    setAgent: (next: FakeAgent | undefined) => act(() => renderer.update(element(next))),
+    setAgent: (next: FakeAgent) => act(() => renderer.update(element(next))),
     unmount: () => act(() => renderer.unmount()),
   }
 }
