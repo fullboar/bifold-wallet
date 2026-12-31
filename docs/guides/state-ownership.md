@@ -2,12 +2,11 @@
 
 Read before reworking a pilot screen, or passing a feature state it used to read from the store.
 
-A reworked feature is given the app's state. It doesn't read it from Bifold's store. This lists the saved and shared state the pilot screens use, who reads and writes each piece, and who should own it.
+A reworked feature is given the app's state. It doesn't read it from Bifold's store. This lists the saved and shared state the pilot screens use, who reads and writes each piece, and who owns it.
 
-**Status: proposal.** No owner or recommendation here is agreed. A maintainer reviews them before any rework starts. Lists last checked against `3bc6bd45`.
+**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `3bc6bd45`.
 
-- **To review:** check each proposed owner in the [summary](#summary), then answer the [open questions](#open-owner-questions).
-- **To rework a screen, after that review:** find it under [By screen](#by-screen), then read the entries it names.
+To rework a screen, find it under [By screen](#by-screen), then read the entries it names and the [owner decisions](#owner-decisions).
 
 The pilot screens are `Connection`, `CredentialOffer`, `ProofRequest`, `CredentialOfferAccept`, `ProofRequestAccept` and `ProofChangeCredential`.
 
@@ -15,7 +14,7 @@ The pilot screens are `Connection`, `CredentialOffer`, `ProofRequest`, `Credenti
 
 "App" means the wallet built on Bifold. "Package" means the Bifold packages. See [the three layers](README.md#the-three-layers).
 
-| Entry                                                                    | Proposed owner                             | Lives in                     | Survives a restart                    | Fact or conclusion   | Pilot readers                                                                                                                   | Pilot writers                                   |
+| Entry                                                                    | Owner                                      | Lives in                     | Survives a restart                    | Fact or conclusion   | Pilot readers                                                                                                                   | Pilot writers                                   |
 | ------------------------------------------------------------------------ | ------------------------------------------ | ---------------------------- | ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | [1. Contact names](#1-alternate-contact-names)                           | App                                        | Store, `preferences`         | Yes                                   | Fact                 | `ProofRequest`                                                                                                                  | None                                            |
 | [2. Developer mode](#2-developer-mode)                                   | App                                        | Store, `preferences`         | Yes                                   | Fact                 | `ProofRequest`                                                                                                                  | None                                            |
@@ -29,15 +28,15 @@ The pilot screens are `Connection`, `CredentialOffer`, `ProofRequest`, `Credenti
 | [10. Route params](#10-state-passed-through-route-params)                | App: ids. Package: choice and JSON content | Route params; screen state   | No                                    | Facts; JSON computed | `Connection`, `ProofRequest`, `ProofChangeCredential`                                                                           | `ProofRequest`, `ProofChangeCredential`         |
 | [11. OpenID touch points](#11-openid-touch-points)                       | Package, OpenID module                     | Refresh registry             | Registry: yes. `confirmationOnly`: no | Conclusion           | `CredentialOffer`, `ProofRequest`, `ProofChangeCredential`, `Connection` (indirect). The accept screens read `confirmationOnly` | None                                            |
 
-## Open owner questions
+## Owner decisions
 
-1. **Contact names: app store or connection record?** In the app's store, as today, nothing migrates. On the connection record, the package would own the name. _Recommendation:_ the app, for the pilot. Moving it changes the shape of saved data. ([Entry 1](#1-alternate-contact-names))
-2. **Should `CredentialOffer` show the user's name for a contact?** Today only `ProofRequest` does. The two screens also order `alias` and `theirLabel` differently. _Recommendation:_ keep today's behaviour here and decide in the rework issue, because it changes text the user sees. ([Entry 1](#1-alternate-contact-names))
-3. **Who starts a tour and marks it seen?** Either the feature takes "should show" and reports "shown", or the wrapper does both and the feature takes nothing. _Recommendation:_ the wrapper. The trigger depends on screen focus, which is navigation, and these two tours attach to nothing inside the view. The "should show" expression, now in four places, becomes one pure rule in the package. ([Entry 3](#3-tour-flags))
-4. **Who writes history?** Either the feature gets a history service, or the wrapper writes the record from the outcome callbacks. _Recommendation:_ the wrapper. It removes three lookups from each feature, and what goes into history is an app decision. ([Entry 4](#4-history))
-5. **What does `Connection` take in place of the notification list?** Either the app's list, or the pending offers and requests from Credo. _Recommendation:_ the pending records. The list also holds other items, and `Connection` skips only messages, so this narrows what it can match. An app that replaces the list would no longer change what `Connection` matches. ([Entry 6](#6-the-notification-list))
-6. **Developer mode: a flag or a callback?** _Recommendation:_ an optional callback, so the feature never learns what developer mode is. ([Entry 2](#2-developer-mode))
-7. **Workflow progress: an argument or events?** _Recommendation:_ an argument. A screen that mounts after the "started" event misses it. ([Entry 5](#5-attestation-and-provisioning-in-progress))
+1. **Contact names stay in the app's store for the pilot.** Moving them to the connection record, where the package would own them, changes the shape of saved data. ([Entry 1](#1-alternate-contact-names))
+2. **`CredentialOffer` keeps today's behaviour and doesn't show the user's name for a contact.** A change would alter text the user sees, so it is decided in the rework issue. [#54](https://github.com/fullboar/bifold-wallet/issues/54) is the related bug. ([Entry 1](#1-alternate-contact-names))
+3. **The wrapper starts a tour and marks it seen. The feature takes nothing.** The trigger depends on screen focus, which is navigation, and these two tours attach to nothing inside the view. The "should show" expression, now in four places, becomes one pure rule in the package. ([Entry 3](#3-tour-flags))
+4. **The wrapper writes history, from the outcome callbacks.** It removes three lookups from each feature, and what goes into history is an app decision. ([Entry 4](#4-history))
+5. **`Connection` takes the app's notification list, not pending records from Credo.** An app may filter that list, for example to hide attestation requests or expired proofs, and reading from Credo would bypass the filter. ([Entry 6](#6-the-notification-list))
+6. **Developer mode reaches a feature as an optional callback, not a flag.** The feature never learns what developer mode is. ([Entry 2](#2-developer-mode))
+7. **Workflow progress is an argument, not events.** A screen that mounts after the "started" event misses it. ([Entry 5](#5-attestation-and-provisioning-in-progress))
 
 ## What is covered
 
@@ -61,10 +60,10 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Lives in:** the store, `state.preferences.alternateContactNames`. It is saved in AsyncStorage with the rest of `preferences`, as `PreferencesState`, and loaded at start.
 - **Survives a restart:** yes.
 - **Fact or conclusion:** fact. The user typed it.
-- **Read by (pilot):** `ProofRequest`, through `getConnectionName`, for the header, the connection alert and the history record. `CredentialOffer` doesn't read it: `useCredentialConnectionLabel` takes the connection's `alias`, then `theirLabel`, then other fallbacks. `Connection` puts `theirLabel` in its history record.
+- **Read by (pilot):** `ProofRequest`, through `getConnectionName`, for the header, the connection alert and the history record. Without a saved name, it falls back to `theirLabel`, then `alias`. `CredentialOffer` doesn't read it: `useCredentialConnectionLabel` takes the connection's `alias`, then `theirLabel`, then other fallbacks. `Connection` puts `theirLabel` in its history record.
 - **Written by (pilot):** none.
 - **Read and written elsewhere:** read by `ContactDetails`, `RenameContact`, `Chat`, `ProofDetails`, `ProofRequestUsageHistory`, `ContactListItem`, `NotificationListItem` and `useChatMessagesByConnection`. Written by `RenameContact`.
-- **Proposed owner and reason:** the app. It is a user preference in the app's store, and no pilot screen changes it. The rule for which name to show stays in the package.
+- **Owner and reason:** the app. It is a user preference in the app's store, and no pilot screen changes it. The rule for which name to show stays in the package.
 - **A reworked screen receives:** the names, as an argument.
 - **A reworked screen reports:** nothing.
 
@@ -77,7 +76,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read by (pilot):** `ProofRequest`, to show its "View JSON" button.
 - **Written by (pilot):** none.
 - **Read and written elsewhere:** read by `ListContacts`, `ContactDetails`, `Settings`, `CredentialDetails` and `ListCredentials`. Written by `useDeveloperMode`, which `Settings` and `PINEnter` use.
-- **Proposed owner and reason:** the app. It is an app-wide setting, turned on outside the pilot screens.
+- **Owner and reason:** the app. It is an app-wide setting, turned on outside the pilot screens.
 - **A reworked screen receives:** an optional "view JSON" callback. The button shows only when the callback is passed.
 - **A reworked screen reports:** the request to open the JSON view.
 
@@ -90,8 +89,8 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read by (pilot):** `CredentialOffer` and `ProofRequest` read the setting, the switch and their own flag.
 - **Written by (pilot):** each sets its own flag when it starts its tour. Through the reducer, that can also turn the switch off.
 - **Read and written elsewhere:** read by `Settings`, `Tours`, `Home` and `ListCredentials`. Written by `Tours`, `Home` and `ListCredentials`. The running tour is separate and only in memory, in `TourProvider`. The two pilot screens start it, and `TourOverlay`, `AttachTourStep` and `MainStack` read it. Nothing in this repository wraps an element in `AttachTourStep` for either tour.
-- **Proposed owner and reason:** the app. [`mvvm.md`](mvvm.md) already treats a "tour seen" flag as the app's.
-- **A reworked screen receives:** nothing, if [question 3](#open-owner-questions) is answered as recommended.
+- **Owner and reason:** the app. [`mvvm.md`](mvvm.md) already treats a "tour seen" flag as the app's.
+- **A reworked screen receives:** nothing.
 - **A reworked screen reports:** nothing. The wrapper starts the tour and marks it seen.
 
 ### 4. History
@@ -103,7 +102,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read by (pilot):** none.
 - **Written by (pilot):** `Connection`, `CredentialOffer` and `ProofRequest`. `TOKENS.HISTORY_ENABLED` (`false` by default) turns history on, and `TOKENS.HISTORY_EVENTS_LOGGER` says which events are recorded. `Connection` also skips `aries.vc.verify.once` invitations.
 - **Read and written elsewhere:** written by `ContactDetails`, `CredentialDetails`, `PINChange` and `ToggleBiometry`. Read by `HistoryPage`. `HistorySettings` reads and writes the user's setting.
-- **Proposed owner and reason:** the app. Which events are kept is an app decision, and an app can already replace the manager through `TOKENS.FN_LOAD_HISTORY`.
+- **Owner and reason:** the app. Which events are kept is an app decision, and an app can already replace the manager through `TOKENS.FN_LOAD_HISTORY`.
 - **A reworked screen receives:** nothing.
 - **A reworked screen reports:** the outcome, with the ids and names a record needs. The offer's record uses a credential name from the OCA bundle the screen resolved, so the callback carries it or the wrapper resolves it again. The request's record uses the comment on the request message. Keep today's conditions, so the outcome callbacks must let the wrapper tell these cases apart. `CredentialOffer` writes only after its accept or decline calls succeed. `ProofRequest` writes a share only after the accept call succeeds, and writes nothing for a presentation-exchange share or for its Cancel button. It writes a decline, which includes cancelling from the loading view, even if the decline call failed.
 
@@ -116,7 +115,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read by (pilot):** `Connection` (attestation only) and `ProofRequest` (both), to show a loading view.
 - **Written by (pilot):** none. The events come from the app's monitor.
 - **Read and written elsewhere:** nothing in this repository emits these events or reads the flags.
-- **Proposed owner and reason:** the app. It supplies the monitors and knows when work is running.
+- **Owner and reason:** the app. It supplies the monitors and knows when work is running.
 - **A reworked screen receives:** one boolean argument.
 - **A reworked screen reports:** nothing. Today the screens also turn the monitors' failure events into `ERROR_ADDED`. In a rework that is the wrapper's job, not the feature's. See [`error-handling.md`](error-handling.md).
 
@@ -129,8 +128,12 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read by (pilot):** `Connection`, only to find the offer or request that belongs to the invitation. It passes its `openIDUri` and `openIDPresentationUri` route params to the hook. Nothing in this repository sends those params to `Connection`; OpenID links go to `OpenIDConnection`.
 - **Written by (pilot):** none.
 - **Read and written elsewhere:** read by `Home` and `TabStack`. The "seen" markers are written by `Chat` and `NotificationListItem` (messages), `NotificationListItem` and `ProofDetails` (proofs, through `markProofAsViewed` in `packages/verifier`) and `CredentialDetails` (revocations).
-- **Proposed owner and reason:** the app. The list is for the app's home screen, and the app can already replace it.
-- **A reworked screen receives:** `Connection` takes the pending offers and requests instead. See [question 5](#open-owner-questions).
+- **Owner and reason:** the app. The list is for the app's home screen, and the app can already replace it.
+- **A reworked screen receives:** `Connection` takes the app's notification list as an argument. It picks only the offer or proof request that belongs to this invitation, and ignores every other item, including a finished proof or a revocation on the same connection. See [decision 5](#owner-decisions). Today's matching isn't enough for this (see [#82](https://github.com/fullboar/bifold-wallet/issues/82) and [#83](https://github.com/fullboar/bifold-wallet/issues/83)), so the match follows these rules:
+  - The item is on the connection this invitation created or reused. A proof request sent without a connection is matched by thread alone.
+  - Its type and state fit the invitation's goal: a pending offer for `aries.vc.issue`, a pending proof request for `aries.vc.verify` and `aries.vc.verify.once`. An invitation with no goal code and no connection fits only a pending proof request, matched by thread, as today.
+  - If the invitation lists thread ids, the item's thread is one of them, with or without a connection.
+  - If the invitation lists no thread ids, being the only item that fits isn't enough, because an older item may be pending before the new one arrives. The screen doesn't open a pending item that came from something else, and doesn't pick by list order when more than one could fit. An item from this same invitation still counts, even if it was already pending because the user scanned the code before. How it tells them apart, and whether it keeps waiting or lets the user choose, is left to the rework issue.
 - **A reworked screen reports:** nothing.
 
 ### 7. Credo records
@@ -147,7 +150,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
   - Stored credential record: `ProofRequest` and `ProofChangeCredential`, through `useAllCredentialsForProof`, to match the request. `ProofRequest` submits the chosen ones.
 - **Written by (pilot):** `CredentialOffer` accepts or declines the offer. `ProofRequest` accepts or declines the request, and deletes the connection when the goal code ends in `verify.once`. Declining can also send a problem report. No pilot screen writes a stored credential record itself. [Entry 8](#8-cached-credential-metadata) covers metadata.
 - **Read and written elsewhere:** throughout the package and by apps. This list doesn't follow these records beyond the pilot screens.
-- **Proposed owner and reason:** Credo. This is the protocol layer.
+- **Owner and reason:** Credo. This is the protocol layer.
 - **A reworked screen receives:** the record id, plus the agent operations as services.
 - **A reworked screen reports:** the outcome.
 
@@ -160,7 +163,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read by (pilot):** `CredentialOffer`, to resolve the OCA bundle and name the history record. `ProofRequest` and `ProofChangeCredential`, to match and name credentials. The credential card on all three. `CredentialOfferAccept`, through `ensureCredentialMetadata`, which reads what is cached before filling it.
 - **Written by (pilot):** `CredentialOffer` when it loads the offer, and `CredentialOfferAccept` once the credential arrives.
 - **Read and written elsewhere:** Credo writes the ids under the same key. When an offer is accepted it replaces the whole value, which drops the name and tag, so `CredentialOfferAccept` looks them up again. Also written by `CredentialDetails`, and by `parsedCredDefNameFromCredential`, which has no caller in this repository. Read by other credential lists and views.
-- **Proposed owner and reason:** the package. The name and tag are a cache of ledger lookups that only the package writes. The ids come from the offer.
+- **Owner and reason:** the package. The name and tag are a cache of ledger lookups that only the package writes. The ids come from the offer.
 - **A reworked screen receives:** a service that fills the cache. `CredentialOffer` and `CredentialOfferAccept` both need it. The app isn't involved.
 - **A reworked screen reports:** nothing.
 
@@ -173,7 +176,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read by (pilot):** `CredentialOffer`, to resolve the OCA bundle, and the credential card it shows. `ProofRequest` and `ProofChangeCredential`, through `addMissingDisplayAttributes` in `utils/helpers.ts`, which reads the provider's records for attributes that no stored credential satisfies. Only `ProofRequest` shows the result.
 - **Written by (pilot):** `CredentialOffer`.
 - **Read and written elsewhere:** nothing else in this repository assigns it. When the offer is accepted, Credo sets the same field on its own copy of the record and saves it. On saved records it is read by `wallet/map-to-card.ts`, `utils/oca.ts`, `ContactCredentialListItem` and `LocalizedCredential` in `packages/oca`.
-- **Proposed owner and reason:** the package. It is working data from the offer, and one screen writes it.
+- **Owner and reason:** the package. It is working data from the offer, and one screen writes it.
 - **A reworked screen receives:** nothing. It keeps the values in its own state and doesn't write to the shared record. The credential card reads them from the record today, so the rework has to hand the card the values another way. Credo sets the field when an offer is accepted, not when it arrives, so `ProofRequest` would no longer find an unaccepted offer's values there.
 - **A reworked screen reports:** nothing.
 
@@ -186,7 +189,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read by (pilot):** `Connection` reads its ids. `ProofChangeCredential` reads the proof id, the current choice and the alternatives. `ProofRequest` reads the choice.
 - **Written by (pilot):** `ProofRequest` sends the picker its params, including a setter, `onCredChange`. `ProofChangeCredential` calls it, so the picker writes `ProofRequest`'s state. `ProofRequest` also sends `jsonBlob` to the JSON view.
 - **Read and written elsewhere:** `Connection`'s ids are sent by `QRScanner`, `connectFromScanOrDeepLink`, `NotificationListItem` and `useChatMessagesByConnection`. `ContactDetails` and `CredentialDetails` also send `jsonBlob`, and `JSONDetails` reads it.
-- **Proposed owner and reason:** the app owns the ids, because it chooses the route. The package owns the choice, which is part of answering one proof request, and the JSON content.
+- **Owner and reason:** the app owns the ids, because it chooses the route. The package owns the choice, which is part of answering one proof request, and the JSON content.
 - **A reworked screen receives:** its ids as arguments. The picker takes the proof id, the current choice and the alternatives.
 - **A reworked screen reports:** the choice, through a callback that returns a promise and can answer "cancelled". See [`navigation.md`](navigation.md), rules 4 and 5.
 
@@ -199,22 +202,22 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read by (pilot):** the credential card on `CredentialOffer`, `ProofRequest` and `ProofChangeCredential`, through `useCredentialErrorsFromRegistry`. That hook also reads refresh metadata, but only for W3C, SD-JWT and mdoc records, and these screens pass DIDComm exchange records. `Connection` reads the registry indirectly: its default notification hook ([entry 6](#6-the-notification-list)) subscribes to it. `CredentialOfferAccept` and `ProofRequestAccept` read `confirmationOnly`.
 - **Written by (pilot):** none.
 - **Read and written elsewhere:** written by the module's refresh and replacement code and by `OpenIDCredentialDetails`. Read by the module's notification hooks and `OpenIDCredentialCard`, and by the credential card on other screens. `OpenIDCredentialOffer` and `OpenIDProofPresentation` also render the accept screens, with `confirmationOnly`.
-- **Proposed owner and reason:** the package's OpenID module, which is the only writer of the registry. No change in the pilot.
+- **Owner and reason:** the package's OpenID module, which is the only writer of the registry. No change in the pilot.
 - **A reworked screen receives:** the accept screens keep taking `confirmationOnly`.
 - **A reworked screen reports:** nothing.
 
 ## By screen
 
-What each reworked screen would take in and report, if the recommendations above are accepted. Numbers are entries.
+What each reworked screen takes in and reports. Numbers are entries.
 
-| Reworked screen         | State it takes in                                                                                                                  | What it reports                                                                                                                |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `Connection`            | Its ids (10), records (7), workflow in progress (5), pending offers and requests (6)                                               | The outcome. The wrapper writes history (4).                                                                                   |
-| `CredentialOffer`       | Credential id (7). Contact names, if question 2 says so (1). The metadata service (8). It keeps the offer's attributes itself (9). | Accepted or declined. The wrapper writes history (4) and handles the tour (3).                                                 |
-| `CredentialOfferAccept` | Credential id (7), the metadata service (8), the delay setting, `confirmationOnly` (11)                                            | Done, or the user left before the credential arrived                                                                           |
-| `ProofRequest`          | Proof id (7), contact names (1), workflow in progress (5), optional view-JSON callback (2)                                         | Shared, declined, cancelled, or ended elsewhere. A request to choose a credential, which waits (10). The wrapper does 3 and 4. |
-| `ProofRequestAccept`    | Proof id (7), `confirmationOnly` (11)                                                                                              | The user left                                                                                                                  |
-| `ProofChangeCredential` | Proof id (7), the current choice and the alternatives (10)                                                                         | The chosen stored credential id, or cancelled                                                                                  |
+| Reworked screen         | State it takes in                                                                          | What it reports                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `Connection`            | Its ids (10), records (7), workflow in progress (5), the app's notification list (6)       | The outcome. The wrapper writes history (4).                                                                                   |
+| `CredentialOffer`       | Credential id (7). The metadata service (8). It keeps the offer's attributes itself (9).   | Accepted or declined. The wrapper writes history (4) and handles the tour (3).                                                 |
+| `CredentialOfferAccept` | Credential id (7), the metadata service (8), the delay setting, `confirmationOnly` (11)    | Done, or the user left before the credential arrived                                                                           |
+| `ProofRequest`          | Proof id (7), contact names (1), workflow in progress (5), optional view-JSON callback (2) | Shared, declined, cancelled, or ended elsewhere. A request to choose a credential, which waits (10). The wrapper does 3 and 4. |
+| `ProofRequestAccept`    | Proof id (7), `confirmationOnly` (11)                                                      | The user left                                                                                                                  |
+| `ProofChangeCredential` | Proof id (7), the current choice and the alternatives (10)                                 | The chosen stored credential id, or cancelled                                                                                  |
 
 ## Settings and services
 
@@ -261,5 +264,5 @@ The searches miss state reached through a helper. For each local hook, component
 - [ ] The entry uses the same fields in the same order.
 - [ ] It has a row in the [summary](#summary), and each screen that takes it names it under [By screen](#by-screen).
 - [ ] Readers and writers come from the searches in [Checking the lists](#checking-the-lists), not from names.
-- [ ] The owner stays _Proposed_ until a maintainer agrees in review. A debatable owner is added to the [open questions](#open-owner-questions).
+- [ ] A new or changed owner is agreed in review, in the same pull request as the change. A debatable one is recorded under [owner decisions](#owner-decisions).
 - [ ] A rework that changes a reader or writer updates the entry in the same pull request, and updates the "last checked" commit.
