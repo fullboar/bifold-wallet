@@ -34,7 +34,30 @@ A screen that names a route, or reaches into a parent navigator, only works insi
 
 Much of `@bifold/core` still navigates, and exports its navigators and route names. Those exports keep working. New code does not add to them.
 
-_Proposed._ A lint rule rejects a new `@react-navigation` import or route-name reference in a package unless the file is on an exception list, and that list only shrinks.
+`yarn lint` rejects an import of `@react-navigation` or `@react-navigation/*` in `packages/*` unless the exception list allows it. Every form counts: `import`, `import type`, `export … from`, `import()`, `require()` and a deep path. Route names are not checked by lint yet, so review covers them.
+
+Two places are exempt:
+
+- `packages/core/src/navigators/`: navigators are the part of `@bifold/core` that is meant to use the library. A navigator outside this folder, such as `HistoryStack.tsx`, is listed like any other file.
+- Tests and mocks (`__tests__/`, `__mocks__/` and `*.test.*`): they don't ship, and the wrapper tests under [Testing](#testing) have to assert navigation.
+
+### The exception list
+
+[`eslint-rules/navigation-import-exceptions.mjs`](../../eslint-rules/navigation-import-exceptions.mjs) holds one line per file, module and imported name. To remove a line, delete the import and the line in the same change. Never add one.
+
+Lint enforces this much:
+
+- A line allows one name from one module in one file. A name of `*` is not a wildcard: it matches only an import of the whole module. There is no count, so deleting a line makes no room for another import.
+- A line that matches no import fails in the file it names.
+- A line whose file was deleted, renamed or moved fails in the list, and so does a duplicate.
+
+Lint cannot tell an old line from a new one, so **review has to catch a newly added exception**: any added line in the list. Review also has to catch:
+
+- an `eslint-disable` comment for `bifold/no-navigation-imports`;
+- a wider `ignores` in `eslint.config.mjs`;
+- a file that isn't a navigator placed in `navigators/`;
+- a new feature test that imports navigation;
+- navigation reached through another module's re-export, a `navigation` prop or a computed module name.
 
 ## Testing
 
@@ -43,7 +66,7 @@ _Proposed._ A lint rule rejects a new `@react-navigation` import or route-name r
 
 ## Checklist
 
-- [ ] No new import from a navigation library, and no new route name, in a package.
+- [ ] No new import from a navigation library, and no new route name, in a package. `yarn lint` rejects an unlisted `@react-navigation` import; check by eye for route names and added exception lines.
 - [ ] No `getParent()` and no `useNavigation()` in a feature or shared component.
 - [ ] Each callback is named for what happened and carries data, not route params.
 - [ ] Each callback documents when it fires and what is final at that point.
