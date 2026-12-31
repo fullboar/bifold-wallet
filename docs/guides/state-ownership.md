@@ -2,7 +2,7 @@
 
 Read before reworking a pilot screen, or passing a feature state it used to read from the store.
 
-A reworked feature is given the app's state. It doesn't read it from Bifold's store. This lists the saved and shared state the pilot screens use, who reads and writes each piece, and who should own it.
+A reworked feature is given the app's state. It doesn't read it from Bifold's store. This lists the saved and shared state the pilot screens use, who reads and writes each piece, and who owns it.
 
 **Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `3bc6bd45`.
 
@@ -60,7 +60,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Lives in:** the store, `state.preferences.alternateContactNames`. It is saved in AsyncStorage with the rest of `preferences`, as `PreferencesState`, and loaded at start.
 - **Survives a restart:** yes.
 - **Fact or conclusion:** fact. The user typed it.
-- **Read by (pilot):** `ProofRequest`, through `getConnectionName`, for the header, the connection alert and the history record. `CredentialOffer` doesn't read it: `useCredentialConnectionLabel` takes the connection's `alias`, then `theirLabel`, then other fallbacks. `Connection` puts `theirLabel` in its history record.
+- **Read by (pilot):** `ProofRequest`, through `getConnectionName`, for the header, the connection alert and the history record. Without a saved name, it falls back to `theirLabel`, then `alias`. `CredentialOffer` doesn't read it: `useCredentialConnectionLabel` takes the connection's `alias`, then `theirLabel`, then other fallbacks. `Connection` puts `theirLabel` in its history record.
 - **Written by (pilot):** none.
 - **Read and written elsewhere:** read by `ContactDetails`, `RenameContact`, `Chat`, `ProofDetails`, `ProofRequestUsageHistory`, `ContactListItem`, `NotificationListItem` and `useChatMessagesByConnection`. Written by `RenameContact`.
 - **Owner and reason:** the app. It is a user preference in the app's store, and no pilot screen changes it. The rule for which name to show stays in the package.
@@ -129,7 +129,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Written by (pilot):** none.
 - **Read and written elsewhere:** read by `Home` and `TabStack`. The "seen" markers are written by `Chat` and `NotificationListItem` (messages), `NotificationListItem` and `ProofDetails` (proofs, through `markProofAsViewed` in `packages/verifier`) and `CredentialDetails` (revocations).
 - **Owner and reason:** the app. The list is for the app's home screen, and the app can already replace it.
-- **A reworked screen receives:** `Connection` takes the app's notification list as an argument. It picks only the offer or proof request that belongs to this connection, and ignores every other item. An offer or request belongs if it is on the connection this invitation created or reused. A request sent without a connection belongs if the invitation lists its thread. See [decision 5](#owner-decisions).
+- **A reworked screen receives:** `Connection` takes the app's notification list as an argument. It picks only the offer or proof request that belongs to this connection, and ignores every other item, including a finished proof or a revocation on the same connection. Today the only type it rules out is messages, so don't copy its matching unchanged. An offer or request belongs if it is on the connection this invitation created or reused. A request sent without a connection belongs if the invitation lists its thread. See [decision 5](#owner-decisions).
 - **A reworked screen reports:** nothing.
 
 ### 7. Credo records
