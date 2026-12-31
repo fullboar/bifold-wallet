@@ -114,3 +114,9 @@ const ScreenWrapper: React.FC<ScreenWrapperProps> = ({
 }
 
 export default ScreenWrapper
+export { useHeaderHeight } from '@react-navigation/elements'
+
+import { TOKENS } from '../../container-api'
+import { Screens } from '../../types/navigators'
+export const proofRoute = Screens.Chat
+export const proofToken = TOKENS.CONFIG

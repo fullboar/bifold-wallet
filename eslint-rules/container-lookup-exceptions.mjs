@@ -21,6 +21,7 @@ export default [
   'packages/core/src/components/record/RecordRemove.tsx TOKENS.UTIL_OCA_RESOLVER',
   'packages/core/src/components/views/HeaderWithBanner.tsx TOKENS.COMPONENT_NOTIFICATION_BANNER',
   // These stay: container-impl.ts is the container, and registering a default names its token.
+  'packages/core/src/components/views/ScreenWrapper.tsx TOKENS.CONFIG',
   'packages/core/src/container-impl.ts TOKENS',
   'packages/core/src/container-impl.ts TOKENS.ATTESTATION_PROVIDER',
   'packages/core/src/container-impl.ts TOKENS.CACHE_CRED_DEFS',

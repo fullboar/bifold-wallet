@@ -32,6 +32,7 @@ export default [
   'packages/core/src/components/modals/CameraDisclosureModal.tsx TabStacks.HomeStack',
   'packages/core/src/components/modals/ErrorModal.tsx Screens.Home',
   'packages/core/src/components/modals/ErrorModal.tsx TabStacks.HomeStack',
+  'packages/core/src/components/views/ScreenWrapper.tsx Screens.Chat',
   'packages/core/src/hooks/chat-messages.tsx Screens.Connection',
   'packages/core/src/hooks/chat-messages.tsx Screens.CredentialDetails',
   'packages/core/src/hooks/chat-messages.tsx Screens.ProofDetails',
