@@ -127,9 +127,8 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
     const refresh = async (record: DidCommProofExchangeRecord) => {
       const number = order.next()
       const formatData = await fetchProofInformation(agent, record)
-      if (active && order.claim(record.id, number) && formatData) {
-        changes.apply((current) => upsertRecord(formatData, current))
-      }
+      const claimed = active && order.claim(record.id, number)
+      if (claimed && formatData) changes.apply((current) => upsertRecord(formatData, current))
       return formatData
     }
 
