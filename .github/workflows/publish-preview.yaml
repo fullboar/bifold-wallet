@@ -92,7 +92,7 @@ jobs:
           path: ${{ runner.temp }}/preview
 
       - name: Dry run
-        run: node scripts/preview/publish.mjs "$RUNNER_TEMP/preview" --dry-run
+        run: node scripts/preview/publish.mjs "$RUNNER_TEMP/preview"
 
   # Installs and builds nothing, so no dependency code runs while the npm identity is available.
   publish:
@@ -120,4 +120,4 @@ jobs:
           path: ${{ runner.temp }}/preview
 
       - name: Publish
-        run: node scripts/preview/publish.mjs "$RUNNER_TEMP/preview"
+        run: node scripts/preview/publish.mjs "$RUNNER_TEMP/preview" --publish-for-real

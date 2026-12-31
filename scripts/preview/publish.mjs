@@ -1,4 +1,5 @@
 // Publishes the tarballs from prepare.mjs. A published version cannot be taken back, so every check runs first.
+// Dry run unless --publish-for-real is given.
 import { appendFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -218,8 +219,9 @@ export async function publishAll({
 }
 
 if (isMain(import.meta.url)) {
-  // parseArgs is strict: a mistyped --dry-run stops here instead of publishing.
-  const { values, positionals } = parseArgs({ options: { 'dry-run': { type: 'boolean' } }, allowPositionals: true })
-  if (positionals.length !== 1) throw new Error('usage: publish.mjs <dir> [--dry-run]')
-  await publishAll({ dir: positionals[0], dryRun: values['dry-run'] === true, run: runCommand })
+  // parseArgs is strict: a mistyped flag fails the run instead of passing as a dry run.
+  const options = { 'publish-for-real': { type: 'boolean' } }
+  const { values, positionals } = parseArgs({ options, allowPositionals: true })
+  if (positionals.length !== 1) throw new Error('usage: publish.mjs <dir> [--publish-for-real]')
+  await publishAll({ dir: positionals[0], dryRun: values['publish-for-real'] !== true, run: runCommand })
 }

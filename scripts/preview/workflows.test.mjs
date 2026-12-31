@@ -46,3 +46,8 @@ test('only the publish job can publish, only from main and only through the envi
   assert.match(jobs.publish, /^ {4}if: inputs\.mode == 'publish' && github\.ref == 'refs\/heads\/main'$/m)
   assert.match(jobs.publish, /^ {4}environment: npm-preview$/m)
 })
+
+test('only the publish job asks for a real publish', () => {
+  assert.equal(preview.split('--publish-for-real').length - 1, 1)
+  assert.match(jobsOf(preview).publish, / --publish-for-real$/m)
+})
