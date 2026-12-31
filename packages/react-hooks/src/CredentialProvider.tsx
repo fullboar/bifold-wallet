@@ -2,7 +2,7 @@ import type { RecordsState } from './recordUtils'
 import type { Agent } from '@credo-ts/core'
 import type { PropsWithChildren } from 'react'
 import { DidCommCredentialExchangeRecord, DidCommCredentialState } from '@credo-ts/didcomm'
-import { useState, createContext, useContext, useEffect, useMemo, useCallback } from 'react'
+import { useState, createContext, useContext, useEffect, useMemo } from 'react'
 import * as React from 'react'
 
 import {
@@ -11,8 +11,8 @@ import {
   recordsAddedByType,
   removeRecord,
   updateRecord,
-  addRecord,
 } from './recordUtils'
+import { bufferUntilLoaded, upsertRecord } from './recordState'
 
 const CredentialContext = createContext<RecordsState<DidCommCredentialExchangeRecord> | undefined>(undefined)
 
@@ -28,7 +28,7 @@ export const useCredentialsByConnectionId = (connectionId: string): DidCommCrede
   const { records: credentials } = useCredentials()
   return useMemo(
     () => credentials.filter((credential: DidCommCredentialExchangeRecord) => credential.connectionId === connectionId),
-    [credentials, connectionId],
+    [credentials, connectionId]
   )
 }
 
@@ -37,14 +37,16 @@ export const useCredentialById = (id: string): DidCommCredentialExchangeRecord |
   return credentials.find((c: DidCommCredentialExchangeRecord) => c.id === id)
 }
 
-export const useCredentialByState = (state: DidCommCredentialState | DidCommCredentialState[]): DidCommCredentialExchangeRecord[] => {
+export const useCredentialByState = (
+  state: DidCommCredentialState | DidCommCredentialState[]
+): DidCommCredentialExchangeRecord[] => {
   const states = useMemo(() => (typeof state === 'string' ? [state] : state), [state])
 
   const { records: credentials } = useCredentials()
 
   const filteredCredentials = useMemo(
     () => credentials.filter((r: DidCommCredentialExchangeRecord) => states.includes(r.state)),
-    [credentials, states],
+    [credentials, states]
   )
   return filteredCredentials
 }
@@ -56,7 +58,7 @@ export const useCredentialNotInState = (state: DidCommCredentialState | DidCommC
 
   const filteredCredentials = useMemo(
     () => credentials.filter((r: DidCommCredentialExchangeRecord) => !states.includes(r.state)),
-    [credentials, states],
+    [credentials, states]
   )
 
   return filteredCredentials
@@ -72,40 +74,43 @@ const CredentialProvider: React.FC<PropsWithChildren<Props>> = ({ agent, childre
     loading: true,
   })
 
-  const setInitialState = useCallback(async () => {
+  useEffect(() => {
     if (!agent) {
       setState({ records: [], loading: true })
       return
     }
-    const records = await agent.modules.didcomm.credentials.getAll()
-    setState({ records, loading: false })
-  }, [agent])
 
-  useEffect(() => {
-    setInitialState()
-  }, [setInitialState])
-
-  useEffect(() => {
-    if (!agent || state.loading) return
+    let active = true
+    const changes = bufferUntilLoaded(setState)
 
     const credentialAdded$ = recordsAddedByType(agent, DidCommCredentialExchangeRecord).subscribe((record) =>
-      setState(addRecord(record, state)),
+      changes.apply((current) => upsertRecord(record, current))
     )
 
     const credentialUpdated$ = recordsUpdatedByType(agent, DidCommCredentialExchangeRecord).subscribe((record) =>
-      setState(updateRecord(record, state)),
+      changes.apply((current) => updateRecord(record, current))
     )
 
     const credentialRemoved$ = recordsRemovedByType(agent, DidCommCredentialExchangeRecord).subscribe((record) =>
-      setState(removeRecord(record, state)),
+      changes.apply((current) => removeRecord(record, current))
     )
 
+    const load = async () => {
+      const records: DidCommCredentialExchangeRecord[] = await agent.modules.didcomm.credentials.getAll()
+      if (active) changes.loaded({ records, loading: false })
+    }
+    void load().catch((error) => {
+      changes.discard()
+      throw error
+    })
+
     return () => {
+      active = false
       credentialAdded$?.unsubscribe()
       credentialUpdated$?.unsubscribe()
       credentialRemoved$?.unsubscribe()
     }
-  }, [state, agent])
+  }, [agent])
 
   return <CredentialContext.Provider value={state}>{children}</CredentialContext.Provider>
 }

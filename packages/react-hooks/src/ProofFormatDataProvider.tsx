@@ -1,10 +1,12 @@
 import type { Agent } from '@credo-ts/core'
 import type { PropsWithChildren } from 'react'
+import { RecordNotFoundError } from '@credo-ts/core'
 import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
-import { useState, createContext, useContext, useEffect, useCallback } from 'react'
+import { useState, createContext, useContext, useEffect } from 'react'
 import * as React from 'react'
 
 import { recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
+import { bufferUntilLoaded } from './recordState'
 import { BifoldAgent } from './agent'
 
 type FormatReturn = Awaited<ReturnType<BifoldAgent['didcomm']['proofs']['getFormatData']>>
@@ -49,6 +51,23 @@ const removeRecord = (record: DidCommProofExchangeRecord, state: FormattedProofD
   }
 }
 
+const upsertRecord = (record: ProofFormatData, state: FormattedProofDataState): FormattedProofDataState =>
+  state.formattedData.some((r) => r.id === record.id) ? updateRecord(record, state) : addRecord(record, state)
+
+// Resolves undefined when the record was deleted before its data could be read.
+const fetchProofInformation = async (
+  agent: Agent,
+  record: DidCommProofExchangeRecord
+): Promise<ProofFormatData | undefined> => {
+  try {
+    const formatData = await agent.modules.didcomm.proofs.getFormatData(record.id)
+    return { ...formatData, id: record.id }
+  } catch (error) {
+    if (error instanceof RecordNotFoundError) return undefined
+    throw error
+  }
+}
+
 const ProofFormatDataContext = createContext<FormattedProofDataState | undefined>(undefined)
 
 export const useProofsFormatData = () => {
@@ -79,47 +98,57 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
     loading: true,
   })
 
-  const setInitialState = useCallback(async () => {
+  useEffect(() => {
     if (!agent) {
       setState({ formattedData: [], loading: true })
       return
     }
-    const records = await agent.modules.didcomm.proofs.getAll()
-    const formattedData: Array<ProofFormatData> = []
-    for (const record of records) {
-      const formatData = await agent.modules.didcomm.proofs.getFormatData(record.id)
-      formattedData.push({ ...formatData, id: record.id })
+
+    let active = true
+    const changes = bufferUntilLoaded(setState)
+    // The newest fetch for each record. A removal clears it, so a late fetch writes nothing.
+    const newest = new Map<string, symbol>()
+
+    const refresh = async (record: DidCommProofExchangeRecord) => {
+      const token = Symbol()
+      newest.set(record.id, token)
+      const formatData = await fetchProofInformation(agent, record)
+      if (!active || newest.get(record.id) !== token) return
+      newest.delete(record.id)
+      if (formatData) changes.apply((current) => upsertRecord(formatData, current))
     }
-    setState({ formattedData, loading: false })
-  }, [agent])
 
-  useEffect(() => {
-    void setInitialState()
-  }, [setInitialState])
+    const proofAdded$ = recordsAddedByType(agent, DidCommProofExchangeRecord).subscribe(refresh)
 
-  useEffect(() => {
-    if (!agent || state.loading) return
+    const proofUpdate$ = recordsUpdatedByType(agent, DidCommProofExchangeRecord).subscribe(refresh)
 
-    const proofAdded$ = recordsAddedByType(agent, DidCommProofExchangeRecord).subscribe(async (record) => {
-      const formatData = await agent.modules.didcomm.proofs.getFormatData(record.id)
-      setState(addRecord({ ...formatData, id: record.id }, state))
+    const proofRemove$ = recordsRemovedByType(agent, DidCommProofExchangeRecord).subscribe((record) => {
+      newest.delete(record.id)
+      changes.apply((current) => removeRecord(record, current))
     })
 
-    const proofUpdate$ = recordsUpdatedByType(agent, DidCommProofExchangeRecord).subscribe(async (record) => {
-      const formatData = await agent.modules.didcomm.proofs.getFormatData(record.id)
-      setState(updateRecord({ ...formatData, id: record.id }, state))
+    const load = async () => {
+      const records = await agent.modules.didcomm.proofs.getAll()
+      const formattedData: Array<ProofFormatData> = []
+      for (const record of records) {
+        if (!active) return
+        const formatData = await fetchProofInformation(agent, record)
+        if (formatData) formattedData.push(formatData)
+      }
+      if (active) changes.loaded({ formattedData, loading: false })
+    }
+    void load().catch((error) => {
+      changes.discard()
+      throw error
     })
-
-    const proofRemove$ = recordsRemovedByType(agent, DidCommProofExchangeRecord).subscribe((record) =>
-      setState(removeRecord(record, state))
-    )
 
     return () => {
+      active = false
       proofAdded$.unsubscribe()
       proofUpdate$.unsubscribe()
       proofRemove$.unsubscribe()
     }
-  }, [state, agent])
+  }, [agent])
 
   return <ProofFormatDataContext.Provider value={state}>{children}</ProofFormatDataContext.Provider>
 }

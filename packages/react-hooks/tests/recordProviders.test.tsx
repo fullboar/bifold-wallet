@@ -19,6 +19,7 @@ import BasicMessageProvider, { useBasicMessages } from '../src/BasicMessageProvi
 import ConnectionProvider, { useConnections } from '../src/ConnectionProvider'
 import CredentialProvider, { useCredentials } from '../src/CredentialProvider'
 import ProofProvider, { useProofs } from '../src/ProofProvider'
+import * as recordState from '../src/recordState'
 
 import { actEnvironment, fakeAgent, renderProvider, settle } from './helpers'
 
@@ -259,6 +260,38 @@ describe('ConnectionProvider lifecycle', () => {
 
     expect(listed()).toEqual(['b'])
     expect(fake.listenerCount()).toBe(0)
+  })
+
+  it('holds no changes once the first read fails', async () => {
+    const buffers = jest.spyOn(recordState, 'bufferUntilLoaded')
+    // Collects the error the provider rethrows, which Jest would otherwise fail the test on.
+    const surfaced: unknown[] = []
+    const catchOriginal = Promise.prototype.catch
+    const catches = jest.spyOn(Promise.prototype, 'catch').mockImplementation(function (
+      this: Promise<unknown>,
+      onError
+    ) {
+      const chained = catchOriginal.call(this, onError)
+      catchOriginal.call(chained, (error) => surfaced.push(error))
+      return chained
+    })
+    const { fake, latest, listed } = setup()
+    const failure = new Error('read failed')
+
+    await settle(() => fake.save(connection('a')))
+    await settle(() => fake.reads[0].reject(failure))
+    await settle(() => fake.save(connection('b')))
+    catches.mockRestore()
+
+    expect(surfaced).toEqual([failure])
+    expect(latest.current.loading).toBe(true)
+
+    // Nothing calls `loaded` after a failure, so call it here to see what was held.
+    const changes = buffers.mock.results[0].value as ReturnType<typeof recordState.bufferUntilLoaded>
+    await settle(() => changes.loaded({ records: [], loading: false }))
+    buffers.mockRestore()
+
+    expect(listed()).toEqual([])
   })
 
   it.each(['while loading', 'after loading'])('leaves no listener when unmounted %s', async (when) => {

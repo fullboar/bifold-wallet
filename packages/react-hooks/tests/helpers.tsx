@@ -13,6 +13,7 @@ import { Subject } from 'rxjs'
 export const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 actEnvironment.IS_REACT_ACT_ENVIRONMENT = true
 
+// eslint-disable-next-line no-console -- every message but the renderer's deprecation is passed through.
 const consoleError = console.error
 jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
   if (String(args[0]).startsWith('react-test-renderer is deprecated')) return

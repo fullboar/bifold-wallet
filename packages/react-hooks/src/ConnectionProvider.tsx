@@ -2,7 +2,7 @@ import type { RecordsState } from './recordUtils'
 import { DidCommDidExchangeState, DidCommConnectionType, DidCommConnectionRecord } from '@credo-ts/didcomm'
 import type { PropsWithChildren } from 'react'
 
-import { useState, createContext, useContext, useEffect, useMemo, useCallback } from 'react'
+import { useState, createContext, useContext, useEffect, useMemo } from 'react'
 import * as React from 'react'
 
 import {
@@ -11,8 +11,8 @@ import {
   recordsUpdatedByType,
   removeRecord,
   updateRecord,
-  addRecord,
 } from './recordUtils'
+import { bufferUntilLoaded, upsertRecord } from './recordState'
 import { BifoldAgent } from './agent'
 
 export type UseConnectionsOptions = {
@@ -71,40 +71,43 @@ const ConnectionProvider: React.FC<PropsWithChildren<Props>> = ({ agent, childre
     loading: true,
   })
 
-  const setInitialState = useCallback(async () => {
+  useEffect(() => {
     if (!agent) {
       setState({ records: [], loading: true })
       return
     }
-    const records = await agent.modules.didcomm.connections.getAll()
-    setState({ records, loading: false })
-  }, [agent])
 
-  useEffect(() => {
-    setInitialState()
-  }, [setInitialState])
-
-  useEffect(() => {
-    if (!agent || state.loading) return
+    let active = true
+    const changes = bufferUntilLoaded(setState)
 
     const connectionAdded$ = recordsAddedByType(agent, DidCommConnectionRecord).subscribe((record) =>
-      setState(addRecord(record, state)),
+      changes.apply((current) => upsertRecord(record, current))
     )
 
     const connectionUpdated$ = recordsUpdatedByType(agent, DidCommConnectionRecord).subscribe((record) =>
-      setState(updateRecord(record, state)),
+      changes.apply((current) => updateRecord(record, current))
     )
 
     const connectionRemoved$ = recordsRemovedByType(agent, DidCommConnectionRecord).subscribe((record) =>
-      setState(removeRecord(record, state)),
+      changes.apply((current) => removeRecord(record, current))
     )
 
+    const load = async () => {
+      const records = await agent.modules.didcomm.connections.getAll()
+      if (active) changes.loaded({ records, loading: false })
+    }
+    void load().catch((error) => {
+      changes.discard()
+      throw error
+    })
+
     return () => {
+      active = false
       connectionAdded$.unsubscribe()
       connectionUpdated$.unsubscribe()
       connectionRemoved$.unsubscribe()
     }
-  }, [state, agent])
+  }, [agent])
 
   return <ConnectionContext.Provider value={state}>{children}</ConnectionContext.Provider>
 }
