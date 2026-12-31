@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
-import { PACKAGES, listTarballs, readTarballManifest } from './packages.mjs'
+import { PACKAGES, listTarballs, run } from './packages.mjs'
 import { assertKnownReferences, listFiles, prepare, rewriteManifest } from './prepare.mjs'
+import { readTarballManifest } from './tarball.mjs'
 
 const VERSION = '3.1.6-pilot.12.1'
 const temporary = mkdtempSync(join(tmpdir(), 'preview-prepare-test-'))
@@ -73,6 +74,10 @@ const snapshot = (dir) => listFiles(dir).map((file) => [file, readFileSync(join(
 
 test('prepare packs renamed copies and leaves the source as it was', () => {
   const repoRoot = fixtureRepository()
+  // Long enough that the tarball header has to split the path.
+  const deep = join(repoRoot, 'packages', 'core', 'build', 'a'.repeat(60))
+  mkdirSync(deep)
+  writeFileSync(join(deep, `${'b'.repeat(60)}.js`), '')
   const outDir = join(temporary, 'out')
   const before = snapshot(repoRoot)
 
@@ -85,8 +90,51 @@ test('prepare packs renamed copies and leaves the source as it was', () => {
     const read = (file) => execFileSync('tar', ['-xzOf', tarball, `package/${file}`], { encoding: 'utf8' })
     assert.match(readTarballManifest(tarball).name, /^@fullboar\//)
     assert.equal(read('LICENSE'), 'licence text\n')
-    assert.match(read('README.md'), /^> \*\*Pilot preview\.\*\*/)
+    const { name } = readTarballManifest(tarball)
+    const readme = read('README.md')
+    assert.match(readme, /^> \*\*Pilot preview\.\*\*/)
+    assert.ok(readme.includes(`"${name.replace('@fullboar/bifold-', '@bifold/')}": "npm:${name}@${VERSION}"`))
+    assert.ok(readme.includes('https://github.com/fullboar/bifold-wallet/blob/main/docs/preview-packages.md'))
   }
+})
+
+// Puts one field or file of the first package wrong, then expects prepare to stop.
+function assertStops(reason, { fields = {}, build, ...options }) {
+  const repoRoot = fixtureRepository()
+  const dir = join(repoRoot, 'packages', 'react-hooks')
+  const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...manifest, ...fields }))
+  if (build) writeFileSync(join(dir, 'build', 'index.js'), build)
+  const outDir = mkdtempSync(join(temporary, 'stopped-'))
+  assert.throws(() => prepare({ repoRoot, outDir, version: VERSION, ...options }), reason)
+  assert.deepEqual(readdirSync(outDir), [])
+}
+
+test('an entry point that names a missing file stops the run', () => {
+  const missing = './build/missing.js'
+  for (const fields of [
+    { main: missing },
+    { module: missing },
+    { types: missing },
+    { 'react-native': missing },
+    { exports: { '.': './build/index.js', './other': { import: missing } } },
+  ]) {
+    assertStops(/build\/missing\.js is missing/, { fields })
+  }
+})
+
+test('prepare stops at a build file that names a package with no preview', () => {
+  assertStops(/mentions @bifold\/new-package/, { build: "require('@bifold/new-package')\n" })
+})
+
+test('a preview whose build files differ from the source package stops the run', () => {
+  const tampered = (command, args, options) => {
+    if (command === 'npm' && options.cwd.endsWith('staged')) {
+      writeFileSync(join(options.cwd, 'build', 'index.js'), 'changed\n')
+    }
+    return run(command, args, options)
+  }
+  assertStops(/build\/index\.js differs/, { run: tampered })
 })
 
 test('an eighth package stops the run', () => {
@@ -103,7 +151,7 @@ test('packages at different versions stop the run', () => {
 
 test('a version that is not a pilot of the source version stops the run', () => {
   const repoRoot = fixtureRepository()
-  for (const version of ['3.1.6', '3.1.7-pilot.1.1', '3.1.6-rc.1']) {
+  for (const version of ['3.1.6', '3.1.7-pilot.1.1', '3.1.6-rc.1', '3.1.6-pilot.1', '3.1.6-pilot.1.x']) {
     assert.throws(() => prepare({ repoRoot, outDir: join(temporary, 'version'), version }), /is not 3\.1\.6-pilot/)
   }
 })

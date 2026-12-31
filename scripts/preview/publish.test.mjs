@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { gzipSync } from 'node:zlib'
 
-import { readTarballManifest } from './packages.mjs'
-import { publishAll } from './publish.mjs'
+import { commandLine, publishAll } from './publish.mjs'
+import { readTarballManifest } from './tarball.mjs'
 
 const VERSION = '3.1.6-pilot.12.1'
 const WORKFLOW = { GITHUB_RUN_NUMBER: '12', GITHUB_RUN_ATTEMPT: '1', GITHUB_REPOSITORY: 'fullboar/bifold-wallet' }
@@ -36,16 +36,42 @@ const manifestFor = (name) => ({
   ...(PEERS[name] && { peerDependencies: { [PEERS[name]]: VERSION } }),
 })
 
+const EMPTY_BLOCK = Buffer.alloc(512)
+
+// Written by hand, because `tar` will not produce most of the layouts that have to be refused.
+function tarEntry(path, content, { type = '0', link = '', mode } = {}) {
+  const header = Buffer.alloc(512)
+  header.write(path, 0)
+  header.write('000644 \0', 100)
+  if (mode) header.set(mode, 100)
+  header.write(`${Buffer.byteLength(content).toString(8).padStart(11, '0')} `, 124)
+  header.fill(' ', 148, 156)
+  header.write(type, 156)
+  header.write(link, 157)
+  header.write('ustar\x0000', 257)
+  header.write(
+    `${header
+      .reduce((sum, byte) => sum + byte, 0)
+      .toString(8)
+      .padStart(6, '0')} \0`,
+    148
+  )
+  const body = Buffer.alloc(Math.ceil(Buffer.byteLength(content) / 512) * 512)
+  body.write(content)
+  return Buffer.concat([header, body])
+}
+
+const writeTarball = (file, blocks) =>
+  writeFileSync(file, gzipSync(Buffer.concat([...blocks, EMPTY_BLOCK, EMPTY_BLOCK])))
+
 // `change` edits the list of seven good manifests before they are packed.
-function tarballDir(change = () => {}) {
+function tarballDir(change = () => {}, extraBlocks = []) {
   const manifests = ORDER.map(manifestFor)
   change(manifests, (name) => manifests.find((manifest) => manifest.name === `@fullboar/bifold-${name}`))
   const dir = mkdtempSync(join(temporary, 'tarballs-'))
   manifests.forEach((manifest, index) => {
-    const staging = join(dir, `staging-${index}`)
-    mkdirSync(join(staging, 'package'), { recursive: true })
-    writeFileSync(join(staging, 'package', 'package.json'), JSON.stringify(manifest))
-    execFileSync('tar', ['-czf', join(dir, `${index}.tgz`), '-C', staging, 'package'])
+    const entry = tarEntry('package/package.json', JSON.stringify(manifest))
+    writeTarball(join(dir, `${index}.tgz`), index === 0 ? [entry, ...extraBlocks] : [entry])
   })
   return dir
 }
@@ -168,6 +194,36 @@ for (const [title, change, reason] of [
   })
 }
 
+const OTHER = JSON.stringify({ ...manifestFor(ORDER[0]), version: '9.9.9-pilot.1.1' })
+const NOT_PLAIN = /not a plain file/
+const OUTSIDE = /is not a file under package\//
+
+for (const [title, blocks, reason] of [
+  ['a manifest in another folder', [tarEntry('x/package.json', OTHER)], OUTSIDE],
+  ['a second package/package.json', [tarEntry('package/package.json', OTHER)], /package\.json is in it twice/],
+  ['a path with a . segment', [tarEntry('package/./package.json', OTHER)], OUTSIDE],
+  ['a path with a .. segment', [tarEntry('package/x/../package.json', OTHER)], OUTSIDE],
+  ['a path with an empty segment', [tarEntry('package//package.json', OTHER)], OUTSIDE],
+  ['a manifest after one empty block', [EMPTY_BLOCK, tarEntry('x/package.json', OTHER)], /data after the end/],
+  ['a link', [tarEntry('package/a', '', { type: '2', link: 'b' })], NOT_PLAIN],
+  ['an extended header', [tarEntry('package/a', '22 path=x/package.json\n', { type: 'x' })], NOT_PLAIN],
+  ['a file with a link name', [tarEntry('package/a', '', { link: 'b' })], NOT_PLAIN],
+  ['a header npm cannot parse', [tarEntry('package/a', '', { mode: [0x81] })], NOT_PLAIN],
+]) {
+  test(`a tarball with ${title} stops all seven`, async () => {
+    await assertRefused(
+      tarballDir(() => {}, blocks),
+      reason
+    )
+  })
+}
+
+test('the command line is a dry run unless --publish-for-real is given, and a mistyped flag stops', () => {
+  assert.deepEqual(commandLine(['out']), { dir: 'out', dryRun: true })
+  assert.deepEqual(commandLine(['out', '--publish-for-real']), { dir: 'out', dryRun: false })
+  assert.throws(() => commandLine(['out', '--publish-for-reel']), /Unknown option/)
+})
+
 test('a version that is not a pilot prerelease is refused', async () => {
   const dir = tarballDir((all) => all.forEach((manifest) => (manifest.version = '3.1.6')))
   await assertRefused(dir, /not a pilot prerelease/)
@@ -175,6 +231,7 @@ test('a version that is not a pilot prerelease is refused', async () => {
 
 test('tarballs from another run or attempt are refused, as is a real publish outside the workflow', async () => {
   await assertRefused(tarballDir(), /Re-run all jobs/, { env: { ...WORKFLOW, GITHUB_RUN_ATTEMPT: '2' } })
+  await assertRefused(tarballDir(), /was not built by run 13/, { env: { ...WORKFLOW, GITHUB_RUN_NUMBER: '13' } })
   await assertRefused(tarballDir(), /only in the workflow/, { env: {} })
   await assertRefused(tarballDir(), /is not the repository/, { env: { ...WORKFLOW, GITHUB_REPOSITORY: 'x/y' } })
 })

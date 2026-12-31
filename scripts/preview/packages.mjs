@@ -44,9 +44,6 @@ export const listTarballs = (dir) =>
     .filter((file) => file.endsWith('.tgz'))
     .map((file) => join(resolve(dir), file))
 
-export const readTarballManifest = (tarball) =>
-  JSON.parse(execFileSync('tar', ['-xzOf', tarball, 'package/package.json'], { encoding: 'utf8' }))
-
 const get = (path, fetch) => fetch(`${REGISTRY}${path}`, { signal: AbortSignal.timeout(30_000) })
 
 /**

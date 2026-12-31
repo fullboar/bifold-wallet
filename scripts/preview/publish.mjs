@@ -17,9 +17,9 @@ import {
   lookupPackage,
   lookupTags,
   print,
-  readTarballManifest,
   run as runCommand,
 } from './packages.mjs'
+import { readTarballManifest } from './tarball.mjs'
 
 // Trusted publishing needs it.
 const MINIMUM_NPM = '11.5.1'
@@ -117,7 +117,7 @@ async function checkPackage(name, version, fetch) {
   return { tags, problems }
 }
 
-// A real publish stops at any problem; a dry run only reports them.
+// A dry run only reports these, as it has to work before the names exist. Tarball problems always stop.
 async function checkRegistry({ version, dryRun, run, fetch }) {
   const problems = []
   const before = {}
@@ -218,10 +218,12 @@ export async function publishAll({
   report(env, dryRun ? dryRunSummary(version, problems) : publishedSummary(version))
 }
 
-if (isMain(import.meta.url)) {
-  // parseArgs is strict: a mistyped flag fails the run instead of passing as a dry run.
+// parseArgs is strict: a mistyped flag fails the run instead of passing as a dry run.
+export function commandLine(args) {
   const options = { 'publish-for-real': { type: 'boolean' } }
-  const { values, positionals } = parseArgs({ options, allowPositionals: true })
+  const { values, positionals } = parseArgs({ args, options, allowPositionals: true })
   if (positionals.length !== 1) throw new Error('usage: publish.mjs <dir> [--publish-for-real]')
-  await publishAll({ dir: positionals[0], dryRun: values['publish-for-real'] !== true, run: runCommand })
+  return { dir: positionals[0], dryRun: values['publish-for-real'] !== true }
 }
+
+if (isMain(import.meta.url)) await publishAll({ ...commandLine(process.argv.slice(2)), run: runCommand })

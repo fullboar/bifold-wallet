@@ -1,11 +1,13 @@
-// Installs the preview tarballs in a throwaway project the way an app would, and fails on a second copy.
+// Installs the preview tarballs in a throwaway project the way an app would. Fails on a second or missing copy,
+// on anything from @bifold, and on an import between the previews that does not resolve to one of them.
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 
-import { PACKAGES, isMain, listTarballs, print, readTarballManifest, run } from './packages.mjs'
+import { PACKAGES, isMain, listTarballs, print, run } from './packages.mjs'
 import { listFiles } from './prepare.mjs'
+import { readTarballManifest } from './tarball.mjs'
 
 // Yarn's global folder is kept local because it caches registry answers across projects.
 const YARNRC = `nodeLinker: node-modules

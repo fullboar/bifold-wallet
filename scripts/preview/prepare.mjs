@@ -15,7 +15,7 @@ import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
-import { FORK_URL, PACKAGES, REPOSITORY_URL, VERSION_PATTERN, isMain, print, run } from './packages.mjs'
+import { FORK_URL, PACKAGES, REPOSITORY_URL, VERSION_PATTERN, isMain, print, run as runCommand } from './packages.mjs'
 
 const CHANGEABLE_FILES = ['package.json', 'LICENSE', 'README.md']
 const isPreviewSource = (name) => PACKAGES.some((pkg) => pkg.source === name)
@@ -77,14 +77,14 @@ export function assertKnownReferences(files) {
 export const listFiles = (dir) =>
   readdirSync(dir, { recursive: true }).filter((path) => statSync(join(dir, path)).isFile())
 
-function pack(fromDir, toDir) {
+function pack(run, fromDir, toDir) {
   mkdirSync(toDir, { recursive: true })
   const args = ['pack', '--ignore-scripts', '--loglevel=warn', '--pack-destination', toDir]
   run('npm', args, { cwd: fromDir, capture: true })
   return join(toDir, readdirSync(toDir)[0])
 }
 
-function unpack(tarball, toDir) {
+function unpack(run, tarball, toDir) {
   mkdirSync(toDir, { recursive: true })
   run('tar', ['-xzf', tarball, '-C', toDir])
   return join(toDir, 'package')
@@ -101,36 +101,46 @@ function assertSamePayload(before, after) {
   }
 }
 
-function addLicenceAndNotice(staged, { repoRoot, dir }) {
+function addLicenceAndNotice(staged, { repoRoot, version, dir }) {
   const { name, source } = PACKAGES.find((pkg) => pkg.dir === dir)
   if (!existsSync(join(staged, 'LICENSE'))) cpSync(join(repoRoot, 'LICENSE'), join(staged, 'LICENSE'))
-  const notice = `> **Pilot preview.** This is \`${name}\`, a preview build of \`${source}\` from the [fullboar/bifold-wallet](${FORK_URL}) fork. It is not an official Bifold release.\n\n`
+  const notice = [
+    `> **Pilot preview.** This is \`${name}\`, a preview build of \`${source}\` from the [fullboar/bifold-wallet](${FORK_URL}) fork. It is not an official Bifold release.`,
+    '>',
+    `> Install it under its Bifold name, \`"${source}": "npm:${name}@${version}"\`, as [preview packages](${FORK_URL}/blob/main/docs/preview-packages.md) describes.`,
+    '',
+    '',
+  ].join('\n')
   const readme = join(staged, 'README.md')
   writeFileSync(readme, notice + (existsSync(readme) ? readFileSync(readme, 'utf8') : ''))
 }
 
+const pathsIn = (value) => (typeof value === 'string' ? [value] : Object.values(value || {}).flatMap(pathsIn))
+
 // A skipped or failed build still packs, so the entry points are checked.
-function assertEntryPoints(staged, { name, main, types }) {
-  for (const entry of [main, types].filter(Boolean)) {
+function assertEntryPoints(staged, manifest) {
+  const { name, main, module, types, exports, 'react-native': reactNative } = manifest
+  for (const entry of pathsIn([main, module, types, reactNative, exports])) {
     if (!existsSync(join(staged, entry))) throw new Error(`${name}: ${entry} is missing; build first`)
   }
 }
 
-function packPreview({ repoRoot, workDir, outDir, version, dir }) {
+function packPreview({ repoRoot, workDir, outDir, version, dir, run }) {
   const work = join(workDir, dir)
-  const original = unpack(pack(join(repoRoot, 'packages', dir), join(work, 'original-tarball')), join(work, 'original'))
+  const source = pack(run, join(repoRoot, 'packages', dir), join(work, 'original-tarball'))
+  const original = unpack(run, source, join(work, 'original'))
   const staged = join(work, 'staged')
   cpSync(original, staged, { recursive: true })
 
   const manifestPath = join(staged, 'package.json')
   const manifest = rewriteManifest(JSON.parse(readFileSync(manifestPath, 'utf8')), { version, dir })
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
-  addLicenceAndNotice(staged, { repoRoot, dir })
+  addLicenceAndNotice(staged, { repoRoot, version, dir })
   assertEntryPoints(staged, manifest)
   assertKnownReferences(listFiles(staged).map((file) => join(staged, file)))
 
-  const tarball = pack(staged, join(work, 'preview-tarball'))
-  assertSamePayload(original, unpack(tarball, join(work, 'preview')))
+  const tarball = pack(run, staged, join(work, 'preview-tarball'))
+  assertSamePayload(original, unpack(run, tarball, join(work, 'preview')))
   cpSync(tarball, join(outDir, basename(tarball)))
   const links = Object.entries(manifest.peerDependencies ?? {}).filter(([name]) => name.startsWith('@bifold/'))
   print(`${basename(tarball)} internal peers: ${JSON.stringify(Object.fromEntries(links))}`)
@@ -153,7 +163,7 @@ function sourceVersion(repoRoot) {
   return versions[0]
 }
 
-export function prepare({ repoRoot, outDir, version }) {
+export function prepare({ repoRoot, outDir, version, run = runCommand }) {
   const base = sourceVersion(repoRoot)
   if (!VERSION_PATTERN.test(version) || !version.startsWith(`${base}-pilot.`)) {
     throw new Error(`${version} is not ${base}-pilot.<run number>.<run attempt>`)
@@ -163,7 +173,7 @@ export function prepare({ repoRoot, outDir, version }) {
 
   const workDir = mkdtempSync(join(tmpdir(), 'preview-pack-'))
   try {
-    for (const { dir } of PACKAGES) packPreview({ repoRoot, workDir, outDir, version, dir })
+    for (const { dir } of PACKAGES) packPreview({ repoRoot, workDir, outDir, version, dir, run })
   } finally {
     rmSync(workDir, { recursive: true, force: true })
   }
