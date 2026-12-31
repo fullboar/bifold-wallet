@@ -1,0 +1,80 @@
+// For the package owner, on their own machine, logged in to npm. It creates each preview name with an empty
+// 0.0.0, which keeps `latest` off the previews and lets a trusted publisher be added. Dry run unless
+// --publish-for-real is given.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { parseArgs } from 'node:util'
+
+import {
+  PACKAGES,
+  REGISTRY_ARGS,
+  REPOSITORY_URL,
+  isMain,
+  lookupPackage,
+  lookupTags,
+  print,
+  run as runCommand,
+} from './packages.mjs'
+
+const VERSION = '0.0.0'
+const DEPRECATION = 'Placeholder only. Install a pilot preview by exact version.'
+
+function publishPlaceholder({ name, source }, { forReal, run }) {
+  const dir = mkdtempSync(join(tmpdir(), 'preview-placeholder-'))
+  const manifest = {
+    name,
+    version: VERSION,
+    description: `Placeholder for the pilot previews of ${source} from fullboar/bifold-wallet. It holds no code.`,
+    license: 'Apache-2.0',
+    repository: { type: 'git', url: REPOSITORY_URL },
+  }
+  try {
+    writeFileSync(join(dir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+    const args = ['publish', '--access', 'public', '--ignore-scripts', ...REGISTRY_ARGS]
+    if (!forReal) args.push('--dry-run')
+    run('npm', args, { cwd: dir })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+async function describeTags(name, { fetch, wait }) {
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    const tags = await lookupTags(name, fetch).catch(() => undefined)
+    if (tags) return JSON.stringify(tags)
+    if (attempt < 6) await wait(10_000)
+  }
+  return 'tags not readable yet; run again in a few minutes'
+}
+
+export async function createPlaceholders({ forReal = false, run, fetch = globalThis.fetch, wait = sleep }) {
+  // Every name is looked up before anything is written, so an unclear answer changes nothing.
+  const found = []
+  for (const { name } of PACKAGES) found.push(await lookupPackage(name, fetch))
+
+  for (const [index, pkg] of PACKAGES.entries()) {
+    const existing = found[index]
+    if (existing) print(`${pkg.name} already exists`)
+    else publishPlaceholder(pkg, { forReal, run })
+
+    // Also finishes a run that stopped between publishing and deprecating.
+    const placeholder = existing?.versions[VERSION]
+    if (existing && (!placeholder || placeholder.deprecated)) continue
+    if (forReal) run('npm', ['deprecate', `${pkg.name}@${VERSION}`, DEPRECATION, ...REGISTRY_ARGS])
+    else print(`would deprecate ${pkg.name}@${VERSION}`)
+  }
+
+  print('')
+  for (const [index, { name }] of PACKAGES.entries()) {
+    const onNpm = forReal || found[index]
+    print(`${name}: ${onNpm ? await describeTags(name, { fetch, wait }) : 'not on npm'}`)
+  }
+  if (!forReal) print('\nDry run: nothing was published. Add --publish-for-real to do it.')
+}
+
+if (isMain(import.meta.url)) {
+  const { values } = parseArgs({ options: { 'publish-for-real': { type: 'boolean' } } })
+  await createPlaceholders({ forReal: values['publish-for-real'] === true, run: runCommand })
+}
