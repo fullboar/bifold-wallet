@@ -41,6 +41,12 @@ test('a move cannot bring a new entry', () => {
   assert.deepEqual(added(['a.ts K1'], ['z.ts K1', 'z.ts K2'], ['a.ts']), [[3, 'z.ts K2', undefined]])
 })
 
+test('a move must keep the whole entry', () => {
+  const base = ['a.ts @react-navigation/native useNavigation']
+  const head = ['z.ts @react-navigation/native useRoute']
+  assert.deepEqual(added(base, head, ['a.ts']), [[2, 'z.ts @react-navigation/native useRoute', undefined]])
+})
+
 test('removing lines adds nothing', () => {
   assert.deepEqual(added(['a.ts K1', 'b.ts K2'], ['a.ts K1']), [])
 })
@@ -149,6 +155,14 @@ test('the script compares a merge commit with its first parent', (t) => {
   git('mv', 'b.ts', 'e.ts')
   git('commit', '-m', 'rename')
   assert.equal(check('main').status, 0)
+
+  git('checkout', '-b', 'unreadable', 'main')
+  const blockComment = "/* note */\nexport default [\n  'b.ts K2',\n  'c.ts K3',\n  'd.ts K4',\n]\n"
+  writeFileSync(path.join(directory, 'eslint-rules', 'some-exceptions.mjs'), blockComment)
+  git('commit', '-am', 'change')
+  const unreadable = check('main')
+  assert.equal(unreadable.status, 1)
+  assert.match(unreadable.stdout, /some-exceptions\.mjs: can't read this file at HEAD/)
 
   const emptyTree = git('mktree').trim()
   const noLists = check(emptyTree, emptyTree)
