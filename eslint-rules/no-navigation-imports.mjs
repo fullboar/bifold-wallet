@@ -64,7 +64,7 @@ export default {
       ImportExpression: (node) => checkWholeModule(node, node.source),
       'CallExpression[callee.name="require"]': (node) => checkWholeModule(node, node.arguments[0]),
       TSExternalModuleReference: (node) => checkWholeModule(node, node.expression),
-      TSImportType: (node) => checkWholeModule(node, node.argument.literal ?? node.argument),
+      TSImportType: (node) => checkWholeModule(node, node.argument.literal),
       'Program:exit': () =>
         reportLines(
           [...allowed].filter((key) => !matched.has(key)),
