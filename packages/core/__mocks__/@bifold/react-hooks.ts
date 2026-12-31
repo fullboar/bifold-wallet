@@ -484,7 +484,6 @@ const agent = {
     modules: {
       didcomm: mockDidcommModule,
       // legacy tests still access modules.<api> directly
-      credentials: mockCredentialModule,
       proofs: mockProofModule,
       basicMessages: mockBasicMessagesModule,
       connections: mockConnectionsModule,

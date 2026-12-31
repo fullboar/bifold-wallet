@@ -271,11 +271,16 @@ const CredentialDetails: React.FC<CredentialDetailsProps> = ({ navigation, route
         return
       }
 
+      // Don't start a removal that can't finish.
+      if (credential.credentials.some(({ credentialRecordType }) => credentialRecordType === 'anoncreds')) {
+        throw new Error('Unsupported credential record type: anoncreds')
+      }
+
       if (historyEventsLogger.logAttestationRemoved) {
         await logHistoryRecord()
       }
 
-      await agent.modules.credentials.deleteById(credential.id)
+      await agent.modules.didcomm.credentials.deleteById(credential.id)
 
       navigation.pop()
 
