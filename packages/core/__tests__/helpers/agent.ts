@@ -1,4 +1,4 @@
-// Core's agent setup has only `modules.didcomm`; some apps also register `modules.credentials`.
+// Core's agent setup has no `modules.credentials`; some apps register one alongside `modules.didcomm`.
 export const agentShapes = ['didcomm only', 'didcomm and a top-level credentials module'] as const
 
 export type AgentShape = (typeof agentShapes)[number]
