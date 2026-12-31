@@ -50,28 +50,9 @@ function tarballDir(change = () => {}) {
   return dir
 }
 
-/** Stands in for npm and the registry. `calls` holds the arguments of every `npm publish`. */
-function fakeNpm({ missing = [], existing = {}, npmVersion = '11.6.0', failOn, onPublish, answer } = {}) {
-  const calls = []
-  const packages = Object.fromEntries(
-    ORDER.filter((name) => !missing.includes(name)).map((name) => [
-      name,
-      { 'dist-tags': { latest: '0.0.0' }, versions: { '0.0.0': {}, ...existing[name] } },
-    ])
-  )
-  const run = (command, args) => {
-    assert.equal(command, 'npm')
-    if (args[0] === '--version') return `${npmVersion}\n`
-    assert.equal(args[0], 'publish')
-    calls.push(args)
-    const { name, version } = readTarballManifest(args[1])
-    if (name === failOn) throw new Error('publish failed')
-    if (!args.includes('--dry-run')) {
-      packages[name]['dist-tags'].pilot = version
-      onPublish?.(name, packages)
-    }
-  }
-  const fetch = async (url) => {
+// `answer` can override what the registry says about one name.
+function fakeFetch(packages, answer) {
+  return async (url) => {
     const path = url.replace('https://registry.npmjs.org/', '')
     const tagsOf = path.match(/^-\/package\/(.+)\/dist-tags$/)
     const name = (tagsOf ? tagsOf[1] : path).replace('%2F', '/')
@@ -81,7 +62,32 @@ function fakeNpm({ missing = [], existing = {}, npmVersion = '11.6.0', failOn, o
     const body = tagsOf ? packages[name]['dist-tags'] : packages[name]
     return { status: 200, json: async () => structuredClone(body) }
   }
-  return { calls, run, fetch }
+}
+
+/** Stands in for npm and the registry. `calls` holds the arguments of every `npm publish`. */
+function fakeNpm({ missing = [], existing = {}, npmVersion = '11.6.0', failOn, onPublish, answer } = {}) {
+  const calls = []
+  const packages = Object.fromEntries(
+    ORDER.filter((name) => !missing.includes(name)).map((name) => [
+      name,
+      { 'dist-tags': { latest: '0.0.0' }, versions: { '0.0.0': {}, ...existing[name] } },
+    ])
+  )
+  const publishTarball = (args) => {
+    calls.push(args)
+    const { name, version } = readTarballManifest(args[1])
+    if (name === failOn) throw new Error('publish failed')
+    if (args.includes('--dry-run')) return
+    packages[name]['dist-tags'].pilot = version
+    onPublish?.(name, packages)
+  }
+  const run = (command, args) => {
+    assert.equal(command, 'npm')
+    if (args[0] === '--version') return `${npmVersion}\n`
+    assert.equal(args[0], 'publish')
+    publishTarball(args)
+  }
+  return { calls, run, fetch: fakeFetch(packages, answer) }
 }
 
 const publish = (dir, npm, options = {}) =>

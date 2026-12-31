@@ -44,8 +44,8 @@ test('a Bifold name with no preview, or left in an unhandled field, stops the ru
   const rewrite = (extra) =>
     rewriteManifest({ name: '@bifold/oca', version: '3.1.6', ...extra }, { version: VERSION, dir: 'oca' })
   assert.throws(() => rewrite({ dependencies: { '@bifold/unknown': '1.0.0' } }), /dependencies has @bifold\/unknown/)
-  assert.throws(() => rewrite({ jest: { preset: '@bifold/core' } }), /jest\.preset still mentions/)
-  assert.throws(() => rewrite({ dependencies: { core: 'npm:@bifold/core@3.1.6' } }), /dependencies\.core still/)
+  assert.throws(() => rewrite({ jest: { preset: '@bifold/core' } }), /jest still mentions/)
+  assert.throws(() => rewrite({ dependencies: { core: 'npm:@bifold/core@3.1.6' } }), /dependencies still mentions/)
 })
 
 test('a build file that names a package with no preview stops the run', () => {

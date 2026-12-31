@@ -49,22 +49,27 @@ async function describeTags(name, { fetch, wait }) {
   return 'tags not readable yet; run again in a few minutes'
 }
 
+// Also true after a run that stopped between publishing and deprecating.
+function needsDeprecation(existing) {
+  if (!existing) return true
+  const placeholder = existing.versions[VERSION]
+  return Boolean(placeholder) && !placeholder.deprecated
+}
+
+function createOne(pkg, existing, { forReal, run }) {
+  if (existing) print(`${pkg.name} already exists`)
+  else publishPlaceholder(pkg, { forReal, run })
+
+  if (!needsDeprecation(existing)) return
+  if (forReal) run('npm', ['deprecate', `${pkg.name}@${VERSION}`, DEPRECATION, ...REGISTRY_ARGS])
+  else print(`would deprecate ${pkg.name}@${VERSION}`)
+}
+
 export async function createPlaceholders({ forReal = false, run, fetch = globalThis.fetch, wait = sleep }) {
   // Every name is looked up before anything is written, so an unclear answer changes nothing.
   const found = []
   for (const { name } of PACKAGES) found.push(await lookupPackage(name, fetch))
-
-  for (const [index, pkg] of PACKAGES.entries()) {
-    const existing = found[index]
-    if (existing) print(`${pkg.name} already exists`)
-    else publishPlaceholder(pkg, { forReal, run })
-
-    // Also finishes a run that stopped between publishing and deprecating.
-    const placeholder = existing?.versions[VERSION]
-    if (existing && (!placeholder || placeholder.deprecated)) continue
-    if (forReal) run('npm', ['deprecate', `${pkg.name}@${VERSION}`, DEPRECATION, ...REGISTRY_ARGS])
-    else print(`would deprecate ${pkg.name}@${VERSION}`)
-  }
+  for (const [index, pkg] of PACKAGES.entries()) createOne(pkg, found[index], { forReal, run })
 
   print('')
   for (const [index, { name }] of PACKAGES.entries()) {

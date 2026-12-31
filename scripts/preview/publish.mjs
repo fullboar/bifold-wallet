@@ -31,55 +31,75 @@ function npmPublish(run, tarball, { tag, dryRun }) {
   run('npm', args, { cwd: dirname(tarball) })
 }
 
-export function checkTarballs(manifests, { tag, env = {}, dryRun = true }) {
-  const problems = []
+const problemsIn = (rules) => rules.filter(([broken]) => broken).map(([, problem]) => problem)
+const bifoldKeys = (record = {}) => Object.keys(record).filter((key) => key.startsWith('@bifold/'))
+
+function checkNames(manifests) {
   const found = manifests.map((manifest) => manifest.name).sort()
   const expected = PACKAGES.map((pkg) => pkg.name).sort()
-  if (found.join() !== expected.join()) problems.push(`expected ${expected.join(', ')}; found ${found.join(', ')}`)
-  for (const name of found) {
-    if (!name.startsWith(PREVIEW_SCOPE)) problems.push(`${name} is not in ${PREVIEW_SCOPE}`)
-  }
-  if (tag !== DIST_TAG) problems.push(`the tag must be ${DIST_TAG}, not ${tag}`)
+  const outside = found.filter((name) => !name.startsWith(PREVIEW_SCOPE))
+  return [
+    ...problemsIn([[found.join() !== expected.join(), `expected ${expected.join(', ')}; found ${found.join(', ')}`]]),
+    ...outside.map((name) => `${name} is not in ${PREVIEW_SCOPE}`),
+  ]
+}
 
+function checkRun(version, { env, dryRun }) {
+  const { GITHUB_RUN_NUMBER: number, GITHUB_RUN_ATTEMPT: attempt, GITHUB_REPOSITORY: repository } = env
+  const inRun = number && attempt
+  return problemsIn([
+    [!inRun && !dryRun, 'a real publish runs only in the workflow'],
+    [
+      inRun && !version?.endsWith(`-pilot.${number}.${attempt}`),
+      `${version} was not built by run ${number} attempt ${attempt}; use "Re-run all jobs"`,
+    ],
+    [
+      repository && REPOSITORY_URL !== `git+https://github.com/${repository}.git`,
+      `${repository} is not the repository the previews name`,
+    ],
+  ])
+}
+
+function checkLinks(manifest, version) {
+  const { name, peerDependencies } = manifest
+  const peers = bifoldKeys(peerDependencies).sort()
+  const wanted = PACKAGES.find((pkg) => pkg.name === name)?.internalPeers ?? []
+  return [
+    ...['dependencies', 'optionalDependencies'].flatMap((field) =>
+      bifoldKeys(manifest[field]).map((key) => `${name}: ${field} has ${key}`)
+    ),
+    ...problemsIn([[peers.join() !== wanted.join(), `${name}: @bifold peers are [${peers}], expected [${wanted}]`]]),
+    ...peers
+      .filter((peer) => peerDependencies[peer] !== version)
+      .map((peer) => `${name}: the ${peer} peer is not ${version}`),
+  ]
+}
+
+function checkManifest(manifest, version) {
+  const { name, publishConfig, repository } = manifest
+  return [
+    ...problemsIn([
+      // publishConfig can override the tag and the registry, so nothing but access is allowed in it.
+      [JSON.stringify(publishConfig) !== '{"access":"public"}', `${name}: publishConfig must only set public access`],
+      [repository?.url !== REPOSITORY_URL, `${name}: repository.url is not ${REPOSITORY_URL}`],
+    ]),
+    ...checkLinks(manifest, version),
+  ]
+}
+
+export function checkTarballs(manifests, { tag, env = {}, dryRun = true }) {
   const versions = [...new Set(manifests.map((manifest) => manifest.version))]
   const [version] = versions
-  if (versions.length !== 1) problems.push(`the versions differ: ${versions.join(', ')}`)
-  if (!VERSION_PATTERN.test(version)) problems.push(`${version} is not a pilot prerelease`)
-
-  const { GITHUB_RUN_NUMBER: number, GITHUB_RUN_ATTEMPT: attempt, GITHUB_REPOSITORY: repository } = env
-  if (number && attempt) {
-    if (!version?.endsWith(`-pilot.${number}.${attempt}`)) {
-      problems.push(`${version} was not built by run ${number} attempt ${attempt}; use "Re-run all jobs"`)
-    }
-  } else if (!dryRun) {
-    problems.push('a real publish runs only in the workflow')
-  }
-  if (repository && REPOSITORY_URL !== `git+https://github.com/${repository}.git`) {
-    problems.push(`${repository} is not the repository the previews name`)
-  }
-
-  for (const manifest of manifests) {
-    const { name } = manifest
-    // publishConfig can override the tag and the registry, so nothing but access is allowed in it.
-    if (JSON.stringify(manifest.publishConfig) !== '{"access":"public"}') {
-      problems.push(`${name}: publishConfig must be only {"access":"public"}`)
-    }
-    if (manifest.repository?.url !== REPOSITORY_URL) problems.push(`${name}: repository.url is not ${REPOSITORY_URL}`)
-    for (const field of ['dependencies', 'optionalDependencies']) {
-      for (const key of Object.keys(manifest[field] ?? {})) {
-        if (key.startsWith('@bifold/')) problems.push(`${name}: ${field} has ${key}`)
-      }
-    }
-    const peers = Object.keys(manifest.peerDependencies ?? {}).filter((key) => key.startsWith('@bifold/'))
-    const wanted = PACKAGES.find((pkg) => pkg.name === name)?.internalPeers ?? []
-    if (peers.sort().join() !== wanted.join()) {
-      problems.push(`${name}: @bifold peers are [${peers}], expected [${wanted}]`)
-    }
-    for (const peer of peers) {
-      if (manifest.peerDependencies[peer] !== version) problems.push(`${name}: the ${peer} peer is not ${version}`)
-    }
-  }
-
+  const problems = [
+    ...checkNames(manifests),
+    ...problemsIn([
+      [tag !== DIST_TAG, `the tag must be ${DIST_TAG}, not ${tag}`],
+      [versions.length !== 1, `the versions differ: ${versions.join(', ')}`],
+      [!VERSION_PATTERN.test(version), `${version} is not a pilot prerelease`],
+    ]),
+    ...checkRun(version, { env, dryRun }),
+    ...manifests.flatMap((manifest) => checkManifest(manifest, version)),
+  ]
   if (problems.length > 0) throw new Error(['Not publishing:', ...problems].join('\n  '))
   return version
 }
@@ -118,6 +138,15 @@ async function confirmTags(name, { version, latest, fetch, wait }) {
     if (attempt < CONFIRM_ATTEMPTS) await wait(10_000)
   }
   return `${name}: could not confirm that ${DIST_TAG} is ${version}; check with npm view`
+}
+
+async function confirmAll({ version, before, fetch, wait }) {
+  const unconfirmed = []
+  for (const { name } of PACKAGES) {
+    const problem = await confirmTags(name, { version, latest: before[name].latest, fetch, wait })
+    if (problem) unconfirmed.push(problem)
+  }
+  if (unconfirmed.length > 0) throw new Error(['Published, but:', ...unconfirmed].join('\n  '))
 }
 
 function report(env, lines) {
@@ -173,19 +202,12 @@ export async function publishAll({
       npmPublish(run, tarballs.find((tarball) => tarball.manifest.name === name).file, { tag, dryRun })
       published.push(name)
     }
-    if (dryRun) return report(env, dryRunSummary(version, problems))
-
-    const unconfirmed = []
-    for (const { name } of PACKAGES) {
-      const problem = await confirmTags(name, { version, latest: before[name].latest, fetch, wait })
-      if (problem) unconfirmed.push(problem)
-    }
-    if (unconfirmed.length > 0) throw new Error(['Published, but:', ...unconfirmed].join('\n  '))
+    if (!dryRun) await confirmAll({ version, before, fetch, wait })
   } catch (error) {
     if (!dryRun) report(env, partialPublish(published, before, version))
     throw error
   }
-  report(env, publishedSummary(version))
+  report(env, dryRun ? dryRunSummary(version, problems) : publishedSummary(version))
 }
 
 if (isMain(import.meta.url)) {

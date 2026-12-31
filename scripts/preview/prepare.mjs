@@ -34,17 +34,14 @@ function linkAsPeers(manifest, version) {
   if (Object.keys(peers).length > 0) manifest.peerDependencies = peers
 }
 
-function assertNoSourceNames(value, packageName, field = '') {
-  const fail = () => {
-    throw new Error(`${packageName}: ${field} still mentions @bifold/`)
-  }
-  if (typeof value === 'string' && value.includes('@bifold/')) fail()
-  if (typeof value !== 'object' || value === null) return
-  for (const [key, child] of Object.entries(value)) {
-    const path = field ? `${field}.${key}` : key
-    if (path === 'description') continue
-    if (field !== 'peerDependencies' && key.includes('@bifold/')) fail()
-    assertNoSourceNames(child, packageName, path)
+// Peer names keep @bifold/, since the app aliases them; the description names the source on purpose.
+function assertNoSourceNames(manifest, packageName) {
+  const peerRanges = Object.values(manifest.peerDependencies ?? {})
+  const fields = { ...manifest, description: '', peerDependencies: peerRanges }
+  for (const [field, value] of Object.entries(fields)) {
+    if (JSON.stringify({ [field]: value }).includes('@bifold/')) {
+      throw new Error(`${packageName}: ${field} still mentions @bifold/`)
+    }
   }
 }
 
@@ -93,13 +90,29 @@ function unpack(tarball, toDir) {
   return join(toDir, 'package')
 }
 
+const contentsOf = (path) => (existsSync(path) ? readFileSync(path, 'latin1') : undefined)
+
 function assertSamePayload(before, after) {
   for (const file of new Set([...listFiles(before), ...listFiles(after)])) {
     if (CHANGEABLE_FILES.includes(file)) continue
-    const [a, b] = [join(before, file), join(after, file)]
-    if (!existsSync(a) || !existsSync(b) || !readFileSync(a).equals(readFileSync(b))) {
+    if (contentsOf(join(before, file)) !== contentsOf(join(after, file))) {
       throw new Error(`${file} differs between the source package and its preview`)
     }
+  }
+}
+
+function addLicenceAndNotice(staged, { repoRoot, dir }) {
+  const { name, source } = PACKAGES.find((pkg) => pkg.dir === dir)
+  if (!existsSync(join(staged, 'LICENSE'))) cpSync(join(repoRoot, 'LICENSE'), join(staged, 'LICENSE'))
+  const notice = `> **Pilot preview.** This is \`${name}\`, a preview build of \`${source}\` from the [fullboar/bifold-wallet](${FORK_URL}) fork. It is not an official Bifold release.\n\n`
+  const readme = join(staged, 'README.md')
+  writeFileSync(readme, notice + (existsSync(readme) ? readFileSync(readme, 'utf8') : ''))
+}
+
+// A skipped or failed build still packs, so the entry points are checked.
+function assertEntryPoints(staged, { name, main, types }) {
+  for (const entry of [main, types].filter(Boolean)) {
+    if (!existsSync(join(staged, entry))) throw new Error(`${name}: ${entry} is missing; build first`)
   }
 }
 
@@ -112,17 +125,8 @@ function packPreview({ repoRoot, workDir, outDir, version, dir }) {
   const manifestPath = join(staged, 'package.json')
   const manifest = rewriteManifest(JSON.parse(readFileSync(manifestPath, 'utf8')), { version, dir })
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
-
-  if (!existsSync(join(staged, 'LICENSE'))) cpSync(join(repoRoot, 'LICENSE'), join(staged, 'LICENSE'))
-  const { source } = PACKAGES.find((pkg) => pkg.dir === dir)
-  const readme = join(staged, 'README.md')
-  const notice = `> **Pilot preview.** This is \`${manifest.name}\`, a preview build of \`${source}\` from the [fullboar/bifold-wallet](${FORK_URL}) fork. It is not an official Bifold release.\n\n`
-  writeFileSync(readme, notice + (existsSync(readme) ? readFileSync(readme, 'utf8') : ''))
-
-  // A skipped or failed build still packs, so the entry points are checked.
-  for (const entry of [manifest.main, manifest.types]) {
-    if (entry && !existsSync(join(staged, entry))) throw new Error(`${manifest.name}: ${entry} is missing; build first`)
-  }
+  addLicenceAndNotice(staged, { repoRoot, dir })
+  assertEntryPoints(staged, manifest)
   assertKnownReferences(listFiles(staged).map((file) => join(staged, file)))
 
   const tarball = pack(staged, join(work, 'preview-tarball'))
