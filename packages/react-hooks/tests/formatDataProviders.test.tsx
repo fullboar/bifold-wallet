@@ -62,7 +62,7 @@ const finishBoth = async (finish: (index: number, version: string) => Promise<vo
 }
 
 describe.each(cases)('$name', ({ name, Provider, api, useData, make }) => {
-  const leftOut = `${name}: left out a record whose format data could not be read`
+  const fetchFailed = `${name}: could not read a record's format data`
   const loadFailed = `${name}: first load failed`
 
   const setup = () => {
@@ -136,7 +136,7 @@ describe.each(cases)('$name', ({ name, Provider, api, useData, make }) => {
 
       expect(latest.current.loading).toBe(false)
       expect(listed()).toEqual(['a:v1', 'c:v1'])
-      expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'Error' }]])
+      expect(fake.logger.warn.mock.calls).toEqual([[fetchFailed, { error: 'Error' }]])
       expect(surfaced.errors).toEqual([])
     })
 
@@ -157,8 +157,8 @@ describe.each(cases)('$name', ({ name, Provider, api, useData, make }) => {
 
       expect(listed()).toEqual(['a:v1', 'c:v1'])
       expect(fake.logger.warn.mock.calls).toEqual([
-        [leftOut, { error: 'Error' }],
-        [leftOut, { error: 'Error' }],
+        [fetchFailed, { error: 'Error' }],
+        [fetchFailed, { error: 'Error' }],
       ])
       expect(surfaced.errors).toEqual([])
     })
@@ -169,7 +169,9 @@ describe.each(cases)('$name', ({ name, Provider, api, useData, make }) => {
 
       await fail(fake, 0, new AskarError(new AskarError(undefined, 2)))
 
-      expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'AskarError', cause: 'AskarError', code: 2 }]])
+      expect(fake.logger.warn.mock.calls).toEqual([
+        [fetchFailed, { error: 'AskarError', cause: 'AskarError', code: 2 }],
+      ])
       expect(JSON.stringify(fake.logger.warn.mock.calls)).not.toContain(MARKER)
     })
 
@@ -196,7 +198,7 @@ describe.each(cases)('$name', ({ name, Provider, api, useData, make }) => {
         if (first === 'update') await fail(fake, 0)
 
         expect(listed()).toEqual(['a:v2'])
-        expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'Error' }]])
+        expect(fake.logger.warn.mock.calls).toEqual([[fetchFailed, { error: 'Error' }]])
       }
     )
 
@@ -344,7 +346,7 @@ describe.each(cases)('$name', ({ name, Provider, api, useData, make }) => {
 
         expect(listed()).toEqual(['a:v1'])
         expect(surfaced.errors).toEqual([])
-        expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'Error' }]])
+        expect(fake.logger.warn.mock.calls).toEqual([[fetchFailed, { error: 'Error' }]])
       }
     )
 
@@ -482,7 +484,7 @@ describe.each(cases)('$name', ({ name, Provider, api, useData, make }) => {
 
         expect(listed()).toEqual(['a:v1', 'b:v2'])
         expect(surfaced.errors).toEqual([])
-        expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'Error' }]])
+        expect(fake.logger.warn.mock.calls).toEqual([[fetchFailed, { error: 'Error' }]])
       }
     )
 
@@ -501,7 +503,7 @@ describe.each(cases)('$name', ({ name, Provider, api, useData, make }) => {
 
       expect(listed()).toEqual(['a:v2', 'b:v1'])
       expect(surfaced.errors).toEqual([])
-      expect(fake.logger.warn.mock.calls).toEqual([[leftOut, { error: 'Error' }]])
+      expect(fake.logger.warn.mock.calls).toEqual([[fetchFailed, { error: 'Error' }]])
     })
 
     it('drops an older refresh once the load finds the record deleted', async () => {

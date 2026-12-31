@@ -66,12 +66,7 @@ const fetchCredentialInformation = async (
   } catch (error) {
     if (error instanceof RecordNotFoundError) return undefined
     if (isActive()) {
-      logReadFailure(
-        agent,
-        'warn',
-        'CredentialFormatDataProvider: left out a record whose format data could not be read',
-        error
-      )
+      logReadFailure(agent, 'warn', "CredentialFormatDataProvider: could not read a record's format data", error)
     }
     return null
   }
