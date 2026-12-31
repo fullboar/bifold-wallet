@@ -204,9 +204,13 @@ type FlaggedList = { flaggedAttributes?: unknown }
 // `OCABundle.bundle` is private in the types but real at runtime, and apps' resolvers return other shapes.
 type ResolvedOverlay = { bundle?: FlaggedList & { bundle?: FlaggedList; captureBase?: FlaggedList } }
 
-const getFlaggedNames = (overlay: unknown): unknown[] => {
+const getFlaggedList = (overlay: unknown): unknown => {
   const resolved = (overlay as ResolvedOverlay | undefined)?.bundle
-  const flagged = (resolved?.bundle ?? resolved)?.flaggedAttributes ?? resolved?.captureBase?.flaggedAttributes
+  return (resolved?.bundle ?? resolved)?.flaggedAttributes ?? resolved?.captureBase?.flaggedAttributes
+}
+
+const getFlaggedNames = (overlay: unknown): unknown[] => {
+  const flagged = getFlaggedList(overlay)
   if (!Array.isArray(flagged)) {
     return []
   }
