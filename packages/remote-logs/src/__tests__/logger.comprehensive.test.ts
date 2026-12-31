@@ -435,10 +435,10 @@ describe('RemoteLogger', () => {
   })
 
   describe('log level', () => {
-    let mockLogInstance: Record<'debug' | 'info' | 'warn', jest.Mock>
+    let mockLogInstance: Record<'debug' | 'info' | 'warn' | 'error', jest.Mock>
 
     beforeEach(() => {
-      mockLogInstance = { debug: jest.fn(), info: jest.fn(), warn: jest.fn() }
+      mockLogInstance = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
       mockCreateLogger.mockReturnValue(mockLogInstance)
     })
 
@@ -450,6 +450,20 @@ describe('RemoteLogger', () => {
 
       expect(mockLogInstance.info).not.toHaveBeenCalled()
       expect(mockLogInstance.warn).toHaveBeenCalledWith({ message: 'warn message', data: undefined, error: undefined })
+    })
+
+    it('should drop warn messages when the level is Error', () => {
+      const remoteLogger = new RemoteLogger({ logLevel: LogLevel.Error })
+
+      remoteLogger.warn('warn message')
+      remoteLogger.error('error message')
+
+      expect(mockLogInstance.warn).not.toHaveBeenCalled()
+      expect(mockLogInstance.error).toHaveBeenCalledWith({
+        message: 'error message',
+        data: undefined,
+        error: undefined,
+      })
     })
 
     it('should drop messages below the level set with setLogLevel', () => {
@@ -474,6 +488,29 @@ describe('RemoteLogger', () => {
       remoteLogger.warn('warn after disabled')
 
       expect(mockLogInstance.debug).toHaveBeenCalledTimes(1)
+      expect(mockLogInstance.debug).toHaveBeenCalledWith({
+        message: 'while enabled',
+        data: undefined,
+        error: undefined,
+      })
+      expect(mockLogInstance.info).not.toHaveBeenCalled()
+      expect(mockLogInstance.warn).toHaveBeenCalledWith({
+        message: 'warn after disabled',
+        data: undefined,
+        error: undefined,
+      })
+    })
+
+    it('should apply a level set while remote logging is on only after it is turned off', () => {
+      const remoteLogger = new RemoteLogger({})
+
+      remoteLogger.remoteLoggingEnabled = true
+      remoteLogger.setLogLevel(LogLevel.Warn)
+      remoteLogger.debug('while enabled')
+      remoteLogger.remoteLoggingEnabled = false
+      remoteLogger.info('info after disabled')
+      remoteLogger.warn('warn after disabled')
+
       expect(mockLogInstance.debug).toHaveBeenCalledWith({
         message: 'while enabled',
         data: undefined,
