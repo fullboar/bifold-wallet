@@ -8,6 +8,7 @@ import {
   createConnectionInvitation,
   credDefIdFromRestrictions,
   credentialSortFn,
+  evaluatePredicates,
   formatIfDate,
   formatTime,
   getAttributeFormats,
@@ -347,4 +348,64 @@ describe('getAttributeFormats', () => {
     const result = getAttributeFormats(bundle)
     expect(result).toEqual({ nested: 'text' })
   })
+})
+
+describe('evaluatePredicates', () => {
+  const absent = Symbol('absent')
+  const nothing = [undefined, null, '', '   ', 'abc']
+
+  const zeroClaim = [0, '0'].flatMap((claim) => [
+    [claim, '>=', 0, true],
+    [claim, '>=', 1, false],
+    [claim, '>', -1, true],
+    [claim, '>', 0, false],
+    [claim, '<=', 0, true],
+    [claim, '<=', -1, false],
+    [claim, '<', 18, true],
+    [claim, '<', 0, false],
+  ])
+
+  const zeroCondition = [0, '0'].flatMap((pValue) => [
+    [16, '>=', pValue, true],
+    [-1, '>=', pValue, false],
+    ['16', '>', pValue, true],
+    [0, '>', pValue, false],
+    [-1, '<=', pValue, true],
+    ['16', '<=', pValue, false],
+    ['-1', '<', pValue, true],
+    [16, '<', pValue, false],
+  ])
+
+  const noClaim = [absent, ...nothing].flatMap((claim) => [
+    [claim, '>=', 0, false],
+    [claim, '>', -1, false],
+    [claim, '<=', 0, false],
+    [claim, '<', 18, false],
+  ])
+
+  const noCondition = nothing.flatMap((pValue) => [
+    [16, '>=', pValue, false],
+    [16, '>', pValue, false],
+    [-1, '<=', pValue, false],
+    [-1, '<', pValue, false],
+  ])
+
+  const otherNumbers = [
+    [' 16 ', '>=', 16, true],
+    ['16.5', '>', 16, true],
+    ['1e1', '>=', 10, true],
+    ['16', '>=', 18, false],
+    ['20', '>=', '18', true],
+  ]
+
+  test.each([...zeroClaim, ...zeroCondition, ...noClaim, ...noCondition, ...otherNumbers])(
+    'claim %p %s %p is satisfied: %p',
+    (claim, pType, pValue, satisfied) => {
+      const credentialInfo = { credentialId: 'c', attributes: claim === absent ? {} : { age: claim } }
+      const fields = { age: [{ credentialId: 'c', credentialInfo }] } as any
+      const items = { credId: 'c', predicates: [{ name: 'age', pType, pValue }] } as any
+
+      expect(evaluatePredicates(fields)(items)).toEqual([expect.objectContaining({ satisfied })])
+    }
+  )
 })

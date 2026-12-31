@@ -37,6 +37,9 @@ const fmt = (format: AttrFormat | undefined, value: any) => {
   return value
 }
 
+const conditionText = (item: Predicate) =>
+  [item.pType, item.pValue].filter((part) => part === 0 || Boolean(part)).join(' ')
+
 const mapItemToCardAttr = (
   item: Attribute | Predicate,
   labels?: Record<string, string>,
@@ -51,7 +54,7 @@ const mapItemToCardAttr = (
   let predicate: CardAttribute['predicate'] | undefined
 
   if (isPredicate(item)) {
-    const text = [item.pType, item.pValue].filter(Boolean).join(' ')
+    const text = conditionText(item)
     // Prefer explicit value if present (rare), else predicate text
     value = (item as any).value != null ? (item as any).value : text
     predicate = { present: true, satisfied: item.satisfied, text }

@@ -1,7 +1,7 @@
 import { W3cCredentialRecord } from '@credo-ts/core'
 import { BrandingOverlayType } from '@bifold/oca/build/legacy'
 import { getCredentialForDisplay } from '../../src/modules/openid/display'
-import { mapCredentialTypeToCard, mapW3CToCard } from '../../src/wallet/map-to-card'
+import { mapAnonCredsToCard, mapCredentialTypeToCard, mapW3CToCard } from '../../src/wallet/map-to-card'
 import { CredentialErrors } from '../../src/types/credentials'
 
 jest.mock('../../src/modules/openid/display', () => ({
@@ -217,5 +217,26 @@ describe('mapCredentialTypeToCard', () => {
       expect(result?.revoked).toBe(false)
       expect(result?.status).toBeUndefined()
     })
+  })
+})
+
+describe("mapAnonCredsToCard, a condition's text", () => {
+  const bundle = { branding: { type: 'Branding10' as const, primaryBg: '#ffffff' } }
+
+  test.each([
+    [0, '>= 0'],
+    ['0', '>= 0'],
+    [18, '>= 18'],
+    [null, '>='],
+    [undefined, '>='],
+    ['', '>='],
+  ])('writes a condition value of %p as "%s"', (pValue, text) => {
+    const result = mapAnonCredsToCard(undefined, bundle, {
+      proofContext: true,
+      displayItems: [{ name: 'age', pType: '>=', pValue: pValue as string | number | null }],
+    })
+
+    expect(result.items[0].value).toBe(text)
+    expect(result.items[0].predicate?.text).toBe(text)
   })
 })
