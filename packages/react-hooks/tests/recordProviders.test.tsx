@@ -324,6 +324,12 @@ describe('logReadFailure', () => {
       Object.assign(new Error(), { constructor: undefined }),
       { error: 'Error' },
     ],
+    [
+      'an Askar error whose code is not a number',
+      Object.assign(new AskarError(), { code: MARKER }),
+      { error: 'AskarError' },
+    ],
+    ['an Askar error whose cause is not an error', new AskarError(MARKER), { error: 'AskarError', cause: 'unknown' }],
   ])('logs only class names and the Askar code of %s', (_, error, logged) => {
     const fake = fakeAgent()
 
