@@ -89,14 +89,14 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Fact or conclusion:** the seen flags are facts, set when a tour starts. The switch is mixed. It is the user's choice, and the reducer also turns it off once all four base tours are seen. Turning it on clears the four flags. "Should the tour show" is computed on read, with the same expression in `CredentialOffer`, `ProofRequest`, `Home` and `ListCredentials`.
 - **Read by (pilot):** `CredentialOffer` and `ProofRequest` read the setting, the switch and their own flag.
 - **Written by (pilot):** each sets its own flag when it starts its tour. Through the reducer, that can also turn the switch off.
-- **Read and written elsewhere:** read by `Settings`, `Tours`, `Home` and `ListCredentials`. Written by `Tours`, `Home` and `ListCredentials`. The running tour is separate and only in memory, in `TourProvider`. The two pilot screens start it, and `TourOverlay` and `MainStack` read it. Nothing in this repository wraps an element in `AttachTourStep` for either tour.
+- **Read and written elsewhere:** read by `Settings`, `Tours`, `Home` and `ListCredentials`. Written by `Tours`, `Home` and `ListCredentials`. The running tour is separate and only in memory, in `TourProvider`. The two pilot screens start it, and `TourOverlay`, `AttachTourStep` and `MainStack` read it. Nothing in this repository wraps an element in `AttachTourStep` for either tour.
 - **Proposed owner and reason:** the app. [`mvvm.md`](mvvm.md) already treats a "tour seen" flag as the app's.
 - **A reworked screen receives:** nothing, if [question 3](#open-owner-questions) is answered as recommended.
 - **A reworked screen reports:** nothing. The wrapper starts the tour and marks it seen.
 
 ### 4. History
 
-- **Holds:** records of connections, accepted and declined offers, and shared and declined requests. Each copies the contact's name as it was at the time.
+- **Holds:** the pilot screens add records of connections, accepted and declined offers, and shared and declined requests. Each copies the contact's name as it was at the time. Other screens add removals and PIN and biometry changes.
 - **Lives in:** Credo generic records in the wallet, through `HistoryManager`. The user's history setting is in AsyncStorage, as `historySettingsOption`, and `saveHistory` reads it on each save.
 - **Survives a restart:** yes.
 - **Fact or conclusion:** fact.
@@ -105,7 +105,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read and written elsewhere:** written by `ContactDetails`, `CredentialDetails`, `PINChange` and `ToggleBiometry`. Read by `HistoryPage`. `HistorySettings` reads and writes the user's setting.
 - **Proposed owner and reason:** the app. Which events are kept is an app decision, and an app can already replace the manager through `TOKENS.FN_LOAD_HISTORY`.
 - **A reworked screen receives:** nothing.
-- **A reworked screen reports:** the outcome, with the ids and names a record needs. The offer's record uses a credential name from the OCA bundle the screen resolved, so the callback carries it or the wrapper resolves it again. Keep today's conditions: check what surrounds each `saveHistory` call before moving it.
+- **A reworked screen reports:** the outcome, with the ids and names a record needs. The offer's record uses a credential name from the OCA bundle the screen resolved, so the callback carries it or the wrapper resolves it again. The request's record uses the comment on the request message. Keep today's conditions: check what surrounds each `saveHistory` call before moving it.
 
 ### 5. Attestation and provisioning in progress
 
@@ -142,7 +142,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read by (pilot):**
   - Connection record: `Connection`, `CredentialOffer`, `ProofRequest`, and the credential card those two and `ProofChangeCredential` show.
   - Out-of-band record: `Connection`, `CredentialOffer`, `ProofRequest`.
-  - Credential exchange record: `CredentialOffer` and `CredentialOfferAccept` read one. `ProofRequest` and `ProofChangeCredential` read all of them, through `useAllCredentialsForProof`.
+  - Credential exchange record: `CredentialOffer` and `CredentialOfferAccept` read one. `ProofRequest` and `ProofChangeCredential` read all of them, through `useAllCredentialsForProof`. `Connection` reads offers through the notification list.
   - Proof exchange record: `ProofRequest`, `ProofRequestAccept`, `ProofChangeCredential`, and `Connection` through the notification list.
 - **Written by (pilot):** `CredentialOffer` accepts or declines the offer. `ProofRequest` accepts or declines the request, and deletes the connection when the goal code ends in `verify.once`. Declining can also send a problem report. [Entry 8](#8-cached-credential-metadata) covers metadata.
 - **Read and written elsewhere:** throughout the package and by apps. This list doesn't follow these records beyond the pilot screens.
@@ -152,15 +152,15 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 
 ### 8. Cached credential metadata
 
-- **Holds:** schema name, credential definition tag and their ids, looked up once.
+- **Holds:** the schema and credential definition ids, and the schema name and credential definition tag looked up from them.
 - **Lives in:** the credential exchange record, under Credo's AnonCreds metadata key. `ensureCredentialMetadata` adds it and saves the record.
 - **Survives a restart:** yes.
-- **Fact or conclusion:** cached fact.
+- **Fact or conclusion:** cached facts.
 - **Read by (pilot):** `CredentialOffer`, to resolve the OCA bundle and name the history record. `ProofRequest` and `ProofChangeCredential`, to match and name credentials. The credential card on all three.
 - **Written by (pilot):** `CredentialOffer` when it loads the offer, and `CredentialOfferAccept` once the credential arrives.
-- **Read and written elsewhere:** also written by `CredentialDetails`, and by `parsedCredDefNameFromCredential`, which has no caller in this repository. Read by other credential lists and views.
-- **Proposed owner and reason:** the package. It is a cache of ledger lookups that only the package writes.
-- **A reworked screen receives:** a service that fills the cache. The app isn't involved.
+- **Read and written elsewhere:** Credo writes the ids under the same key. When an offer is accepted it replaces the whole value, which drops the name and tag, so `CredentialOfferAccept` looks them up again. Also written by `CredentialDetails`, and by `parsedCredDefNameFromCredential`, which has no caller in this repository. Read by other credential lists and views.
+- **Proposed owner and reason:** the package. The name and tag are a cache of ledger lookups that only the package writes. The ids come from the offer.
+- **A reworked screen receives:** a service that fills the cache. `CredentialOffer` and `CredentialOfferAccept` both need it. The app isn't involved.
 - **A reworked screen reports:** nothing.
 
 ### 9. Offer preview attributes on the record
@@ -171,7 +171,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Fact or conclusion:** fact, copied from the offer.
 - **Read by (pilot):** `CredentialOffer`, to resolve the OCA bundle, and the credential card it shows.
 - **Written by (pilot):** `CredentialOffer`.
-- **Read and written elsewhere:** the same field on saved records is read by `wallet/map-to-card.ts`, `utils/oca.ts`, `utils/helpers.ts` and `ContactCredentialListItem`. Nothing else in this repository assigns it.
+- **Read and written elsewhere:** nothing else in this repository assigns it. When the offer is accepted, Credo sets the same field on its own copy of the record and saves it. On saved records it is read by `wallet/map-to-card.ts`, `utils/oca.ts`, `ContactCredentialListItem`, `LocalizedCredential` in `packages/oca`, and `utils/helpers.ts`, which `ProofRequest` and `ProofChangeCredential` use for attributes that no credential satisfies.
 - **Proposed owner and reason:** the package. It is working data for one screen.
 - **A reworked screen receives:** nothing. It keeps the values in its own state and doesn't write to the shared record. The credential card reads them from the record today, so the rework has to hand the card the values another way.
 - **A reworked screen reports:** nothing.
@@ -197,7 +197,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Fact or conclusion:** conclusion, the stored result of a check.
 - **Read by (pilot):** the credential card on `CredentialOffer`, `ProofRequest` and `ProofChangeCredential`, through `useCredentialErrorsFromRegistry`. That hook also reads refresh metadata, but only for W3C, SD-JWT and mdoc records, and these screens pass DIDComm exchange records.
 - **Written by (pilot):** none.
-- **Read and written elsewhere:** written by the module's refresh and replacement code, and read by its notification hooks. `OpenIDCredentialOffer` and `OpenIDProofPresentation` also render the accept screens, with `confirmationOnly`.
+- **Read and written elsewhere:** written by the module's refresh and replacement code and by `OpenIDCredentialDetails`. Read by the module's notification hooks and `OpenIDCredentialCard`, and by the credential card on other screens. `OpenIDCredentialOffer` and `OpenIDProofPresentation` also render the accept screens, with `confirmationOnly`.
 - **Proposed owner and reason:** the package's OpenID module, which is the only writer. No change in the pilot.
 - **A reworked screen receives:** the accept screens keep taking `confirmationOnly`.
 - **A reworked screen reports:** nothing.
@@ -206,14 +206,14 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 
 What each reworked screen would take in and report, if the recommendations above are accepted. Numbers are entries.
 
-| Reworked screen         | State it takes in                                                                            | What it reports                                                                                              |
-| ----------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `Connection`            | Its ids (10), records (7), workflow in progress (5), pending offers and requests (6)         | The outcome. The wrapper writes history (4).                                                                 |
-| `CredentialOffer`       | Credential id (7). Contact names, if question 2 says so (1). Metadata and attributes (8, 9). | Accepted or declined. The wrapper writes history (4) and handles the tour (3).                               |
-| `CredentialOfferAccept` | Credential id (7), the delay setting, `confirmationOnly` (11)                                | Done, or the user left before the credential arrived                                                         |
-| `ProofRequest`          | Proof id (7), contact names (1), workflow in progress (5), optional view-JSON callback (2)   | Shared, declined or cancelled. A request to choose a credential, which waits (10). The wrapper does 3 and 4. |
-| `ProofRequestAccept`    | Proof id (7), `confirmationOnly` (11)                                                        | The user left                                                                                                |
-| `ProofChangeCredential` | Proof id, the current choice, the alternatives (10)                                          | The chosen credential id, or cancelled                                                                       |
+| Reworked screen         | State it takes in                                                                                                                  | What it reports                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `Connection`            | Its ids (10), records (7), workflow in progress (5), pending offers and requests (6)                                               | The outcome. The wrapper writes history (4).                                                                                   |
+| `CredentialOffer`       | Credential id (7). Contact names, if question 2 says so (1). The metadata service (8). It keeps the offer's attributes itself (9). | Accepted or declined. The wrapper writes history (4) and handles the tour (3).                                                 |
+| `CredentialOfferAccept` | Credential id (7), the metadata service (8), the delay setting, `confirmationOnly` (11)                                            | Done, or the user left before the credential arrived                                                                           |
+| `ProofRequest`          | Proof id (7), contact names (1), workflow in progress (5), optional view-JSON callback (2)                                         | Shared, declined, cancelled, or ended elsewhere. A request to choose a credential, which waits (10). The wrapper does 3 and 4. |
+| `ProofRequestAccept`    | Proof id (7), `confirmationOnly` (11)                                                                                              | The user left                                                                                                                  |
+| `ProofChangeCredential` | Proof id (7), the current choice and the alternatives (10)                                                                         | The chosen credential id, or cancelled                                                                                         |
 
 ## Settings and services
 
@@ -240,13 +240,13 @@ git grep -nE "developerModeEnabled|ENABLE_DEVELOPER_MODE|useDeveloperMode" -- pa
 git grep -nE "store\.tours|seen[A-Za-z]*Tour|UPDATE_SEEN_|ENABLE_TOURS|TOUR_DATA_UPDATED|LocalStorageKeys\.Tours" -- packages samples ':!*__tests__*'
 
 # Record metadata and attributes, history, workflow events, route params
-git grep -nE "metadata\.(get|set|add)\(|markProofAsViewed|ensureCredentialMetadata|credentialAttributes" -- packages/core/src ':!*__tests__*'
+git grep -nE "metadata\??\.(get|set|add)\(|markProofAsViewed|ensureCredentialMetadata|credentialAttributes" -- packages ':!*__tests__*'
 git grep -nE "saveHistory\(|getHistoryItems\(|HistorySettingsOption" -- packages ':!*__tests__*'
 git grep -nE "AttestationEventTypes\.|CredentialProvisioningEventTypes\.|[Ww]orkflowInProgress" -- packages ':!*__tests__*'
 git grep -nE "onCredChange|jsonBlob|Screens\.Connection" -- packages/core/src ':!*__tests__*'
 
 # Shared hooks and the OpenID registry
-git grep -nE "useNotifications|useAllCredentialsForProof|credentialRegistry|confirmationOnly" -- packages/core/src ':!*__tests__*'
+git grep -nE "useNotifications|useAllCredentialsForProof|useCredentialErrorsFromRegistry|credentialRegistry|confirmationOnly" -- packages/core/src ':!*__tests__*'
 
 # Anything saved outside the store, and module-level state
 git grep -nE "AsyncStorage\.|createJSONStorage|PersistentStorage\.(store|fetch|remove)ValueForKey" -- packages/core/src
