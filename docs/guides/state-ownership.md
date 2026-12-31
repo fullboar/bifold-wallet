@@ -4,7 +4,7 @@ Read before reworking a pilot screen, or passing a feature state it used to read
 
 A reworked feature is given the app's state. It doesn't read it from Bifold's store. This lists the saved and shared state the pilot screens use, who reads and writes each piece, and who owns it.
 
-**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `3bc6bd45`.
+**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `f0c8096c`, plus the change that moved the accept screens ([#93](https://github.com/fullboar/bifold-wallet/issues/93)).
 
 To rework a screen, find it under [By screen](#by-screen), then read the entries it names and the [owner decisions](#owner-decisions).
 
@@ -40,7 +40,7 @@ The pilot screens are `Connection`, `CredentialOffer`, `ProofRequest`, `Credenti
 
 ## What is covered
 
-The six screens are in `packages/core/src/screens`. `Connection` renders `CredentialOffer` and `ProofRequest`, and those render the two accept screens.
+The six screens are in `packages/core/src/screens`. `Connection` renders `CredentialOffer` and `ProofRequest`, and those render the two accept screens. The accept screens' logic and views are in `packages/core/src/features/`, and the screens are their wrappers.
 
 The five screens in `modules/openid/screens` are left out. They are separate flows with their own state. The pilot screens don't write it directly, but when `openIDUri` is passed, `Connection`'s default notification hook runs the OpenID module's offer flow. [Entry 11](#11-openid-touch-points) records where the two meet. Add the rest when those screens are reworked.
 
@@ -236,7 +236,8 @@ Run these from the repository root and compare each result with its entry.
 ```sh
 # Store state used by the six screens. Every hit must map to an entry.
 git grep -nE "useStore\(|store\.(preferences|tours)|DispatchAction\." -- \
-  packages/core/src/screens/{Connection,CredentialOffer,ProofRequest,CredentialOfferAccept,ProofRequestAccept,ProofChangeCredential}.tsx
+  packages/core/src/screens/{Connection,CredentialOffer,ProofRequest,CredentialOfferAccept,ProofRequestAccept,ProofChangeCredential}.tsx \
+  packages/core/src/features
 
 # Readers and writers of each store field
 git grep -nE "alternateContactNames|UPDATE_ALTERNATE_CONTACT_NAMES" -- packages samples ':!*__tests__*'
