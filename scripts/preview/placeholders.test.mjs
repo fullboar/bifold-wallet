@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { PACKAGES } from './packages.mjs'
-import { createPlaceholders } from './placeholders.mjs'
+import { commandLine, createPlaceholders } from './placeholders.mjs'
+
+const REGISTRY_ARGS = ['--registry=https://registry.npmjs.org/', '--@fullboar:registry=https://registry.npmjs.org/']
 
 // Records every npm call, with the manifest it would publish, and serves a registry that follows them.
 function fakeNpm(initial = {}, answer) {
@@ -52,13 +57,14 @@ test('a real run publishes and deprecates an empty 0.0.0 for each missing name o
     rest
   )
   for (const { args, manifest } of published(npm)) {
-    assert.ok(!args.includes('--dry-run'))
+    assert.deepEqual(args, ['publish', '--access', 'public', '--ignore-scripts', ...REGISTRY_ARGS])
     assert.equal(manifest.version, '0.0.0')
     assert.match(manifest.description, /^Placeholder for the pilot previews/)
   }
+  const message = 'Placeholder only. Install a pilot preview by exact version.'
   assert.deepEqual(
-    deprecated(npm),
-    rest.map((name) => `${name}@0.0.0`)
+    npm.calls.filter(({ args }) => args[0] === 'deprecate').map(({ args }) => args),
+    rest.map((name) => ['deprecate', `${name}@0.0.0`, message, ...REGISTRY_ARGS])
   )
 })
 
@@ -75,4 +81,30 @@ test('an unclear answer about any name stops before anything is written', async 
   const npm = fakeNpm({}, (name) => name === PACKAGES.at(-1).name && { status: 401 })
   await assert.rejects(create(npm, { forReal: true }), /answered 401/)
   assert.deepEqual(npm.calls, [])
+})
+
+test('the command line is a dry run unless --publish-for-real is given, and a mistyped flag stops', () => {
+  assert.deepEqual(commandLine([]), { forReal: false })
+  assert.deepEqual(commandLine(['--publish-for-real']), { forReal: true })
+  assert.throws(() => commandLine(['--publish-for-reel']), /Unknown option/)
+})
+
+test('started with no flag, the script only asks npm for dry runs', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'preview-placeholders-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const calls = join(dir, 'calls')
+  writeFileSync(join(dir, 'npm'), '#!/bin/sh\necho "$@" >> "$NPM_CALLS"\n')
+  chmodSync(join(dir, 'npm'), 0o755)
+  // PATH holds only the stub, so the real npm cannot be reached, and lookups are answered in the process.
+  const env = { PATH: dir, NPM_CALLS: calls, TMPDIR: dir }
+  const registry = `globalThis.fetch = async (url) =>
+    url.endsWith('dist-tags') ? { status: 200, json: async () => ({}) } : { status: 404 }`
+  const offline = `data:text/javascript,${encodeURIComponent(registry)}`
+  const script = fileURLToPath(new URL('placeholders.mjs', import.meta.url))
+
+  execFileSync(process.execPath, ['--import', offline, script], { env, stdio: 'pipe', timeout: 60_000 })
+
+  const lines = readFileSync(calls, 'utf8').trim().split('\n')
+  assert.equal(lines.length, 7)
+  assert.ok(lines.every((line) => line.startsWith('publish ') && line.endsWith(' --dry-run')))
 })

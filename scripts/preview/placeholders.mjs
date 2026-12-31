@@ -79,7 +79,10 @@ export async function createPlaceholders({ forReal = false, run, fetch = globalT
   if (!forReal) print('\nDry run: nothing was published. Add --publish-for-real to do it.')
 }
 
-if (isMain(import.meta.url)) {
-  const { values } = parseArgs({ options: { 'publish-for-real': { type: 'boolean' } } })
-  await createPlaceholders({ forReal: values['publish-for-real'] === true, run: runCommand })
+// parseArgs is strict: a mistyped flag fails the run instead of passing as a dry run.
+export function commandLine(args) {
+  const { values } = parseArgs({ args, options: { 'publish-for-real': { type: 'boolean' } } })
+  return { forReal: values['publish-for-real'] === true }
 }
+
+if (isMain(import.meta.url)) await createPlaceholders({ ...commandLine(process.argv.slice(2)), run: runCommand })
