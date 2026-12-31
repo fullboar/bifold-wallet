@@ -37,7 +37,7 @@ export default [
   'packages/core/src/hooks/chat-messages.tsx Screens.ProofDetails',
   'packages/core/src/hooks/chat-messages.tsx Stacks.ConnectionStack',
   'packages/core/src/hooks/chat-messages.tsx Stacks.ContactStack',
-  'packages/core/src/hooks/lockout.ts Screens.AttemptLockout',
+  'packages/core/src/hooks/useLockout.ts Screens.AttemptLockout',
   'packages/core/src/index.ts Screens',
   'packages/core/src/index.ts Stacks',
   'packages/core/src/index.ts TabStacks',
