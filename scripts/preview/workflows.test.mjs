@@ -47,6 +47,13 @@ test('only the publish job can publish, only from main and only through the envi
   assert.match(jobs.publish, /^ {4}environment: npm-preview$/m)
 })
 
+test('nothing but the publish job is given an identity or write access', () => {
+  assert.match(preview, /^permissions: \{\}$/m)
+  assert.doesNotMatch(preview, /write-all/)
+  assert.equal(preview.split('id-token: write').length - 1, 1)
+  assert.match(jobsOf(preview).publish, /^ {6}id-token: write$/m)
+})
+
 test('only the publish job asks for a real publish', () => {
   assert.equal(preview.split('--publish-for-real').length - 1, 1)
   assert.match(jobsOf(preview).publish, / --publish-for-real$/m)
