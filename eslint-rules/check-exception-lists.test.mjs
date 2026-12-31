@@ -10,7 +10,6 @@ import { addedLines, parseList } from './check-exception-lists.mjs'
 
 const numbered = (...lines) => lines.map((line, index) => ({ line, number: index + 2 }))
 
-// Every file is still there unless it is named in `gone`.
 const added = (base, head, gone = []) =>
   addedLines(numbered(...base), numbered(...head), (file) => !gone.includes(file)).map(
     ({ line, number, movedFrom }) => [number, line, movedFrom]
