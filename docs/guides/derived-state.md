@@ -34,6 +34,8 @@ A package cannot assume where an app keeps its state. When a rule needs facts th
 - A feature that needs the result takes it, or the facts, as an argument (see [`mvvm.md`](mvvm.md)). It does not read a store the app may not have.
 - A feature that changes an app-owned fact reports the change through a callback. The app writes it, and the feature sees the new value on its next read.
 
+The state the pilot screens use, with a proposed owner for each piece, is listed in [`state-ownership.md`](state-ownership.md).
+
 ## Facts outside any store
 
 When the facts live in device storage that one service owns (for example a PIN attempt record):

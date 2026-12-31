@@ -2,12 +2,13 @@
 
 Read the guide for the kind of change you are making before you start. Each one says when to read it and ends with a checklist to run against your diff.
 
-| Guide                                    | Read before                                                      |
-| ---------------------------------------- | ---------------------------------------------------------------- |
-| [`mvvm.md`](mvvm.md)                     | Building a new screen or feature in a package                    |
-| [`derived-state.md`](derived-state.md)   | Adding or changing state, or anything computed from state        |
-| [`navigation.md`](navigation.md)         | Anything in a package that would move the user to another screen |
-| [`error-handling.md`](error-handling.md) | Adding or changing how a package handles a failure               |
+| Guide                                      | Read before                                                                         |
+| ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| [`mvvm.md`](mvvm.md)                       | Building a new screen or feature in a package                                       |
+| [`derived-state.md`](derived-state.md)     | Adding or changing state, or anything computed from state                           |
+| [`navigation.md`](navigation.md)           | Anything in a package that would move the user to another screen                    |
+| [`error-handling.md`](error-handling.md)   | Adding or changing how a package handles a failure                                  |
+| [`state-ownership.md`](state-ownership.md) | Reworking a pilot screen, or passing a feature state it used to read from the store |
 
 **Status: seed.** These describe the target for new work. Most existing code in `@bifold/core` predates them. When editing existing code, follow the pattern in the file you're in; migrate only when the issue asks for it. Sections marked _Proposed_ are not yet agreed.
 
