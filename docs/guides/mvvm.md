@@ -81,9 +81,10 @@ The rule follows these names from their import, under any name and from any modu
 
 `container-impl.ts` implements the container and registers the defaults. It is listed, not exempt, so registering a new token there fails lint. `container-api.ts` declares the tokens and imports none, so lint reports nothing there.
 
+CI rejects an added line in the list, the same way [as for route names](navigation.md#the-exception-lists).
+
 Review has to catch:
 
-- any added line in the list that isn't a moved or renamed file's old line with its new path;
 - an `eslint-disable` comment for `bifold/no-container-lookups`, a wider exemption or a new `ignores`;
 - a new token declared in `container-api.ts`;
 - a lookup added in a navigator, or a file that isn't a navigator placed in `navigators/`;
@@ -100,7 +101,7 @@ Review has to catch:
 
 - [ ] The ViewModel has no JSX, styles or theme values, and the View has no agent or service calls.
 - [ ] The ViewModel imports nothing from a navigation library and no route names.
-- [ ] Everything the ViewModel depends on is in its arguments, apart from the logger and translations. No new registry entry was added. `yarn lint` rejects an unlisted lookup; check by eye for a new token and added exception lines.
+- [ ] Everything the ViewModel depends on is in its arguments, apart from the logger and translations. No new registry entry was added. `yarn lint` rejects an unlisted lookup and CI rejects an added exception line; check by eye for a new token.
 - [ ] Each callback fires once, when its result is final.
 - [ ] Writes to app-owned state go through a callback, and a failure is shown to the user once.
 - [ ] Conclusions from state come from a rule's hook, not from the ViewModel.

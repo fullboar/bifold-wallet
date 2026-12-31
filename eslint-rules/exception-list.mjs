@@ -9,6 +9,9 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 // Why each is exempt: docs/guides/navigation.md
 const exempt = [/^packages\/core\/src\/navigators\//, /\/__(tests|mocks)__\//, /\.test\.[^/]*$/]
 
+// Also read by check-exception-lists.mjs: the file, then what the line allows.
+export const lineFormat = /^(\S+) (\S+(?: \S+)*)$/
+
 const repoPath = (filename) => path.relative(root, filename).split(path.sep).join('/')
 
 function exceptionsFor(list, filename) {
@@ -76,7 +79,7 @@ export default {
       },
       'ExportDefaultDeclaration > ArrayExpression > *'(node) {
         const line = node.value
-        if (typeof line !== 'string' || !/^\S+( \S+)+$/.test(line)) {
+        if (typeof line !== 'string' || !lineFormat.test(line)) {
           context.report({ node, messageId: 'malformed' })
           return
         }
