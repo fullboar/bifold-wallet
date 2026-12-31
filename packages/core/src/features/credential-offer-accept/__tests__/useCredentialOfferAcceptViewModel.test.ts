@@ -174,6 +174,7 @@ describe('useCredentialOfferAcceptViewModel', () => {
 
     current = record(DidCommCredentialState.CredentialReceived)
     await update(hook)
+    expect(jest.getTimerCount()).toBe(0)
     await settle(30_000)
 
     expect(hook.result.current.isTakingTooLong).toBe(false)
