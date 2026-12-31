@@ -22,13 +22,14 @@ A screen that names a route, or reaches into a parent navigator, only works insi
 
 1. **Report, don't route.** Replace `navigation.navigate(...)` with a callback named for what happened: `onAccepted`, `onDeclined`, `onOpenCredentialDetails(credentialId)`, `onOpenChat(connectionId)`. Name the event, not the destination: `onDone`, not `onGoHome`.
 2. **Give the app the data, not the route params.** A callback carries ids and results the app can use with any route. It does not carry another screen's params shape.
-3. **Say when the result is final.** If a progress view shows before an operation finishes, report completion when it finishes. State in the callback's documentation what has and has not happened when it fires.
+3. **Say when the result is final.** If a progress view shows before an operation finishes, report completion when it finishes. State in the callback's documentation what has and has not happened when it fires. Each pilot feature's actions are listed in [`feature-actions.md`](feature-actions.md).
 4. **Ask and wait for an answer.** A step that returns a value into the feature (pick a different credential, confirm a choice) is a callback returning a promise. Do not pass a function through route params.
-5. **Every question can go unanswered.** The reply type includes "cancelled", for when the user backs out. The feature also decides what happens if the wallet locks or the exchange ends while it is waiting, and it ignores a reply that arrives after it has finished.
+5. **Every question can go unanswered.** The reply type includes "cancelled", which the app sends when the user backs out. The feature abandons the question if it starts an operation, asks again, ends or is removed, and ignores a late reply. See [a question with no answer](feature-actions.md#a-question-with-no-answer).
 6. **Mid-flow actions are actions too.** Opening details and coming back is reported like any other action. The feature keeps working when the user returns.
 7. **A change of app phase is a change to a fact.** A feature that ends a phase (finishes onboarding, signs out, locks) changes or reports the fact. It does not navigate to another stack. The app's root maps the current phase to a route. See [`derived-state.md`](derived-state.md).
 8. **One layer shows a failure.** A failed operation produces exactly one user-visible error. If the feature reports `onFailed` to the app, it does not also raise the error itself. See [`error-handling.md`](error-handling.md).
-9. **A wait that ends in an action stays on the screen.** Spin the pressed control and lock the inputs while waiting, then report. Don't report from a view the user has already left unless the report is the only record of what the wait did.
+9. **A wait that ends in an action stays on the screen.** Spin the pressed control and lock the inputs while waiting, then report. Don't report from a view the user has already left unless the report is the only record of what the wait did. An operation already started still reports its outcome after the user has left.
+10. **The app may remove a feature at any time:** a header button, the back button, a lock. Removal is not a cancel and is not reported. [`feature-actions.md`](feature-actions.md#common-rules) says what happens to an operation or a question that is still open.
 
 ## Existing code
 
@@ -42,7 +43,7 @@ Much of `@bifold/core` still navigates, and exports its navigators and route nam
 Two places are exempt from both:
 
 - `packages/core/src/navigators/`: navigators are the part of `@bifold/core` that is meant to use the library, and they register each screen under its route name. A navigator outside this folder, such as `HistoryStack.tsx`, is listed like any other file.
-- Tests and mocks (`__tests__/`, `__mocks__/` and `*.test.*`): they don't ship, and the wrapper tests under [Testing](#testing) have to assert navigation.
+- Tests and mocks (`__tests__/`, `__mocks__/` and `*.test.*`): the wrapper tests under [Testing](#testing) have to assert navigation. The two folders are left out of the published package. A `*.test.*` file outside them is exempt too, but it is published, so keep tests in `__tests__/`.
 
 ### The exception lists
 
@@ -97,3 +98,4 @@ Review has to catch:
 - [ ] Each such step handles cancel, lock, the operation ending while it waits, and a late reply.
 - [ ] A failure is shown to the user once.
 - [ ] A phase change is a fact, not a navigation.
+- [ ] The feature's actions match [`feature-actions.md`](feature-actions.md), or the file changed in the same pull request.
