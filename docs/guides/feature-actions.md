@@ -171,7 +171,7 @@ type CredentialPickerActions = {
 | `onChosen`         | The user tapped a credential. The id is a stored credential record id, not an exchange id. | Nothing in Credo. The choice is the proof request's until it is shared. | Calls the route's `onCredChange(id)`, then `navigation.goBack()`. |
 | `onFailed`, `load` | The credentials for the request couldn't be read (1043).                                   | Nothing changed.                                                        | Emits the error.                                                  |
 
-**Order.** `onChosen` once, or `onFailed`, after which the user can only back out.
+**Order.** `onFailed` can fire more than once, because the lookup runs again when the records change. The user can back out, or choose once a lookup succeeds. `onChosen` fires once.
 
 The picker has no cancel control. Backing out is navigation, so the app answers `cancelled`.
 
@@ -242,6 +242,7 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **[#97](https://github.com/fullboar/bifold-wallet/issues/97), [#98](https://github.com/fullboar/bifold-wallet/issues/98):** until each lands, a failed credential lookup is shown by the lookup itself (1043), and `onFailed` for `load` doesn't fire for it.
 - **[#107](https://github.com/fullboar/bifold-wallet/issues/107):** preparing an offer for display has no failure path. If it fails, the view loads forever and nothing is reported.
 - **[#108](https://github.com/fullboar/bifold-wallet/issues/108):** when a send fails after Credo has saved the new state, the views still offer a retry or a decline that can't work.
+- **[#111](https://github.com/fullboar/bifold-wallet/issues/111):** a credential offered as an alternative may not answer everything the replaced one did. Choosing it can leave part of the request unanswered, and Share disappears.
 
 ## Checklist
 
