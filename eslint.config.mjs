@@ -6,9 +6,18 @@ import importPlugin from 'eslint-plugin-import'
 import reactHooks from 'eslint-plugin-react-hooks'
 import jestPlugin from 'eslint-plugin-jest'
 import exceptionList from './eslint-rules/exception-list.mjs'
+import noContainerLookups from './eslint-rules/no-container-lookups.mjs'
 import noNavigationImports from './eslint-rules/no-navigation-imports.mjs'
+import noRouteNames from './eslint-rules/no-route-names.mjs'
 
-const bifold = { rules: { 'no-navigation-imports': noNavigationImports, 'exception-list': exceptionList } }
+const bifold = {
+  rules: {
+    'no-navigation-imports': noNavigationImports,
+    'no-route-names': noRouteNames,
+    'no-container-lookups': noContainerLookups,
+    'exception-list': exceptionList,
+  },
+}
 
 export default [
   {
@@ -122,10 +131,14 @@ export default [
   {
     files: ['packages/**/*.{js,mjs,cjs,jsx,mjsx,ts,mts,cts,tsx,mtsx}'],
     plugins: { bifold },
-    rules: { 'bifold/no-navigation-imports': 'error' },
+    rules: {
+      'bifold/no-navigation-imports': 'error',
+      'bifold/no-route-names': 'error',
+      'bifold/no-container-lookups': 'error',
+    },
   },
   {
-    files: ['eslint-rules/navigation-import-exceptions.mjs'],
+    files: ['eslint-rules/*-exceptions.mjs'],
     plugins: { bifold },
     rules: { 'bifold/exception-list': 'error' },
   },
