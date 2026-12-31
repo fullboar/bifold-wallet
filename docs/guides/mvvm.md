@@ -73,7 +73,7 @@ When an existing screen is reworked, it stays exported under its current name an
 
 Much of `@bifold/core` still looks up its dependencies in the container. New code does not. `yarn lint` rejects a lookup in `packages/*` unless [`eslint-rules/container-lookup-exceptions.mjs`](../../eslint-rules/container-lookup-exceptions.mjs) lists it:
 
-- `TOKENS.X`, as a value or a type, except `TOKENS.UTIL_LOGGER`. Any other use of `TOKENS`, such as `TOKENS[x]` or destructuring, counts as the whole object.
+- `TOKENS.X`, or a token named through one of the groups `TOKENS` is built from, such as `SCREEN_TOKENS.X` (any import whose name ends in `_TOKENS`). Values and types both count, and only `TOKENS.UTIL_LOGGER` is allowed. Any other use of `TOKENS` or a group, such as `TOKENS[x]` or destructuring, counts as the whole object.
 - `useServices`, unless the call spells out each token as `TOKENS.X` in an array. The tokens are then what is checked.
 - Any use of `useContainer` or `ContainerContext`.
 
@@ -86,7 +86,6 @@ Review has to catch:
 - any added line in the list that isn't a moved or renamed file's old line with its new path;
 - an `eslint-disable` comment for `bifold/no-container-lookups`, a wider exemption or a new `ignores`;
 - a new token declared in `container-api.ts`;
-- a token named through its group outside `useServices`, such as `SCREEN_TOKENS.X` in a `resolve` call or a default registration;
 - a lookup added in a navigator, or a file that isn't a navigator placed in `navigators/`;
 - a container passed in as an argument and resolved with a string, such as `resolve('config')`, or a variable;
 - `MainContainer.TOKENS`, a namespace, dynamic or type-level import, `export *`, or a local copy of the token strings.

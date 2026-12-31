@@ -2,9 +2,11 @@ import { listedUses, listMessages } from './exception-list.mjs'
 import { importedNameUses } from './imported-names.mjs'
 import exceptions from './container-lookup-exceptions.mjs'
 
-const containerNames = new Set(['TOKENS', 'useServices', 'useContainer', 'ContainerContext'])
-
-const tokenKey = (member) => (member ? `TOKENS.${member}` : 'TOKENS')
+const containerNames = new Set(['useServices', 'useContainer', 'ContainerContext'])
+// `TOKENS` and the groups it is spread from, such as `SCREEN_TOKENS`.
+const isTokens = (name) => name === 'TOKENS' || name.endsWith('_TOKENS')
+const isTracked = (name) => containerNames.has(name) || isTokens(name)
+const tokenKey = (name, member) => (member ? `${name}.${member}` : name)
 
 // A call that spells out its tokens needs no report: each token reports itself.
 function namesItsTokens({ node, member }, namedTokens) {
@@ -35,14 +37,15 @@ export default {
     }
     const check = (node, name, member) => {
       if (name === 'useServices') return serviceHooks.push({ node, member })
-      if (name !== 'TOKENS') return report(node, name)
-      if (member) namedTokens.add(node)
+      if (!isTokens(name)) return report(node, name)
+      const key = tokenKey(name, member)
+      if (key.startsWith('TOKENS.')) namedTokens.add(node)
       // The logger is an ambient service: docs/guides/mvvm.md
-      if (member !== 'UTIL_LOGGER') report(node, tokenKey(member))
+      if (key !== 'TOKENS.UTIL_LOGGER') report(node, key)
     }
 
     return {
-      ...importedNameUses(context, (name) => containerNames.has(name), check),
+      ...importedNameUses(context, isTracked, check),
       // Judged last, because `TOKENS` may be imported after `useServices`.
       'Program:exit': () => {
         for (const hook of serviceHooks) if (!namesItsTokens(hook, namedTokens)) report(hook.node, 'useServices')
