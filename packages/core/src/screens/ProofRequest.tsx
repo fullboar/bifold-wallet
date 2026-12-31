@@ -38,6 +38,7 @@ import {
   getCredentialFields,
   getCredentialsByOwnership,
   getShareBlockers,
+  hasFlaggedAttribute,
   hasMatchForEveryItem,
   hasRevocationOffense,
   isShareBlocked,
@@ -323,29 +324,38 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
   )
 
   useEffect(() => {
-    // get oca bundle to see if we're presenting personally identifiable elements
-    activeCreds.some(async (item) => {
-      if (!item || !(item.credDefId || item.schemaId)) {
+    // A check started for other credentials must not set the answer.
+    let isStale = false
+
+    const isFlagged = async (item: ProofCredentialItems): Promise<boolean> => {
+      if (!(item.credDefId || item.schemaId)) {
         return false
       }
-      const labels = (item.attributes ?? []).flatMap((field) => [field.label, field.name].filter(Boolean) as string[])
-      const bundle = await bundleResolver.resolveAllBundles({
+      const overlay = await bundleResolver.resolveAllBundles({
         identifiers: { credentialDefinitionId: item.credDefId, schemaId: item.schemaId },
       })
-      const resolvedBundle = (bundle as any)?.bundle
-      const overlayBundle = resolvedBundle?.bundle ?? resolvedBundle
-      const flagged = overlayBundle?.flaggedAttributes ?? resolvedBundle?.captureBase?.flaggedAttributes
-      const flaggedNames =
-        Array.isArray(flagged) && flagged.every((item: unknown) => typeof item === 'string')
-          ? flagged
-          : Array.isArray(flagged)
-            ? flagged.map((attr: any) => attr?.name).filter(Boolean)
-            : []
-      const foundPI = labels.some((label) => flaggedNames.includes(label))
-      setContainsPI(foundPI)
-      return foundPI
+      const found = hasFlaggedAttribute(item.attributes, overlay)
+      // One flag is enough to warn, so this doesn't wait for the other lookups.
+      if (found && !isStale) {
+        setContainsPI(true)
+      }
+      return found
+    }
+
+    Promise.allSettled(activeCreds.map(isFlagged)).then((results) => {
+      if (isStale) {
+        return
+      }
+      if (results.some((result) => result.status === 'rejected')) {
+        logger.warn(`[${ProofRequest.name}] Could not check every credential for sensitive attributes`)
+      }
+      setContainsPI(results.some((result) => result.status === 'fulfilled' && result.value))
     })
-  }, [activeCreds, bundleResolver])
+
+    return () => {
+      isStale = true
+    }
+  }, [activeCreds, bundleResolver, logger])
 
   const hasAvailableCredentials = useMemo(() => hasMatchForEveryItem(retrievedCredentials), [retrievedCredentials])
 
