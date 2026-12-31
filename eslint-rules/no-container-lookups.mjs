@@ -4,6 +4,16 @@ import exceptions from './container-lookup-exceptions.mjs'
 
 const containerNames = new Set(['TOKENS', 'useServices', 'useContainer', 'ContainerContext'])
 
+const tokenKey = (member) => (member ? `TOKENS.${member}` : 'TOKENS')
+
+// A call that spells out its tokens needs no report: each token reports itself.
+function namesItsTokens({ node, member }, namedTokens) {
+  const { parent } = node
+  if (member || parent.type !== 'CallExpression' || parent.callee !== node) return false
+  const [list, ...rest] = parent.arguments
+  return rest.length === 0 && list?.type === 'ArrayExpression' && list.elements.every((token) => namedTokens.has(token))
+}
+
 export default {
   meta: {
     type: 'problem',
@@ -28,24 +38,14 @@ export default {
       if (name !== 'TOKENS') return report(node, name)
       if (member) namedTokens.add(node)
       // The logger is an ambient service: docs/guides/mvvm.md
-      if (member !== 'UTIL_LOGGER') report(node, member ? `TOKENS.${member}` : 'TOKENS')
-    }
-
-    // A call that spells out its tokens needs no report: each token reports itself.
-    const namesItsTokens = ({ node, member }) => {
-      const { parent } = node
-      if (member || parent.type !== 'CallExpression' || parent.callee !== node) return false
-      const [list, ...rest] = parent.arguments
-      return (
-        rest.length === 0 && list?.type === 'ArrayExpression' && list.elements.every((token) => namedTokens.has(token))
-      )
+      if (member !== 'UTIL_LOGGER') report(node, tokenKey(member))
     }
 
     return {
       ...importedNameUses(context, (name) => containerNames.has(name), check),
       // Judged last, because `TOKENS` may be imported after `useServices`.
       'Program:exit': () => {
-        for (const hook of serviceHooks) if (!namesItsTokens(hook)) report(hook.node, 'useServices')
+        for (const hook of serviceHooks) if (!namesItsTokens(hook, namedTokens)) report(hook.node, 'useServices')
         uses.reportUnmatched()
       },
     }
