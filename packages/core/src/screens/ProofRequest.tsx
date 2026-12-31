@@ -8,7 +8,7 @@ import {
 import { ClaimFormat, CredoError, DifPexInputDescriptorToCredentials, SubmissionEntryCredential } from '@credo-ts/core'
 import { DidCommProofState, DidCommRequestPresentationV2Message } from '@credo-ts/didcomm'
 import { useIsFocused } from '@react-navigation/native'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceEventEmitter, FlatList, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -38,6 +38,7 @@ import {
   getCredentialFields,
   getCredentialsByOwnership,
   getShareBlockers,
+  hasFlaggedAttribute,
   hasMatchForEveryItem,
   hasRevocationOffense,
   isShareBlocked,
@@ -322,30 +323,44 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
     [retrievedCredentials]
   )
 
-  useEffect(() => {
-    // get oca bundle to see if we're presenting personally identifiable elements
-    activeCreds.some(async (item) => {
-      if (!item || !(item.credDefId || item.schemaId)) {
+  // A layout effect so the cleanup runs during the commit. A passive one runs later, and an old
+  // lookup could answer in between, before it is marked stale.
+  useLayoutEffect(() => {
+    // A check started for other credentials must not set the answer.
+    let isStale = false
+
+    const isFlagged = async (item: ProofCredentialItems): Promise<boolean> => {
+      if (!(item.credDefId || item.schemaId)) {
         return false
       }
-      const labels = (item.attributes ?? []).flatMap((field) => [field.label, field.name].filter(Boolean) as string[])
-      const bundle = await bundleResolver.resolveAllBundles({
+      const overlay = await bundleResolver.resolveAllBundles({
         identifiers: { credentialDefinitionId: item.credDefId, schemaId: item.schemaId },
       })
-      const resolvedBundle = (bundle as any)?.bundle
-      const overlayBundle = resolvedBundle?.bundle ?? resolvedBundle
-      const flagged = overlayBundle?.flaggedAttributes ?? resolvedBundle?.captureBase?.flaggedAttributes
-      const flaggedNames =
-        Array.isArray(flagged) && flagged.every((item: unknown) => typeof item === 'string')
-          ? flagged
-          : Array.isArray(flagged)
-            ? flagged.map((attr: any) => attr?.name).filter(Boolean)
-            : []
-      const foundPI = labels.some((label) => flaggedNames.includes(label))
-      setContainsPI(foundPI)
-      return foundPI
+      const found = hasFlaggedAttribute(item.attributes, overlay)
+      // The only place that warns: one flag is enough, without waiting for the other lookups.
+      if (found && !isStale) {
+        setContainsPI(true)
+      }
+      return found
+    }
+
+    Promise.allSettled(activeCreds.map(isFlagged)).then((results) => {
+      if (isStale) {
+        return
+      }
+      if (results.some((result) => result.status === 'rejected')) {
+        logger.warn(`[${ProofRequest.name}] Could not check every credential for sensitive attributes`)
+      }
+      // A failed lookup leaves the answer as it is: an incomplete check can't clear a warning.
+      if (results.every((result) => result.status === 'fulfilled' && !result.value)) {
+        setContainsPI(false)
+      }
     })
-  }, [activeCreds, bundleResolver])
+
+    return () => {
+      isStale = true
+    }
+  }, [activeCreds, bundleResolver, logger])
 
   const hasAvailableCredentials = useMemo(() => hasMatchForEveryItem(retrievedCredentials), [retrievedCredentials])
 
