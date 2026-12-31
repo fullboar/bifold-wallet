@@ -129,7 +129,11 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Written by (pilot):** none.
 - **Read and written elsewhere:** read by `Home` and `TabStack`. The "seen" markers are written by `Chat` and `NotificationListItem` (messages), `NotificationListItem` and `ProofDetails` (proofs, through `markProofAsViewed` in `packages/verifier`) and `CredentialDetails` (revocations).
 - **Owner and reason:** the app. The list is for the app's home screen, and the app can already replace it.
-- **A reworked screen receives:** `Connection` takes the app's notification list as an argument. It picks only the offer or proof request that belongs to this connection, and ignores every other item, including a finished proof or a revocation on the same connection. An offer or request belongs if it is on the connection this invitation created or reused. A request sent without a connection belongs if the invitation lists its thread. See [decision 5](#owner-decisions).
+- **A reworked screen receives:** `Connection` takes the app's notification list as an argument. It picks only the offer or proof request that belongs to this invitation, and ignores every other item, including a finished proof or a revocation on the same connection. See [decision 5](#owner-decisions). Today's matching isn't enough for this (see [#82](https://github.com/fullboar/bifold-wallet/issues/82) and [#83](https://github.com/fullboar/bifold-wallet/issues/83)), so the match follows these rules:
+  - The item is on the connection this invitation created or reused. A proof request sent without a connection is matched by thread alone.
+  - Its type and state fit the invitation's goal: a pending offer for `aries.vc.issue`, a pending proof request for `aries.vc.verify` and `aries.vc.verify.once`.
+  - If the invitation lists thread ids, the item's thread is one of them, with or without a connection.
+  - If the invitation lists none and more than one item could fit, the screen doesn't pick by list order. Whether it keeps waiting or lets the user choose is left to the rework issue.
 - **A reworked screen reports:** nothing.
 
 ### 7. Credo records
