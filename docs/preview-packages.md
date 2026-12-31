@@ -32,7 +32,7 @@ Do these in order. No npm token or repository secret is created. `publish.yaml`,
 
 1. Check that your npm account owns the `@fullboar` scope and has two-factor authentication on.
 
-2. In the repository, under Settings, Environments, create `npm-preview`: add yourself as a required reviewer, leave "Prevent self-review" off, limit deployment branches to `main`, and add no secrets. Do this before the workflow is on `main`: GitHub creates a missing environment with no protection.
+2. In the repository, under Settings, Environments, create `npm-preview`: add yourself as a required reviewer, leave "Prevent self-review" off, limit deployment branches to `main`, and add no secrets. The branch limit is what stops a changed copy of the workflow on another branch, because npm does not check the branch. Do this before the workflow is on `main`: GitHub creates a missing environment with no protection.
 
 3. Merge the pull request that adds the workflow.
 
@@ -59,10 +59,11 @@ Do these in order. No npm token or repository secret is created. `publish.yaml`,
    for name in react-hooks oca verifier core remote-logs react-native-attestation expo-attestation; do
      npm trust github "@fullboar/bifold-$name" --repo fullboar/bifold-wallet \
        --file publish-preview.yaml --env npm-preview --allow-publish --yes
+     sleep 2
    done
    ```
 
-   Do not allow `npm dist-tag`. A new trusted publisher expires if nothing is published with it within two days, so go on to the next step soon.
+   npm asks for two-factor authentication on the first one; choose to skip it for the next five minutes. The pause avoids npm's rate limit. Do not allow `npm dist-tag`. A new trusted publisher expires if nothing is published with it within two days, so go on to the next step soon.
 
 7. Publish, then approve the `npm-preview` deployment on the run page.
 
@@ -107,7 +108,7 @@ Run step 4 to rehearse and step 7 to publish. Publishing works only from `main`.
 
 A published version cannot be replaced. The run summary lists what was published and each package's tags before the run. Wallets pin exact versions, so a half-published version reaches nobody who has not been given it.
 
-- To publish again, choose "Re-run all jobs", which builds a new version. "Re-run failed jobs" reuses the old tarballs and is refused.
+- To publish again, choose "Re-run all jobs", which builds a new version from the same commit. If the fix is a newer commit on `main`, start a new run (step 7) instead. "Re-run failed jobs" reuses the old tarballs and is refused.
 - To put `pilot` back instead: `npm dist-tag add @fullboar/bifold-<package>@<previous version> pilot`. If it had no `pilot` before: `npm dist-tag rm @fullboar/bifold-<package> pilot`.
 - If `latest` moved: `npm dist-tag add @fullboar/bifold-<package>@0.0.0 latest`.
 - "Could not confirm" means the registry had not caught up. Check with `npm view @fullboar/bifold-<package> dist-tags` before doing anything.
