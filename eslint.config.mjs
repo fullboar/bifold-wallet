@@ -5,6 +5,10 @@ import reactPlugin from 'eslint-plugin-react'
 import importPlugin from 'eslint-plugin-import'
 import reactHooks from 'eslint-plugin-react-hooks'
 import jestPlugin from 'eslint-plugin-jest'
+import exceptionList from './eslint-rules/exception-list.mjs'
+import noNavigationImports from './eslint-rules/no-navigation-imports.mjs'
+
+const bifold = { rules: { 'no-navigation-imports': noNavigationImports, 'exception-list': exceptionList } }
 
 export default [
   {
@@ -45,11 +49,14 @@ export default [
       'react/prop-types': 'off',
       'react-hooks/exhaustive-deps': 'error',
       'no-console': 'error',
-      '@typescript-eslint/no-unused-expressions': ['error', { 
-        allowShortCircuit: true, 
-        allowTernary: true,
-        allowTaggedTemplates: true 
-      }],
+      '@typescript-eslint/no-unused-expressions': [
+        'error',
+        {
+          allowShortCircuit: true,
+          allowTernary: true,
+          allowTaggedTemplates: true,
+        },
+      ],
     },
   },
   {
@@ -111,5 +118,15 @@ export default [
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/explicit-function-return-type': 'off',
     },
+  },
+  {
+    files: ['packages/**/*.{js,mjs,cjs,jsx,mjsx,ts,mts,cts,tsx,mtsx}'],
+    plugins: { bifold },
+    rules: { 'bifold/no-navigation-imports': 'error' },
+  },
+  {
+    files: ['eslint-rules/navigation-import-exceptions.mjs'],
+    plugins: { bifold },
+    rules: { 'bifold/exception-list': 'error' },
   },
 ]
