@@ -21,23 +21,29 @@ function octal(header, start, size) {
 // The checksum field itself counts as spaces.
 const checksumOf = (header) => header.reduce((sum, byte, at) => sum + (at >= 148 && at < 156 ? 32 : byte), 0)
 
-// npm skips a header it cannot parse and then reads that entry's body as more headers.
-const isPlainFile = (header) =>
-  header.every((byte) => byte < 128) &&
+const isFileHeader = (header) =>
   header.toString('latin1', 257, 265) === 'ustar\x0000' &&
   header.toString('latin1', 156, 157) === '0' &&
-  isZero(header.subarray(157, 257)) &&
+  isZero(header.subarray(157, 257))
+
+// npm skips a header it cannot parse and then reads that entry's body as more headers.
+const isParsable = (header) =>
+  header.every((byte) => byte < 128) &&
   octal(header, 148, 8) === checksumOf(header) &&
   !Number.isNaN(octal(header, 124, 12))
 
+function isUnderPackage(path) {
+  const [top, ...rest] = path.split('/')
+  const plain = rest.every((part) => !['', '.', '..'].includes(part))
+  return top === 'package' && rest.length > 0 && plain && /^[ -~]+$/.test(path)
+}
+
 function pathOf(header) {
-  if (!isPlainFile(header)) throw new Error('it has an entry that is not a plain file')
+  if (!isFileHeader(header) || !isParsable(header)) throw new Error('it has an entry that is not a plain file')
   const name = text(header, 0, 100)
   const prefix = text(header, 345, 155)
   const path = prefix ? `${prefix}/${name}` : name
-  const [top, ...rest] = path.split('/')
-  const inPackage = top === 'package' && rest.length > 0 && rest.every((part) => !['', '.', '..'].includes(part))
-  if (!inPackage || !/^[ -~]+$/.test(path)) throw new Error(`${JSON.stringify(path)} is not a file under package/`)
+  if (!isUnderPackage(path)) throw new Error(`${JSON.stringify(path)} is not a file under package/`)
   return path
 }
 
