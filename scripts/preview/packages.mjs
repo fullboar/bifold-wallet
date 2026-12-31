@@ -55,6 +55,7 @@ const MANIFEST_FIELDS = new Set([
   'engines',
   'scripts',
   'dependencies',
+  'devDependencies',
   'peerDependencies',
   'installConfig',
   'codegenConfig',

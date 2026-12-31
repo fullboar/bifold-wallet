@@ -43,6 +43,13 @@ function linkAsPeers(manifest, version) {
   if (Object.keys(peers).length > 0) manifest.peerDependencies = peers
 }
 
+// The rest stay, as in the official packages: a wallet's Metro config may read this list to find shared modules.
+function dropSourceDevDependencies({ devDependencies = {} }) {
+  for (const name of Object.keys(devDependencies)) {
+    if (name.startsWith('@bifold/')) delete devDependencies[name]
+  }
+}
+
 // Peer names keep @bifold/, since the app aliases them; the description names the source on purpose.
 function assertNoSourceNames(manifest, packageName) {
   const peerRanges = Object.values(manifest.peerDependencies ?? {})
@@ -69,7 +76,7 @@ export function rewriteManifest(manifest, { version, dir }) {
     bugs: { url: `${FORK_URL}/issues` },
     publishConfig: { access: 'public' },
   })
-  delete result.devDependencies
+  dropSourceDevDependencies(result)
   linkAsPeers(result, version)
   assertNoSourceNames(result, name)
   const unknown = unknownFields(result)
