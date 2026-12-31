@@ -1,8 +1,9 @@
 import { useCredentialById } from '@bifold/react-hooks'
 import { DidCommCredentialExchangeRecord, DidCommCredentialState } from '@credo-ts/didcomm'
-import { useCallback, useEffect, useState } from 'react'
+import { Dispatch, SetStateAction, useCallback, useEffect, useState } from 'react'
 
 import { TOKENS, useServices } from '../../container-api'
+import { BifoldLogger } from '../../services/logger'
 
 export type CredentialOfferAcceptActions = {
   /** The user pressed Done, after the record was seen as `credential-received` or `done`, or with `confirmationOnly`. */
@@ -29,8 +30,41 @@ export type CredentialOfferAcceptViewModel = {
   handleClose: () => void
 }
 
-const holdsCredential = (record: DidCommCredentialExchangeRecord) =>
-  record.state === DidCommCredentialState.CredentialReceived || record.state === DidCommCredentialState.Done
+const holdsCredential = (record?: DidCommCredentialExchangeRecord) =>
+  record?.state === DidCommCredentialState.CredentialReceived || record?.state === DidCommCredentialState.Done
+
+const useRestoreMetadata = (
+  credential: DidCommCredentialExchangeRecord | undefined,
+  fillCredentialMetadata: CredentialOfferAcceptViewModelArgs['services']['fillCredentialMetadata'],
+  logger: BifoldLogger
+) => {
+  useEffect(() => {
+    if (!credential || !holdsCredential(credential)) {
+      return
+    }
+
+    const restoreMetadata = async () => {
+      try {
+        await fillCredentialMetadata(credential)
+      } catch (error) {
+        logger.warn('Failed to restore credential metadata', { error: error as Error })
+      }
+    }
+    restoreMetadata()
+  }, [credential, fillCredentialMetadata, logger])
+}
+
+const useTimeoutWhile = (isWaiting: boolean, timeoutMs: number, setTimedOut: Dispatch<SetStateAction<boolean>>) => {
+  useEffect(() => {
+    if (!isWaiting) {
+      return
+    }
+
+    const timer = setTimeout(() => setTimedOut(true), timeoutMs)
+
+    return () => clearTimeout(timer)
+  }, [isWaiting, timeoutMs, setTimedOut])
+}
 
 export const useCredentialOfferAcceptViewModel = ({
   visible,
@@ -53,35 +87,13 @@ export const useCredentialOfferAcceptViewModel = ({
   }
 
   useEffect(() => {
-    if (confirmationOnly || (credential && holdsCredential(credential))) {
+    if (confirmationOnly || holdsCredential(credential)) {
       setIsDelivered(true)
     }
   }, [credential, confirmationOnly])
 
-  useEffect(() => {
-    if (!credential || !holdsCredential(credential)) {
-      return
-    }
-
-    const restoreMetadata = async () => {
-      try {
-        await fillCredentialMetadata(credential)
-      } catch (error) {
-        logger.warn('Failed to restore credential metadata', { error: error as Error })
-      }
-    }
-    restoreMetadata()
-  }, [credential, fillCredentialMetadata, logger])
-
-  useEffect(() => {
-    if (!visible || isDelivered || hasTimedOut) {
-      return
-    }
-
-    const timer = setTimeout(() => setHasTimedOut(true), timeoutMs ?? 10000)
-
-    return () => clearTimeout(timer)
-  }, [visible, isDelivered, hasTimedOut, timeoutMs])
+  useRestoreMetadata(credential, fillCredentialMetadata, logger)
+  useTimeoutWhile(visible && !isDelivered && !hasTimedOut, timeoutMs ?? 10000, setHasTimedOut)
 
   const handleClose = useCallback(() => {
     if (isDelivered) {

@@ -1,5 +1,5 @@
 import { useProofById } from '@bifold/react-hooks'
-import { DidCommProofState } from '@credo-ts/didcomm'
+import { DidCommProofExchangeRecord, DidCommProofState } from '@credo-ts/didcomm'
 import { useCallback, useEffect, useState } from 'react'
 
 export type ProofRequestAcceptActions = {
@@ -19,6 +19,9 @@ export type ProofRequestAcceptViewModel = {
   handleClose: () => void
 }
 
+const wasSent = (record?: DidCommProofExchangeRecord) =>
+  record?.state === DidCommProofState.PresentationSent || record?.state === DidCommProofState.Done
+
 export const useProofRequestAcceptViewModel = ({
   proofId,
   confirmationOnly,
@@ -34,11 +37,7 @@ export const useProofRequestAcceptViewModel = ({
 
   // Latched: once the view has said "sent", a later state such as `abandoned` doesn't take it back.
   useEffect(() => {
-    if (
-      confirmationOnly ||
-      proof?.state === DidCommProofState.PresentationSent ||
-      proof?.state === DidCommProofState.Done
-    ) {
+    if (confirmationOnly || wasSent(proof)) {
       setIsSent(true)
     }
   }, [proof, confirmationOnly])

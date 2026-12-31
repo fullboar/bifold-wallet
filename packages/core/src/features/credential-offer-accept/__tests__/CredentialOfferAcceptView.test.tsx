@@ -46,33 +46,30 @@ describe('CredentialOfferAcceptView', () => {
     announce.mockRestore()
   })
 
-  test('shows the pending message and animation, and Back to home closes', () => {
+  test.each([
+    {
+      isDelivered: false,
+      message: 'CredentialOnTheWay',
+      animation: 'pending-animation',
+      button: 'BackToHome',
+      hidden: ['added-animation', testIdWithKey('CredentialAddedToYourWallet'), testIdWithKey('Done')],
+    },
+    {
+      isDelivered: true,
+      message: 'CredentialAddedToYourWallet',
+      animation: 'added-animation',
+      button: 'Done',
+      hidden: ['pending-animation', testIdWithKey('CredentialOnTheWay'), testIdWithKey('BackToHome')],
+    },
+  ])('shows $message with its animation, and $button closes', ({ isDelivered, message, animation, button, hidden }) => {
+    given({ isDelivered })
     const tree = render(view())
 
-    expect(tree.getByTestId(testIdWithKey('CredentialOnTheWay'))).toHaveTextContent(
-      'CredentialOffer.CredentialOnTheWay'
-    )
-    expect(tree.getByTestId('pending-animation')).toBeTruthy()
-    expect(tree.queryByTestId('added-animation')).toBeNull()
-    expect(tree.queryByTestId(testIdWithKey('Done'))).toBeNull()
+    expect(tree.getByTestId(testIdWithKey(message))).toHaveTextContent(`CredentialOffer.${message}`)
+    expect(tree.getByTestId(animation)).toBeTruthy()
+    hidden.forEach((testID) => expect(tree.queryByTestId(testID)).toBeNull())
 
-    fireEvent.press(tree.getByTestId(testIdWithKey('BackToHome')))
-
-    expect(handleClose).toHaveBeenCalledTimes(1)
-  })
-
-  test('shows the added message and animation, and Done closes', () => {
-    given({ isDelivered: true })
-    const tree = render(view())
-
-    expect(tree.getByTestId(testIdWithKey('CredentialAddedToYourWallet'))).toHaveTextContent(
-      'CredentialOffer.CredentialAddedToYourWallet'
-    )
-    expect(tree.getByTestId('added-animation')).toBeTruthy()
-    expect(tree.queryByTestId('pending-animation')).toBeNull()
-    expect(tree.queryByTestId(testIdWithKey('BackToHome'))).toBeNull()
-
-    fireEvent.press(tree.getByTestId(testIdWithKey('Done')))
+    fireEvent.press(tree.getByTestId(testIdWithKey(button)))
 
     expect(handleClose).toHaveBeenCalledTimes(1)
   })

@@ -36,14 +36,26 @@ describe('ProofRequestAcceptView', () => {
   })
 
   test.each([
-    [false, 'SendingProofRequest', 'ProofRequest.SendingTheInformationSecurely', 'sending-animation', 'sent-animation'],
-    [true, 'SentProofRequest', 'ProofRequest.InformationSentSuccessfully', 'sent-animation', 'sending-animation'],
-  ])('with isSent %s it shows %s, and Back to home closes', (isSent, key, message, shown, hidden) => {
+    {
+      isSent: false,
+      key: 'SendingProofRequest',
+      message: 'ProofRequest.SendingTheInformationSecurely',
+      animation: 'sending-animation',
+      hidden: 'sent-animation',
+    },
+    {
+      isSent: true,
+      key: 'SentProofRequest',
+      message: 'ProofRequest.InformationSentSuccessfully',
+      animation: 'sent-animation',
+      hidden: 'sending-animation',
+    },
+  ])('shows $key with its animation, and Back to home closes', ({ isSent, key, message, animation, hidden }) => {
     given(isSent)
     const tree = render(view())
 
     expect(tree.getByTestId(testIdWithKey(key))).toHaveTextContent(message)
-    expect(tree.getByTestId(shown)).toBeTruthy()
+    expect(tree.getByTestId(animation)).toBeTruthy()
     expect(tree.queryByTestId(hidden)).toBeNull()
 
     fireEvent.press(tree.getByTestId(testIdWithKey('BackToHome')))
