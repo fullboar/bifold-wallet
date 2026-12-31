@@ -86,6 +86,14 @@ describe('what the accept screen is wired to', () => {
     expect(ensureCredentialMetadata).toHaveBeenCalledWith(current, agent, undefined, logger())
   })
 
+  test('restores once when the credential is already delivered on opening', async () => {
+    current = record(DidCommCredentialState.Done)
+    render(acceptScreen())
+    await settle()
+
+    expect(ensureCredentialMetadata).toHaveBeenCalledTimes(1)
+  })
+
   test('a failed restore is logged, and the credential still shows as added', async () => {
     const error = new Error('storage is unavailable')
     jest.mocked(ensureCredentialMetadata).mockRejectedValueOnce(error)
