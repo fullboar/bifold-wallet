@@ -55,7 +55,7 @@ function fakeFetch(packages, answer) {
   return async (url) => {
     const path = url.replace('https://registry.npmjs.org/', '')
     const tagsOf = path.match(/^-\/package\/(.+)\/dist-tags$/)
-    const name = (tagsOf ? tagsOf[1] : path).replace('%2F', '/')
+    const name = (tagsOf ? tagsOf[1] : path).replaceAll('%2F', '/')
     const forced = answer?.(name)
     if (forced) return forced
     if (!packages[name]) return { status: 404 }

@@ -54,7 +54,7 @@ const get = (path, fetch) => fetch(`${REGISTRY}${path}`, { signal: AbortSignal.t
  * @throws on any other answer that is not a readable package, so that nothing is published on a guess.
  */
 export async function lookupPackage(name, fetch) {
-  const response = await get(name.replace('/', '%2F'), fetch)
+  const response = await get(name.replaceAll('/', '%2F'), fetch)
   if (response.status === 404) return null
   if (response.status !== 200) throw new Error(`the registry answered ${response.status} for ${name}`)
   const { 'dist-tags': tags, versions } = await response.json()
@@ -64,7 +64,7 @@ export async function lookupPackage(name, fetch) {
 
 /** For a package known to exist. Unlike the package document, this answer is not cached by the registry's CDN. */
 export async function lookupTags(name, fetch) {
-  const response = await get(`-/package/${name.replace('/', '%2F')}/dist-tags`, fetch)
+  const response = await get(`-/package/${name.replaceAll('/', '%2F')}/dist-tags`, fetch)
   if (response.status !== 200) throw new Error(`the registry answered ${response.status} for the tags of ${name}`)
   return response.json()
 }

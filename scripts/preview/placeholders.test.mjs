@@ -20,7 +20,7 @@ function fakeNpm(initial = {}, answer) {
   }
   const fetch = async (url) => {
     const path = url.replace('https://registry.npmjs.org/', '')
-    const name = path.replace('-/package/', '').replace('/dist-tags', '').replace('%2F', '/')
+    const name = path.replace('-/package/', '').replace('/dist-tags', '').replaceAll('%2F', '/')
     if (answer?.(name)) return answer(name)
     if (!packages[name]) return { status: 404 }
     return { status: 200, json: async () => (path.startsWith('-/') ? packages[name]['dist-tags'] : packages[name]) }
