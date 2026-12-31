@@ -198,3 +198,31 @@ export const getShareBlockers = (facts: ProofRequestShareFacts): ShareBlockers =
 })
 
 export const isShareBlocked = (blockers: ShareBlockers): boolean => Object.values(blockers).some((value) => value)
+
+type FlaggedList = { flaggedAttributes?: unknown }
+
+// `OCABundle.bundle` is private in the types but real at runtime, and apps' resolvers return other shapes.
+type ResolvedOverlay = { bundle?: FlaggedList & { bundle?: FlaggedList; captureBase?: FlaggedList } }
+
+const getFlaggedList = (overlay: unknown): unknown => {
+  const resolved = (overlay as ResolvedOverlay | undefined)?.bundle
+  return (resolved?.bundle ?? resolved)?.flaggedAttributes ?? resolved?.captureBase?.flaggedAttributes
+}
+
+const getFlaggedNames = (overlay: unknown): unknown[] => {
+  const flagged = getFlaggedList(overlay)
+  if (!Array.isArray(flagged)) {
+    return []
+  }
+  return flagged.every((entry) => typeof entry === 'string')
+    ? flagged
+    : flagged.map((entry) => entry?.name).filter(Boolean)
+}
+
+// A bundle with no flagged list flags nothing. Predicates are not looked at.
+export const hasFlaggedAttribute = (attributes: Attribute[] | undefined, overlay: unknown): boolean => {
+  const flaggedNames = getFlaggedNames(overlay)
+  return (attributes ?? []).some((field) =>
+    [field.label, field.name].some((name) => !!name && flaggedNames.includes(name))
+  )
+}
