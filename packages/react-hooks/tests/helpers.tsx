@@ -37,9 +37,14 @@ export const surfacedErrors = () => {
   const collect = (error: unknown) => errors.push(error)
 
   const catchOriginal = Promise.prototype.catch
+  // A rejection that something further down the chain catches has not surfaced.
+  const caught = new WeakSet<Promise<unknown>>()
   const catches = jest.spyOn(Promise.prototype, 'catch').mockImplementation(function (this: Promise<unknown>, onError) {
+    caught.add(this)
     const chained = catchOriginal.call(this, onError)
-    catchOriginal.call(chained, collect)
+    catchOriginal.call(chained, (error) => {
+      if (!caught.has(chained)) collect(error)
+    })
     return chained
   })
 
@@ -125,7 +130,10 @@ export const fakeAgent = () => {
     reads,
     fetches,
     requested,
-    save: (record: EventRecord) => emit(RepositoryEventTypes.RecordSaved, { record: record.clone() }),
+    save: (record: EventRecord) => {
+      deleted.delete(record.id)
+      emit(RepositoryEventTypes.RecordSaved, { record: record.clone() })
+    },
     update: (record: EventRecord) => emit(RepositoryEventTypes.RecordUpdated, { record: record.clone() }),
     remove: (record: EventRecord) => {
       deleted.add(record.id)

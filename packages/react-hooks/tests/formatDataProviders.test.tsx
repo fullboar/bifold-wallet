@@ -232,6 +232,18 @@ describe.each(cases)('$name', ({ Provider, api, useData, make }) => {
 
       expect(listed()).toEqual([])
     })
+
+    it('lists only the newer data for a record deleted and saved again', async () => {
+      const { fake, finish, listed } = await loaded()
+
+      await settle(() => fake.save(make('a')))
+      await settle(() => fake.remove(make('a')))
+      await settle(() => fake.save(make('a')))
+      await finish(0, 'v1')
+      await finish(1, 'v2')
+
+      expect(listed()).toEqual(['a:v2'])
+    })
   })
 
   describe('events during the first load', () => {
