@@ -2,7 +2,7 @@
 
 Read before writing anything in a package that would move the user to another screen. This guide covers `packages/*`. How the reference wallet arranges its navigators is the app's concern and gets its own guide in `samples/app`.
 
-Reference implementation: none yet. The first reworked feature becomes it, and this guide is updated to cite it.
+Reference implementation: [`features/credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/) reports `onDone` and `onLeft`. Its wrapper, [`screens/CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx), maps them to routes, and [`CredentialOfferAccept.test.tsx`](../../packages/core/__tests__/screens/CredentialOfferAccept.test.tsx) asserts that navigation.
 
 ## The rule
 
