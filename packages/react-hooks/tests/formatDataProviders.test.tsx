@@ -182,6 +182,17 @@ describe.each(cases)('$name', ({ Provider, useData, make }) => {
   })
 
   describe('events during the first load', () => {
+    it('lists a record saved while the read is pending', async () => {
+      const { fake, read, finish, listed } = setup()
+
+      await settle(() => fake.save(make('b')))
+      await read('a')
+      await finish(0)
+      await finish(1)
+
+      expect(listed()).toEqual(['b:v1', 'a:v1'])
+    })
+
     it('lists a record saved while format data is being fetched', async () => {
       const { fake, read, finish, listed } = setup()
       await read('a')

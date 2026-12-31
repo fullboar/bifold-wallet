@@ -97,11 +97,12 @@ const cases: Case[] = [
 describe.each(cases)('$name', ({ Provider, useRecords, make, versionOf }) => {
   const setup = () => {
     const fake = fakeAgent()
-    const { latest } = renderProvider(Provider, useRecords, fake)
+    const { latest, setAgent } = renderProvider(Provider, useRecords, fake)
 
     return {
       fake,
       latest,
+      setAgent,
       load: (...records: BaseRecordAny[]) => settle(() => fake.reads[0].resolve(records)),
       listed: () => latest.current.records.map((record) => `${record.id}:${versionOf(record)}`),
     }
@@ -211,6 +212,33 @@ describe.each(cases)('$name', ({ Provider, useRecords, make, versionOf }) => {
       expect(listed()).toEqual(['a:old'])
     })
   })
+
+  describe('a replaced agent', () => {
+    it('ignores its read', async () => {
+      const { load, setAgent, listed } = setup()
+      const next = fakeAgent()
+      setAgent(next)
+
+      await settle(() => next.reads[0].resolve([make('b')]))
+      await load(make('a'))
+
+      expect(listed()).toEqual(['b:old'])
+    })
+
+    it('ignores its events', async () => {
+      const { fake, load, setAgent, listed } = setup()
+      await load(make('a'))
+      const next = fakeAgent()
+      setAgent(next)
+
+      await settle(() => fake.save(make('c')))
+      await settle(() => next.reads[0].resolve([make('b')]))
+      await settle(() => fake.save(make('d')))
+
+      expect(listed()).toEqual(['b:old'])
+      expect(fake.listenerCount()).toBe(0)
+    })
+  })
 })
 
 describe('ConnectionProvider lifecycle', () => {
@@ -235,31 +263,6 @@ describe('ConnectionProvider lifecycle', () => {
     }
 
     expect(listed()).toEqual(['b', 'a'])
-  })
-
-  it('ignores the read of a replaced agent', async () => {
-    const { fake, setAgent, listed } = setup()
-    const next = fakeAgent()
-    setAgent(next)
-
-    await settle(() => next.reads[0].resolve([connection('b')]))
-    await settle(() => fake.reads[0].resolve([connection('a')]))
-
-    expect(listed()).toEqual(['b'])
-  })
-
-  it('ignores events from a replaced agent', async () => {
-    const { fake, setAgent, listed } = setup()
-    await settle(() => fake.reads[0].resolve([connection('a')]))
-    const next = fakeAgent()
-    setAgent(next)
-
-    await settle(() => fake.save(connection('c')))
-    await settle(() => next.reads[0].resolve([connection('b')]))
-    await settle(() => fake.save(connection('d')))
-
-    expect(listed()).toEqual(['b'])
-    expect(fake.listenerCount()).toBe(0)
   })
 
   it('holds no changes once the first read fails', async () => {
