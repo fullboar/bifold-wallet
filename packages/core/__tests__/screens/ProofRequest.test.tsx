@@ -788,6 +788,53 @@ describe('displays a proof request screen', () => {
         await act(async () => {})
       }
 
+      const share = async (proof = testProofRequest) => {
+        const tree = await renderRequest(proof)
+        await press(tree, 'Share')
+        return tree
+      }
+
+      const decline = async (proof = testProofRequest) => {
+        const tree = await renderRequest(proof)
+        await press(tree, 'Decline')
+        await press(tree, 'ConfirmDeclineButton')
+        return tree
+      }
+
+      const cancel = async (proof = testProofRequest) => {
+        retrieveCredentials(unanswerable)
+        const tree = await renderRequest(proof)
+        expect(shown(tree, 'Share')).toBe(false)
+        await press(tree, 'Cancel')
+        return tree
+      }
+
+      const expectOnlyShared = (proof: DidCommProofExchangeRecord, pick: 0 | 1 = 0) => {
+        expect(acceptRequest).toHaveBeenCalledTimes(1)
+        expect(acceptRequest).toHaveBeenCalledWith(shareOf(proof, pick))
+        expectNoOperation(acceptRequest)
+        expect(errors).toHaveLength(0)
+        expectNoNavigation()
+      }
+
+      const expectReportThenDecline = (proof: DidCommProofExchangeRecord) => {
+        expect(sendProblemReport).toHaveBeenCalledTimes(1)
+        expect(sendProblemReport).toHaveBeenCalledWith(problemReportOf(proof))
+        expect(declineRequest).toHaveBeenCalledTimes(1)
+        expect(declineRequest).toHaveBeenCalledWith({ proofExchangeRecordId: proof.id })
+        expect(sendProblemReport.mock.invocationCallOrder[0]).toBeLessThan(declineRequest.mock.invocationCallOrder[0])
+      }
+
+      const expectOneError = (code: 1027 | 1028, message: string) => {
+        expect(errors).toHaveLength(1)
+        expect(errors[0]).toMatchObject({
+          code,
+          title: `Error.Title${code}`,
+          description: `Error.Message${code}`,
+          message,
+        })
+      }
+
       beforeEach(() => {
         jest.mocked(useProofById).mockImplementation((id) => proofs.find((proof) => proof.id === id))
         jest
@@ -839,21 +886,13 @@ describe('displays a proof request screen', () => {
       })
 
       test('sharing over a lasting connection keeps the connection', async () => {
-        const tree = await renderRequest(connectedProofRequest)
+        await share(connectedProofRequest)
 
-        await press(tree, 'Share')
-
-        expect(acceptRequest).toHaveBeenCalledTimes(1)
-        expect(acceptRequest).toHaveBeenCalledWith(shareOf(connectedProofRequest))
-        expectNoOperation(acceptRequest)
-        expect(errors).toHaveLength(0)
-        expectNoNavigation()
+        expectOnlyShared(connectedProofRequest)
       })
 
       test('sharing over a one-time connection then deletes that connection', async () => {
-        const tree = await renderRequest(oneTimeProofRequest)
-
-        await press(tree, 'Share')
+        await share(oneTimeProofRequest)
 
         expect(acceptRequest).toHaveBeenCalledTimes(1)
         expect(acceptRequest).toHaveBeenCalledWith(shareOf(oneTimeProofRequest))
@@ -882,13 +921,7 @@ describe('displays a proof request screen', () => {
 
         await act(async () => rejectShare(new Error('share failed')))
 
-        expect(errors).toHaveLength(1)
-        expect(errors[0]).toMatchObject({
-          code: 1027,
-          title: 'Error.Title1027',
-          description: 'Error.Message1027',
-          message: 'share failed',
-        })
+        expectOneError(1027, 'share failed')
         expect(shown(tree, 'SendingProofRequest')).toBe(false)
         expectNoOperation(acceptRequest)
         expectNoNavigation()
@@ -966,10 +999,7 @@ describe('displays a proof request screen', () => {
       })
 
       test('confirming without a connection declines this exchange, then goes home', async () => {
-        const tree = await renderRequest()
-
-        await press(tree, 'Decline')
-        await press(tree, 'ConfirmDeclineButton')
+        const tree = await decline()
 
         expect(findById).toHaveBeenCalledTimes(1)
         expect(findById).toHaveBeenCalledWith('')
@@ -983,38 +1013,24 @@ describe('displays a proof request screen', () => {
       })
 
       test('with a connection, a problem report goes out before the decline', async () => {
-        const tree = await renderRequest(connectedProofRequest)
-
-        await press(tree, 'Decline')
-        await press(tree, 'ConfirmDeclineButton')
+        await decline(connectedProofRequest)
 
         expect(findById).toHaveBeenCalledTimes(1)
         expect(findById).toHaveBeenCalledWith(connection.id)
-        expect(sendProblemReport).toHaveBeenCalledTimes(1)
-        expect(sendProblemReport).toHaveBeenCalledWith(problemReportOf(connectedProofRequest))
-        expect(declineRequest).toHaveBeenCalledTimes(1)
-        expect(declineRequest).toHaveBeenCalledWith({ proofExchangeRecordId: connectedProofRequest.id })
-        expect(sendProblemReport.mock.invocationCallOrder[0]).toBeLessThan(declineRequest.mock.invocationCallOrder[0])
+        expectReportThenDecline(connectedProofRequest)
         expectNoOperation(sendProblemReport, declineRequest)
         expectHomeOnce()
         expect(errors).toHaveLength(0)
       })
 
       test('declining over a one-time connection then deletes that connection', async () => {
-        const tree = await renderRequest(oneTimeProofRequest)
-
-        await press(tree, 'Decline')
-        await press(tree, 'ConfirmDeclineButton')
+        await decline(oneTimeProofRequest)
 
         expect(findById).toHaveBeenCalledTimes(1)
         expect(findById).toHaveBeenCalledWith(oneTimeConnection.id)
-        expect(sendProblemReport).toHaveBeenCalledTimes(1)
-        expect(sendProblemReport).toHaveBeenCalledWith(problemReportOf(oneTimeProofRequest))
-        expect(declineRequest).toHaveBeenCalledTimes(1)
-        expect(declineRequest).toHaveBeenCalledWith({ proofExchangeRecordId: oneTimeProofRequest.id })
+        expectReportThenDecline(oneTimeProofRequest)
         expect(deleteById).toHaveBeenCalledTimes(1)
         expect(deleteById).toHaveBeenCalledWith(oneTimeConnection.id)
-        expect(sendProblemReport.mock.invocationCallOrder[0]).toBeLessThan(declineRequest.mock.invocationCallOrder[0])
         expect(declineRequest.mock.invocationCallOrder[0]).toBeLessThan(deleteById.mock.invocationCallOrder[0])
         expectNoOperation(sendProblemReport, declineRequest, deleteById)
         expectHomeOnce()
@@ -1022,10 +1038,7 @@ describe('displays a proof request screen', () => {
       })
 
       test('the declined record arriving after a decline does not go home a second time', async () => {
-        const tree = await renderRequest()
-
-        await press(tree, 'Decline')
-        await press(tree, 'ConfirmDeclineButton')
+        const tree = await decline()
         expectHomeOnce()
 
         await showRecord(tree, inState(testProofRequest, DidCommProofState.Declined))
@@ -1041,22 +1054,10 @@ describe('displays a proof request screen', () => {
       // Pins #40: a failed decline should not go home.
       test('a failed decline reports error 1028 and still goes home', async () => {
         declineRequest.mockRejectedValueOnce(new Error('decline failed'))
-        const tree = await renderRequest(oneTimeProofRequest)
+        const tree = await decline(oneTimeProofRequest)
 
-        await press(tree, 'Decline')
-        await press(tree, 'ConfirmDeclineButton')
-
-        expect(errors).toHaveLength(1)
-        expect(errors[0]).toMatchObject({
-          code: 1028,
-          title: 'Error.Title1028',
-          description: 'Error.Message1028',
-          message: 'decline failed',
-        })
-        expect(sendProblemReport).toHaveBeenCalledTimes(1)
-        expect(sendProblemReport).toHaveBeenCalledWith(problemReportOf(oneTimeProofRequest))
-        expect(declineRequest).toHaveBeenCalledTimes(1)
-        expect(declineRequest).toHaveBeenCalledWith({ proofExchangeRecordId: oneTimeProofRequest.id })
+        expectOneError(1028, 'decline failed')
+        expectReportThenDecline(oneTimeProofRequest)
         expectNoOperation(sendProblemReport, declineRequest)
         expectHomeOnce()
         expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
@@ -1065,18 +1066,9 @@ describe('displays a proof request screen', () => {
       // Pins #40: a failed problem report should not skip the decline and go home.
       test('a failed problem report skips the decline, reports error 1028 and still goes home', async () => {
         sendProblemReport.mockRejectedValueOnce(new Error('report failed'))
-        const tree = await renderRequest(oneTimeProofRequest)
+        const tree = await decline(oneTimeProofRequest)
 
-        await press(tree, 'Decline')
-        await press(tree, 'ConfirmDeclineButton')
-
-        expect(errors).toHaveLength(1)
-        expect(errors[0]).toMatchObject({
-          code: 1028,
-          title: 'Error.Title1028',
-          description: 'Error.Message1028',
-          message: 'report failed',
-        })
+        expectOneError(1028, 'report failed')
         expect(sendProblemReport).toHaveBeenCalledTimes(1)
         expect(sendProblemReport).toHaveBeenCalledWith(problemReportOf(oneTimeProofRequest))
         expectNoOperation(sendProblemReport)
@@ -1085,17 +1077,9 @@ describe('displays a proof request screen', () => {
       })
 
       test('cancelling a request that cannot be answered declines it, then goes home on done', async () => {
-        retrieveCredentials(unanswerable)
-        const tree = await renderRequest()
-        expect(shown(tree, 'Share')).toBe(false)
+        const tree = await cancel()
 
-        await press(tree, 'Cancel')
-
-        expect(sendProblemReport).toHaveBeenCalledTimes(1)
-        expect(sendProblemReport).toHaveBeenCalledWith(problemReportOf(testProofRequest))
-        expect(declineRequest).toHaveBeenCalledTimes(1)
-        expect(declineRequest).toHaveBeenCalledWith({ proofExchangeRecordId: testProofRequest.id })
-        expect(sendProblemReport.mock.invocationCallOrder[0]).toBeLessThan(declineRequest.mock.invocationCallOrder[0])
+        expectReportThenDecline(testProofRequest)
         expectNoOperation(sendProblemReport, declineRequest)
         expect(errors).toHaveLength(0)
         expectNoNavigation()
@@ -1112,31 +1096,18 @@ describe('displays a proof request screen', () => {
       })
 
       test('cancelling over a lasting connection keeps the connection', async () => {
-        retrieveCredentials(unanswerable)
-        const tree = await renderRequest(connectedProofRequest)
+        await cancel(connectedProofRequest)
 
-        await press(tree, 'Cancel')
-
-        expect(sendProblemReport).toHaveBeenCalledTimes(1)
-        expect(sendProblemReport).toHaveBeenCalledWith(problemReportOf(connectedProofRequest))
-        expect(declineRequest).toHaveBeenCalledTimes(1)
-        expect(declineRequest).toHaveBeenCalledWith({ proofExchangeRecordId: connectedProofRequest.id })
-        expect(sendProblemReport.mock.invocationCallOrder[0]).toBeLessThan(declineRequest.mock.invocationCallOrder[0])
+        expectReportThenDecline(connectedProofRequest)
         expectNoOperation(sendProblemReport, declineRequest)
         expect(errors).toHaveLength(0)
         expectNoNavigation()
       })
 
       test('cancelling over a one-time connection then deletes that connection', async () => {
-        retrieveCredentials(unanswerable)
-        const tree = await renderRequest(oneTimeProofRequest)
+        await cancel(oneTimeProofRequest)
 
-        await press(tree, 'Cancel')
-
-        expect(sendProblemReport).toHaveBeenCalledTimes(1)
-        expect(sendProblemReport).toHaveBeenCalledWith(problemReportOf(oneTimeProofRequest))
-        expect(declineRequest).toHaveBeenCalledTimes(1)
-        expect(declineRequest).toHaveBeenCalledWith({ proofExchangeRecordId: oneTimeProofRequest.id })
+        expectReportThenDecline(oneTimeProofRequest)
         expect(deleteById).toHaveBeenCalledTimes(1)
         expect(deleteById).toHaveBeenCalledWith(oneTimeConnection.id)
         expect(declineRequest.mock.invocationCallOrder[0]).toBeLessThan(deleteById.mock.invocationCallOrder[0])
@@ -1147,36 +1118,19 @@ describe('displays a proof request screen', () => {
 
       test('a failed cancel reports error 1028 and keeps the connection', async () => {
         declineRequest.mockRejectedValueOnce(new Error('cancel failed'))
-        retrieveCredentials(unanswerable)
-        const tree = await renderRequest(oneTimeProofRequest)
+        await cancel(oneTimeProofRequest)
 
-        await press(tree, 'Cancel')
-
-        expect(errors).toHaveLength(1)
-        expect(errors[0]).toMatchObject({
-          code: 1028,
-          title: 'Error.Title1028',
-          description: 'Error.Message1028',
-          message: 'cancel failed',
-        })
-        expect(sendProblemReport).toHaveBeenCalledTimes(1)
-        expect(declineRequest).toHaveBeenCalledTimes(1)
-        expect(declineRequest).toHaveBeenCalledWith({ proofExchangeRecordId: oneTimeProofRequest.id })
+        expectOneError(1028, 'cancel failed')
+        expectReportThenDecline(oneTimeProofRequest)
         expectNoOperation(sendProblemReport, declineRequest)
         expectNoNavigation()
       })
 
       test('sharing without choosing sends the first of two credentials', async () => {
         retrieveCredentials(two)
-        const tree = await renderRequest()
+        await share()
 
-        await press(tree, 'Share')
-
-        expect(acceptRequest).toHaveBeenCalledTimes(1)
-        expect(acceptRequest).toHaveBeenCalledWith(shareOf(testProofRequest, 0))
-        expectNoOperation(acceptRequest)
-        expect(errors).toHaveLength(0)
-        expectNoNavigation()
+        expectOnlyShared(testProofRequest)
       })
 
       test('choosing the other credential in the picker changes what is shared', async () => {
