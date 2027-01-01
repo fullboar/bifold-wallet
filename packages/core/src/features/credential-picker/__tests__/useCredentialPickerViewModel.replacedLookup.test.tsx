@@ -77,6 +77,8 @@ describe.each(recordEvents)('useCredentialPickerViewModel, when %s while a looku
 
       expect(order).toEqual(['microtasks', 'passive effects'])
       expect(getCredentialsForRequest).toHaveBeenCalledTimes(2)
+      expect(shownIds()).toEqual([])
+      expect(hook.result.current.isLoading).toBe(true)
       await act(async () => settleNewer(newer))
       await settle()
 
