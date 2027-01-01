@@ -204,13 +204,22 @@ describe('findInvitationItem', () => {
   })
 
   describe('an item the app lists', () => {
+    // Each malformed item meets every condition but the one it is named for.
+    const fitting = (over: object = {}) => offer('other', { threadId: 'a-thread', ...over })
+    const onThread = { threadIds: ['a-thread', ''] }
     const unreadable = {
       id: 'unreadable',
       type: 'CredentialRecord',
+      connectionId: 'the-connection',
+      threadId: 'a-thread',
       get state(): string {
         throw new Error('no state')
       },
     }
+
+    test('that meets every condition is found', () => {
+      expect(found([fitting()], onThread)).toBe('other')
+    })
 
     test.each([
       ['null', null],
@@ -218,14 +227,13 @@ describe('findInvitationItem', () => {
       ['text', 'an offer'],
       ['an empty object', {}],
       ['a getter that throws', unreadable],
-      ['no id', offer('other', { id: undefined })],
-      ['an empty id', offer('')],
-      ['no type', offer('other', { type: undefined })],
-      ['no state', offer('other', { state: undefined })],
-      ['an empty connection id', offer('other', { connectionId: '', threadId: 'a-thread' })],
-      ['a connection id that is not text', offer('other', { connectionId: null, threadId: 'a-thread' })],
-      ['an empty thread id', offer('other', { threadId: '' })],
-      ['only inherited properties', Object.create(offer('other', { threadId: 'a-thread' }))],
+      ['no id', fitting({ id: undefined })],
+      ['an empty id', fitting({ id: '' })],
+      ['no type', fitting({ type: undefined })],
+      ['no state', fitting({ state: undefined })],
+      ['an empty connection id', fitting({ connectionId: '' })],
+      ['a connection id that is not text', fitting({ connectionId: null })],
+      ['an empty thread id', fitting({ threadId: '' })],
       [
         'a basic message',
         new DidCommBasicMessageRecord({
@@ -238,10 +246,54 @@ describe('findInvitationItem', () => {
         }),
       ],
       ['a W3C record', new W3cCredentialRecord({ id: 'w3c', credentialInstances: [{ credential: 'a.b.c' }] })],
-      ['an OpenID proof request', { id: 'vp', type: 'OpenId4VPRequestRecord', state: 'request-received' }],
+      [
+        'an OpenID proof request',
+        { id: 'vp', type: 'OpenId4VPRequestRecord', state: 'request-received', threadId: 'a-thread' },
+      ],
     ])('with %s is skipped, and the match is still found', (_, item) => {
       expect(found([item, offer('matched')])).toBe('matched')
-      expect(found([item], { threadIds: ['a-thread'] })).toBeUndefined()
+      expect(found([item], onThread)).toBeUndefined()
+    })
+
+    // As a class with accessors reads: nothing here is the instance's own property.
+    class AccessorOffer {
+      public get id() {
+        return 'matched'
+      }
+      public get type() {
+        return 'CredentialRecord'
+      }
+      public get state() {
+        return 'offer-received'
+      }
+      public get threadId() {
+        return 'a-thread'
+      }
+      public get connectionId() {
+        return 'the-connection'
+      }
+    }
+
+    class OnAnotherConnection extends AccessorOffer {
+      public override get connectionId() {
+        return 'another-connection'
+      }
+    }
+
+    test('whose getters are on the prototype is read', () => {
+      expect(found([new AccessorOffer()], onThread)).toBe('matched')
+      expect(found([new OnAnotherConnection()], onThread)).toBeUndefined()
+    })
+
+    test('with an inherited connection id is not taken to have none', () => {
+      const inherited = Object.assign(Object.create({ connectionId: 'another-connection' }), {
+        id: 'other',
+        type: 'CredentialRecord',
+        state: 'offer-received',
+        threadId: 'a-thread',
+      })
+
+      expect(found([inherited], onThread)).toBeUndefined()
     })
 
     const record = new DidCommCredentialExchangeRecord({

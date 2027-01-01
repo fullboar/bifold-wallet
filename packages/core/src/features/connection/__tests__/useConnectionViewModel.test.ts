@@ -286,6 +286,18 @@ describe('useConnectionViewModel', () => {
     expect(reported()).toEqual([['onConnected', { connectionId: reused.id, goalCode: undefined }]])
   })
 
+  test('reports the item on a reused connection that only the agent lists', async () => {
+    const reused = connectionWith('reused')
+    useListed()
+    listConnections.mockResolvedValue([reused])
+    findOutOfBandRecord.mockResolvedValue(invitation({ goalCode: VERIFY, reuseConnectionId: reused.id }))
+    await open({ notifications: list(proof('matched', { connectionId: reused.id })) })
+
+    expect(reported()).toEqual([
+      ['onProofRequestReady', { connectionId: reused.id, goalCode: VERIFY, proofId: 'matched' }],
+    ])
+  })
+
   test.each([
     ['before', (own: DidCommConnectionRecord, reused: DidCommConnectionRecord) => [own, reused]],
     ['after', (own: DidCommConnectionRecord, reused: DidCommConnectionRecord) => [reused, own]],
@@ -487,6 +499,85 @@ describe('useConnectionViewModel', () => {
 
     expect(actions.onOfferReady.mock.calls).toEqual([[expect.objectContaining({ credentialId: 'first' })]])
     expect(onOfferReady).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['onOfferReady', 'credentialId', 'an item that fits', OFFER, [offer('matched')]],
+    ['onProofRequestReady', 'proofId', 'an item that fits', OFFER, [offer('matched')]],
+    ['onOfferReady', 'credentialId', 'a connection with no goal code', undefined, []],
+    ['onProofRequestReady', 'proofId', 'a connection with no goal code', undefined, []],
+  ])("reports only %s when the route's %s arrives with %s", async (action, key, _, goalCode, items) => {
+    useListed()
+    listConnections.mockReturnValue(new Promise(() => {}))
+    findOutOfBandRecord.mockResolvedValue(invitation({ goalCode }))
+    const { rerender } = await open()
+
+    useListed(connection)
+    rerender(args({ [key]: 'from-the-route', notifications: list(...items) }))
+    await settle()
+
+    expect(reported()).toEqual([[action, { [key]: 'from-the-route' }]])
+  })
+
+  test('counts a list that is not an array as empty', async () => {
+    const { rerender } = await open({ notifications: undefined as unknown as NotificationReturnType })
+
+    expect(reported()).toEqual([])
+
+    rerender(args({ notifications: list(offer('matched')) }))
+    await settle()
+
+    expect(actions.onOfferReady.mock.calls).toEqual([[expect.objectContaining({ credentialId: 'matched' })]])
+  })
+
+  test('asks the agent again when an item arrives on a connection it had not listed', async () => {
+    useListed()
+    listConnections.mockResolvedValue([])
+    const { rerender } = await open()
+
+    listConnections.mockResolvedValue([connection])
+    rerender(args({ notifications: list(offer('matched')) }))
+    await settle()
+
+    expect(reported()).toEqual([
+      ['onOfferReady', { connectionId: connection.id, goalCode: OFFER, credentialId: 'matched' }],
+    ])
+  })
+
+  test("does not use an earlier invitation's record while this one is looked up", async () => {
+    useListed(connectionWith('b-connection', { outOfBandId: 'b' }))
+    listConnections.mockResolvedValue([])
+    findOutOfBandRecord.mockImplementation((id: string) =>
+      id === INVITATION ? Promise.resolve(invitation({})) : new Promise(() => {})
+    )
+    const { rerender } = await open()
+
+    rerender(args({ oobRecordId: 'b' }))
+    await settle()
+
+    expect(reported()).toEqual([])
+  })
+
+  test.each(['a report', 'a cancel'])('asks the agent no more after %s, when the list changes', async (end) => {
+    const onThread = (id: string) => list(offer(id, { connectionId: undefined, threadId: 'a-thread' }))
+    useListed()
+    listConnections.mockResolvedValue([])
+    findOutOfBandRecord.mockResolvedValue(invitation({ goalCode: OFFER, threadIds: ['a-thread'] }))
+    const { result, rerender } = await open()
+
+    if (end === 'a report') {
+      rerender(args({ notifications: onThread('first') }))
+    } else {
+      act(() => result.current.handleCancel())
+    }
+    await settle()
+    const asks = listConnections.mock.calls.length
+
+    rerender(args({ notifications: onThread('second') }))
+    await settle()
+
+    expect(asks).toBeGreaterThan(0)
+    expect(listConnections).toHaveBeenCalledTimes(asks)
   })
 
   test.each([
@@ -733,6 +824,46 @@ describe('useConnectionViewModel', () => {
       expect(reported()).toEqual([])
 
       await act(async () => later.resolve([]))
+
+      expect(reported()).toEqual(offered(undefined, OFFER))
+    })
+
+    test('is not released by the answer an earlier invitation already had', async () => {
+      findOutOfBandRecord.mockImplementation((id: string) =>
+        Promise.resolve(invitation({ id, goalCode: OFFER, threadIds: ['a-thread'] }))
+      )
+      const { rerender } = await open()
+      await act(async () => answer.resolve([]))
+      answer = held<DidCommConnectionRecord[]>()
+
+      rerender(args({ oobRecordId: 'another-invitation', notifications: onThread() }))
+      await settle()
+
+      expect(reported()).toEqual([])
+    })
+
+    test.each([
+      ['answer', (ask: typeof answer) => ask.resolve([])],
+      ['failure', (ask: typeof answer) => ask.reject(new Error('late'))],
+    ])("keeps this invitation's failed ask when a late %s arrives for an earlier one", async (_, arrive) => {
+      const record = held<DidCommOutOfBandRecord>()
+      findOutOfBandRecord.mockImplementation((id: string) =>
+        id === INVITATION ? Promise.resolve(invitation({ threadIds: ['b-thread'] })) : record.promise
+      )
+      const { rerender } = await open()
+      const earlier = answer
+      answer = held<DidCommConnectionRecord[]>()
+      rerender(args({ oobRecordId: 'another-invitation' }))
+      await settle()
+      const failed = answer
+      answer = held<DidCommConnectionRecord[]>()
+
+      await act(async () => failed.reject(new Error('no agent')))
+      await act(async () => arrive(earlier))
+      rerender(args({ oobRecordId: 'another-invitation', notifications: onThread() }))
+      await act(async () =>
+        record.resolve(invitation({ id: 'another-invitation', goalCode: OFFER, threadIds: ['a-thread'] }))
+      )
 
       expect(reported()).toEqual(offered(undefined, OFFER))
     })

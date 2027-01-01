@@ -272,6 +272,23 @@ describe('Connection screen wiring', () => {
     expect(getAll).not.toHaveBeenCalled()
   })
 
+  test.each([
+    ['offer from-the-route', { credentialId: 'from-the-route' }, 'Screens.CredentialOffer', VERIFY, proofFor(VERIFY)],
+    ['proof from-the-route', { proofId: 'from-the-route' }, 'Screens.ProofRequest', OFFER, offerFor(OFFER)],
+  ])("draws only %s when the route's id arrives with an item", async (shown, params, title, oobRecordId, item) => {
+    const { tree, list, setParams } = open({ oobRecordId })
+    await settle()
+
+    await act(async () => {
+      list.set([item])
+      setParams({ oobRecordId, ...params })
+    })
+    await settle()
+
+    expect(own.setOptions.mock.calls).toEqual([[{ title }]])
+    expect(onScreen(tree)).toBe(shown)
+  })
+
   test('follows a new oobRecordId while connecting', async () => {
     const { tree, setParams } = open({ oobRecordId: UNKNOWN }, { items: [offerFor(OFFER)] })
     await settle()

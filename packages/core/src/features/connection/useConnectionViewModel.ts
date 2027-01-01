@@ -30,9 +30,9 @@ export type ConnectionActions = {
 }
 
 export type ConnectionServices = {
-  /** Resolves with nothing when there is none. Called again when it changes identity, so keep it stable. */
+  /** Resolves with nothing when there is none. A new one each render keeps asking without end, so keep it stable. */
   findOutOfBandRecord: (outOfBandId: string) => Promise<DidCommOutOfBandRecord | null | undefined>
-  /** The agent is asked again when it changes identity, so keep it stable. */
+  /** A new one each render keeps asking the agent without end, so keep it stable. */
   listConnections: () => Promise<DidCommConnectionRecord[]>
 }
 
@@ -62,8 +62,6 @@ export const GoalCodes = {
   proofRequestVerifyOnce: 'aries.vc.verify.once',
   credentialOffer: 'aries.vc.issue',
 } as const
-
-const handledGoalCodes: string[] = Object.values(GoalCodes)
 
 export enum InvitationOutcome {
   Waiting = 'Waiting',
@@ -115,19 +113,15 @@ const toTime = (value: unknown): number | undefined => {
 // The app supplies the list, so an item can be anything. One that can't be read is skipped.
 const readPendingItem = (item: unknown): PendingItem | undefined => {
   try {
-    const read = (key: string): unknown =>
-      Object.prototype.hasOwnProperty.call(item, key) ? (item as Record<string, unknown>)[key] : undefined
-    const pending = pendingTypes.get(read('type'))
-    const id = read('id')
-    const connectionId = read('connectionId')
-    const threadId = read('threadId')
+    const { type, state, id, connectionId, threadId, createdAt } = item as Record<string, unknown>
+    const pending = pendingTypes.get(type)
 
-    if (!pending || read('state') !== pending.state) {
+    if (!pending || state !== pending.state) {
       return undefined
     }
 
     if (isText(id) && isOptionalText(connectionId) && isOptionalText(threadId)) {
-      return { id, kind: pending.kind, connectionId, threadId, createdAt: toTime(read('createdAt')) }
+      return { id, kind: pending.kind, connectionId, threadId, createdAt: toTime(createdAt) }
     }
   } catch {
     return undefined
@@ -170,7 +164,7 @@ export const findInvitationItem = (
 ): { id: string; kind: ItemKind; connectionId?: string } | undefined => {
   let found: PendingItem | undefined
 
-  for (const value of items) {
+  for (const value of Array.isArray(items) ? items : []) {
     const item = readPendingItem(value)
     if (item && fitsInvitation(item, facts) && (!found || isEarlier(item, found))) {
       found = item
@@ -188,7 +182,7 @@ type InvitationFacts = {
 
 /** A missing goal code counts as one the wallet does not handle. */
 export const getInvitationOutcome = ({ goalCode, hasConnection, itemKind }: InvitationFacts): InvitationOutcome => {
-  if (hasConnection && !handledGoalCodes.includes(goalCode ?? '')) {
+  if (hasConnection && !goalKinds.has(goalCode)) {
     return InvitationOutcome.Connected
   }
 
@@ -203,7 +197,7 @@ type AgentAnswer = {
   oobRecordId: string
   listConnections: ConnectionServices['listConnections']
   connections: DidCommConnectionRecord[]
-  // The fields matching reads, none of which changes once a connection is created. Absent for a failure.
+  // The connection ids, as nothing matching reads changes once a connection is created. Absent for a failure.
   key?: string
 }
 
@@ -310,8 +304,16 @@ const noConnections: DidCommConnectionRecord[] = []
 const useAgentAnswer = (oobRecordId: string | undefined, listConnections: ConnectionServices['listConnections']) => {
   const [answer, setAnswer] = useState<AgentAnswer>()
   const isCurrent = answer?.oobRecordId === oobRecordId && answer?.listConnections === listConnections
+  const askedFor = useRef({ oobRecordId, listConnections })
+  askedFor.current = { oobRecordId, listConnections }
 
   const storeAnswer = useCallback((next: AgentAnswer) => {
+    // A late one for an earlier invitation or agent must not replace what is held for this one.
+    const { oobRecordId, listConnections } = askedFor.current
+    if (next.oobRecordId !== oobRecordId || next.listConnections !== listConnections) {
+      return
+    }
+
     setAnswer((previous) => {
       const isSameSource =
         previous?.oobRecordId === next.oobRecordId && previous.listConnections === next.listConnections
@@ -340,11 +342,11 @@ const useInvitationConnection = (
 
   return useMemo(() => {
     const isOwn = (connection: DidCommConnectionRecord) => connection.outOfBandId === (oobRecordId ?? '')
+    const isReused = (connection: DidCommConnectionRecord) => connection.id === reuseConnectionId
     const created = connections.find(isOwn) ?? agentConnections.find(isOwn)
 
     return {
-      connection:
-        created ?? connections.find((connection: DidCommConnectionRecord) => connection.id === reuseConnectionId),
+      connection: created ?? connections.find(isReused) ?? agentConnections.find(isReused),
       isCreatedConnection: Boolean(created),
       knownConnections: [...connections, ...agentConnections],
     }
@@ -448,17 +450,29 @@ type DecisionArgs = Omit<Reporters, 'dispatch'> & {
   connection?: DidCommConnectionRecord
   item: ReturnType<typeof findInvitationItem>
   isConnecting: boolean
+  isOpenedWithId: boolean
 }
 
 const useInvitationDecision = (
-  { oobRecord, connection, item, isConnecting, logger, onConnected, onOfferReady, onProofRequestReady }: DecisionArgs,
+  {
+    oobRecord,
+    connection,
+    item,
+    isConnecting,
+    isOpenedWithId,
+    logger,
+    onConnected,
+    onOfferReady,
+    onProofRequestReady,
+  }: DecisionArgs,
   dispatch: Dispatch<Partial<State>>
 ) => {
   // The item is worked out on every render, so the effect depends on what it holds.
   const { id: itemId, kind: itemKind, connectionId: itemConnectionId } = item ?? {}
 
   useEffect(() => {
-    if (!oobRecord || !isConnecting) {
+    // A route's id is reported instead, and `isConnecting` is still true in the commit that does it.
+    if (!oobRecord || !isConnecting || isOpenedWithId) {
       return
     }
 
@@ -474,6 +488,7 @@ const useInvitationDecision = (
   }, [
     oobRecord,
     isConnecting,
+    isOpenedWithId,
     connection,
     itemId,
     itemKind,
@@ -514,7 +529,7 @@ const useAgentQuery = (
       try {
         const connections = await listConnections()
         const key = connections
-          .map(({ id, outOfBandId, invitationDid }) => JSON.stringify([id, outOfBandId, invitationDid]))
+          .map(({ id }) => id)
           .sort()
           .join()
 
@@ -615,8 +630,19 @@ export const useConnectionViewModel = ({
   const { isConnecting } = state
 
   useOpenedWithId({ proofId, credentialId, onProofRequestReady, onOfferReady }, dispatch)
+  const isOpenedWithId = Boolean(proofId || credentialId)
   useInvitationDecision(
-    { oobRecord, connection, item, isConnecting, logger, onConnected, onOfferReady, onProofRequestReady },
+    {
+      oobRecord,
+      connection,
+      item,
+      isConnecting,
+      isOpenedWithId,
+      logger,
+      onConnected,
+      onOfferReady,
+      onProofRequestReady,
+    },
     dispatch
   )
   useAgentQuery(
