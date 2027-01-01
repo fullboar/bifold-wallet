@@ -51,8 +51,8 @@ export type ProofRequestOutcomeActions = {
   /** At most once for each proof id while the feature stays mounted, however the record changes afterwards. */
   onEndedElsewhere: (result: ProofRequestResult & { state: 'declined' | 'abandoned' }) => void
   /**
-   * Can fire more than once, and after the feature is removed. A missing record (1034) is reported once, and can follow
-   * a failed `share`, `decline` or `cancel`.
+   * Can fire more than once, and after the feature is removed. A missing record (1034) is reported at most once, and
+   * can follow a failed `share`, `decline` or `cancel`.
    */
   onFailed: (failure: Failure<'load' | 'share' | 'decline' | 'cancel'>) => void
   /** Without it, no card offers a change. */
@@ -222,7 +222,7 @@ const useRecordLoading = (proof: DidCommProofExchangeRecord | undefined, isCrede
 
 type BoxVisibility = 'isStateErrorVisible' | 'isShareBlockedDetailsVisible' | 'isDeclineConfirmationVisible'
 
-// A box left open would offer to answer a request that isn't there.
+// A box left open would still be about a request that isn't there.
 const getRecordVisibility = (
   proof: DidCommProofExchangeRecord | undefined,
   boxes: Pick<ProofRequestViewModel, BoxVisibility>
