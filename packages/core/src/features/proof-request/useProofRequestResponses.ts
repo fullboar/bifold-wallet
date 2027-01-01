@@ -100,6 +100,17 @@ const deleteOneTimeConnection = (
   )
 }
 
+// Best effort: a failure here must not stop or undo the decline, so it never reaches `onFailed`.
+const tellVerifierOfDecline = async (send: () => Promise<unknown>, logger: BifoldLogger) => {
+  try {
+    await send()
+  } catch (thrown) {
+    logger.warn('[ProofRequest] Failed to tell the verifier the request was declined', {
+      errorName: errorName(thrown),
+    })
+  }
+}
+
 type ResponseArgs = Pick<
   ProofRequestViewModelArgs,
   'proofId' | 'services' | 'checkNetwork' | 'onShared' | 'onDeclined' | 'onCancelled' | 'onFailed'
@@ -113,7 +124,7 @@ type ResponseArgs = Pick<
   abandonQuestion: () => void
   /** Set when this screen ends the exchange itself, so the record's new state isn't taken for someone else's. */
   isLocalExit: MutableRefObject<boolean>
-  /** Taken before the first call of a decline or cancel, and released only when it rejects, before `onFailed`. */
+  /** Taken at the press of a decline or cancel. Released only when `declineRequest` rejects, before `onFailed`. */
   holdReport: () => void
   releaseReport: () => void
 }
@@ -219,19 +230,26 @@ const useDecline = ({
     holdReport()
 
     try {
-      const connectionId = proof.connectionId ?? ''
-      if (await findConnection(connectionId)) {
-        await sendProblemReport(proof.id, t('ProofRequest.Declined'))
-      }
       await declineRequest(proof.id)
-      deleteOneTimeConnection(connectionId, goalCode, deleteConnection, logger)
     } catch (thrown) {
       releaseReport()
-      handleToggleDeclineConfirmation()
+      // Closed before the failure is reported: iOS shows no second modal over one that is open.
+      setDeclineConfirmationVisible(false)
       const error = toBifoldError(thrown, t('Error.Title1028'), t('Error.Message1028'), 1028)
       onFailed({ operation: 'decline', error })
       return
     }
+
+    const tellVerifier = async () => {
+      if (await findConnection(proof.connectionId ?? '')) {
+        await sendProblemReport(proof.id, t('ProofRequest.Declined'))
+      }
+    }
+    // Not awaited, and started first so a throwing `onDeclined` can't stop it. The report is sent before the
+    // connection is removed.
+    tellVerifierOfDecline(tellVerifier, logger).then(() =>
+      deleteOneTimeConnection(proof.connectionId, goalCode, deleteConnection, logger)
+    )
 
     handleToggleDeclineConfirmation()
     onDeclined(toProofRequestResult(proofId, proof, contactName))
@@ -286,11 +304,14 @@ const useCancel = ({
     setCancelledViewVisible((visible) => !visible)
     holdReport()
 
+    // Sent first: without a connection, Credo rejects a report once the record is declined.
+    await tellVerifierOfDecline(() => sendProblemReport(proof.id, t('ProofRequest.Declined')), logger)
     try {
-      await sendProblemReport(proof.id, t('ProofRequest.Declined'))
       await declineRequest(proof.id)
     } catch (thrown) {
       releaseReport()
+      // Closed before the failure is reported, as the decline confirmation is.
+      setCancelledViewVisible(false)
       const error = toBifoldError(thrown, t('Error.Title1028'), t('Error.Message1028'), 1028)
       onFailed({ operation: 'cancel', error })
       return

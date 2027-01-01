@@ -47,7 +47,8 @@ const ProofCancelModal: React.FC<ProofCancelModalProps> = ({ visible, onDone }) 
   })
 
   return (
-    <SafeAreaModal visible={visible} animationType="slide">
+    // No slide: iOS drops the error box if this view is closed while it is still sliding in.
+    <SafeAreaModal visible={visible} animationType="none">
       <SafeAreaView style={styles.safeAreaView}>
         <ScrollView style={styles.container}>
           <View style={styles.content}>
