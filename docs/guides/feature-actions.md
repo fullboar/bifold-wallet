@@ -249,7 +249,7 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **[#134](https://github.com/fullboar/bifold-wallet/issues/134):** while a workflow runs after "ready", Cancel can be pressed again and a timeout can follow it. After `onConnected` or `onCancelled`, a workflow that starts brings the loading view back, with its Cancel and timer.
 - **[#135](https://github.com/fullboar/bifold-wallet/issues/135):** the `Connection` wrapper misses a workflow that started before it opened. The logic takes the flag, so a wallet that passes its own doesn't.
 - **A failed first read of a record list** (what [#116](https://github.com/fullboar/bifold-wallet/issues/116) left): the provider logs it, and its list stays empty and loading until the agent changes again or the provider remounts. With an empty list, the hooks that read by id find nothing, so the offer, proof request and accept features throw as in #33 and #43. Once those are fixed, `onFailed` for `load` would never fire, because it waits for a list that never loads. With the connection list stuck, the offer's contact name falls back to the bundle's issuer name or the connection id, and its connection alert never shows.
-- **[#122](https://github.com/fullboar/bifold-wallet/issues/122):** preparing an offer isn't cancelled when the record changes, so an older run that finishes last overwrites a newer one. The offer's goal code lookup does the same.
+- **The offer's goal code lookup** isn't cancelled when a newer one starts, so an older one that finishes last overwrites it.
 - **[#124](https://github.com/fullboar/bifold-wallet/issues/124):** the offer still writes its values to the shared record, through a service its wrapper supplies.
 
 ## Checklist

@@ -1051,18 +1051,155 @@ describe('useCredentialOfferViewModel', () => {
       }
     )
 
-    // Pins #122.
-    test('lets an older run that finishes last overwrite a newer one', async () => {
+    const bundleWith = (value: string) => ({ presentationFields: [{ name: 'given_name', value }] })
+    const preparingFailed = ['Failed to prepare the credential offer for display', { errorName: 'TypeError' }]
+
+    // Both runs are left pending at the bundle lookup.
+    const startTwoRuns = async () => {
       const older = deferred<unknown>()
-      services.resolveOcaBundle.mockReturnValueOnce(older.promise)
+      const newer = deferred<unknown>()
+      services.resolveOcaBundle.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
       const hook = await mount()
       current = offer()
       await update(hook)
+      expect(services.resolveOcaBundle).toHaveBeenCalledTimes(2)
+
+      return { hook, older, newer }
+    }
+
+    test.each([
+      ['a new record object', () => (current = offer()), ['en', 'en']],
+      ['a new language', () => (mockLanguage = 'fr'), ['en', 'fr']],
+      [
+        'a new bundle resolver',
+        () => (services = { ...services, resolveOcaBundle: jest.fn(services.resolveOcaBundle) }),
+        ['en', 'en'],
+      ],
+    ])('ignores an older run that finishes after the one %s started', async (_, change, languages) => {
+      const older = deferred<unknown>()
+      const { resolveOcaBundle } = services
+      resolveOcaBundle.mockReturnValueOnce(older.promise).mockResolvedValueOnce(bundleWith('Newer'))
+      const hook = await mount()
+      expect(resolveOcaBundle).toHaveBeenCalledTimes(1)
+      expect(hook.result.current.isLoading).toBe(true)
+
+      change()
+      await update(hook)
+      expect(resolveOcaBundle.mock.calls.map(([params]) => params.language)).toEqual(languages)
+      expect(values(hook)).toEqual(['Newer'])
+      expect(hook.result.current.isLoading).toBe(false)
+
+      await act(async () => older.resolve(bundleWith('Older')))
+
+      expect(values(hook)).toEqual(['Newer'])
+      expect(hook.result.current.isLoading).toBe(false)
+    })
+
+    test('stays loading until the newest run finishes', async () => {
+      const { hook, older, newer } = await startTwoRuns()
+
+      await act(async () => older.resolve(bundleWith('Older')))
+
+      expect(hook.result.current.isLoading).toBe(true)
+      expect(values(hook)).toEqual([])
+
+      await act(async () => newer.resolve(bundleWith('Newer')))
+
+      expect(values(hook)).toEqual(['Newer'])
+      expect(hook.result.current.isLoading).toBe(false)
+    })
+
+    test('a replaced run that fails changes nothing and is logged once, by class', async () => {
+      const older = deferred<unknown>()
+      services.resolveOcaBundle.mockReturnValueOnce(older.promise).mockResolvedValueOnce(bundleWith('Newer'))
+      const hook = await mount()
+      current = offer()
+      await update(hook)
+      expect(values(hook)).toEqual(['Newer'])
+      expect(logger.error).not.toHaveBeenCalled()
+
+      await act(async () => older.reject(new TypeError('private detail')))
+
+      expect(values(hook)).toEqual(['Newer'])
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(onFailed).not.toHaveBeenCalled()
+      expect(logger.error.mock.calls).toEqual([preparingFailed])
+    })
+
+    test('an older run that fails while the newest is pending leaves it to finish', async () => {
+      const { hook, older, newer } = await startTwoRuns()
+
+      await act(async () => older.reject(new TypeError('private detail')))
+
+      expect(hook.result.current.isLoading).toBe(true)
+      expect(values(hook)).toEqual([])
+      expect(logger.error.mock.calls).toEqual([preparingFailed])
+
+      await act(async () => newer.resolve(bundleWith('Newer')))
+
+      expect(values(hook)).toEqual(['Newer'])
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(logger.error.mock.calls).toEqual([preparingFailed])
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test('an older run that succeeds after the newest one failed changes nothing', async () => {
+      const { hook, older, newer } = await startTwoRuns()
+      await act(async () => newer.reject(new TypeError('private detail')))
+      expect(logger.error.mock.calls).toEqual([preparingFailed])
+
+      await act(async () => older.resolve(bundleWith('Older')))
+
+      expect(hook.result.current.isLoading).toBe(true)
+      expect(values(hook)).toEqual([])
+      expect(logger.error.mock.calls).toEqual([preparingFailed])
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test('a run replaced before its first step still makes its calls', async () => {
+      const first = deferred<unknown>()
+      const olderIds = { schema_id: 'older-schema', cred_def_id: 'older-cred-def' }
+      const olderAttributes = [{ name: 'given_name', value: 'Older' }]
+      services.getOfferFormatData.mockReturnValueOnce(first.promise).mockResolvedValueOnce({
+        offer: { anoncreds: { schema_id: 'newer-schema', cred_def_id: 'newer-cred-def' } },
+        offerAttributes: [{ name: 'given_name', value: 'Newer' }],
+      })
+      const hook = await mount()
+      const replaced = current
+      current = offer()
+      await update(hook)
+      const laterSteps = prepareCalls().slice(1)
+      laterSteps.forEach((call) => expect(call).toHaveBeenCalledTimes(1))
+      expect(values(hook)).toEqual(['Newer'])
+
+      await act(async () => first.resolve({ offer: { anoncreds: olderIds }, offerAttributes: olderAttributes }))
+
+      laterSteps.forEach((call) => expect(call).toHaveBeenCalledTimes(2))
+      expect(services.fillCredentialMetadata.mock.calls[1]).toEqual([replaced, olderIds])
+      expect(services.fillCredentialMetadata.mock.calls[1][0]).toBe(replaced)
+      expect(services.setOfferAttributes.mock.calls[1]).toEqual([replaced, olderAttributes])
+      expect(services.setOfferAttributes.mock.calls[1][0]).toBe(replaced)
+      expect(services.resolveOcaBundle.mock.calls[1][0].attributes).toMatchObject(olderAttributes)
+      const order = laterSteps.map((call) => call.mock.invocationCallOrder[1])
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+      expect(values(hook)).toEqual(['Newer'])
+      expect(hook.result.current.isLoading).toBe(false)
+    })
+
+    test('a run still pending when the offer is accepted finishes and ends loading', async () => {
+      const formatData = deferred<unknown>()
+      services.getOfferFormatData.mockReturnValueOnce(formatData.promise)
+      const hook = await mount()
+      current = offer({ state: DidCommCredentialState.RequestSent })
+      await update(hook)
+      expect(services.resolveOcaBundle).not.toHaveBeenCalled()
+      expect(hook.result.current.isLoading).toBe(true)
+
+      await act(async () => formatData.resolve({ offer: { anoncreds: {} }, offerAttributes }))
+
       expect(values(hook)).toEqual(['Ada'])
-
-      await act(async () => older.resolve({ presentationFields: [{ name: 'given_name', value: 'Grace' }] }))
-
-      expect(values(hook)).toEqual(['Grace'])
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(services.getOfferFormatData).toHaveBeenCalledTimes(1)
     })
   })
 
