@@ -62,7 +62,7 @@ const press: Record<Operation, (model: ProofRequestViewModel) => Promise<void>> 
 
 type Call = 'getRequestFormatData' | 'acceptRequest' | 'findConnection' | 'sendProblemReport' | 'declineRequest'
 
-// Every call of an operation, in the order it makes them.
+// The service calls of each operation, in order. Deleting a one-time connection isn't listed.
 const callsOf: Record<Operation, Call[]> = {
   share: ['getRequestFormatData', 'acceptRequest'],
   decline: ['declineRequest', 'findConnection', 'sendProblemReport'],
