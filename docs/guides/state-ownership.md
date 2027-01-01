@@ -4,7 +4,7 @@ Read before reworking a pilot screen, or passing a feature state it used to read
 
 A reworked feature is given the app's state. It doesn't read it from Bifold's store. This lists the saved and shared state the pilot screens use, who reads and writes each piece, and who owns it.
 
-**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `2405f51c`, plus the change that reworked the credential offer ([#94](https://github.com/fullboar/bifold-wallet/issues/94)).
+**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `a4bca648`, plus the change that reworked the connection screen ([#95](https://github.com/fullboar/bifold-wallet/issues/95)).
 
 To rework a screen, find it under [By screen](#by-screen), then read the entries it names and the [owner decisions](#owner-decisions).
 
@@ -40,7 +40,7 @@ The pilot screens are `Connection`, `CredentialOffer`, `ProofRequest`, `Credenti
 
 ## What is covered
 
-The six screens are in `packages/core/src/screens`. `Connection` renders `CredentialOffer` and `ProofRequest`, and those render the two accept screens. The logic and views of `CredentialOffer` and the accept screens are in `packages/core/src/features/`, and the screens are their wrappers.
+The six screens are in `packages/core/src/screens`. `Connection` renders `CredentialOffer` and `ProofRequest`, and those render the two accept screens. The logic and views of `Connection`, `CredentialOffer` and the accept screens are in `packages/core/src/features/`, and the screens are their wrappers.
 
 The five screens in `modules/openid/screens` are left out. They are separate flows with their own state. The pilot screens don't write it directly, but when `openIDUri` is passed, `Connection`'s default notification hook runs the OpenID module's offer flow. [Entry 11](#11-openid-touch-points) records where the two meet. Add the rest when those screens are reworked.
 
@@ -112,7 +112,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Lives in:** the monitors the app registers, `TOKENS.UTIL_ATTESTATION_MONITOR` and `TOKENS.UTIL_CREDENTIAL_PROVISIONING_MONITOR`. The screens don't read the monitors' in-progress flags. Each screen keeps its own copy, built from `AttestationEventTypes` and `CredentialProvisioningEventTypes` events. The default container registers a placeholder under both tokens, not a monitor, so don't count on the flags being there.
 - **Survives a restart:** no.
 - **Fact or conclusion:** conclusion, copied from events.
-- **Read by (pilot):** `Connection` (attestation only) and `ProofRequest` (both), to show a loading view.
+- **Read by (pilot):** `Connection` (attestation only) and `ProofRequest` (both), to show a loading view. The connection logic takes the flag as an argument; the `Connection` wrapper builds it from the events, so it misses a workflow that started before it opened ([#135](https://github.com/fullboar/bifold-wallet/issues/135)).
 - **Written by (pilot):** none. The events come from the app's monitor.
 - **Read and written elsewhere:** nothing in this repository emits these events or reads the flags.
 - **Owner and reason:** the app. It supplies the monitors and knows when work is running.
@@ -125,15 +125,15 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Lives in:** a hook the app can replace through `TOKENS.NOTIFICATIONS`. The default is `useNotifications`. It computes the list from Credo records, "seen" markers in record metadata, and the OpenID module's hooks.
 - **Survives a restart:** no. It is recomputed from saved records.
 - **Fact or conclusion:** conclusion.
-- **Read by (pilot):** `Connection`, only to find the offer or request that belongs to the invitation. It passes its `openIDUri` and `openIDPresentationUri` route params to the hook. Nothing in this repository sends those params to `Connection`; OpenID links go to `OpenIDConnection`.
+- **Read by (pilot):** `Connection`, only to find the offer or request that belongs to the invitation. Its wrapper passes its `openIDUri` and `openIDPresentationUri` route params to the hook, and hands the list to the logic. Nothing in this repository sends those params to `Connection`; OpenID links go to `OpenIDConnection`.
 - **Written by (pilot):** none.
 - **Read and written elsewhere:** read by `Home` and `TabStack`. The "seen" markers are written by `Chat` and `NotificationListItem` (messages), `NotificationListItem` and `ProofDetails` (proofs, through `markProofAsViewed` in `packages/verifier`) and `CredentialDetails` (revocations).
 - **Owner and reason:** the app. The list is for the app's home screen, and the app can already replace it.
-- **A reworked screen receives:** `Connection` takes the app's notification list as an argument. It picks only the offer or proof request that belongs to this invitation, and ignores every other item, including a finished proof or a revocation on the same connection. See [decision 5](#owner-decisions). Today's matching isn't enough for this (see [#82](https://github.com/fullboar/bifold-wallet/issues/82) and [#83](https://github.com/fullboar/bifold-wallet/issues/83)), so the match follows these rules:
+- **A reworked screen receives:** `Connection` takes the app's notification list as an argument. It is meant to pick only the offer or proof request that belongs to this invitation, and to ignore every other item, including a finished proof or a revocation on the same connection. See [decision 5](#owner-decisions). The rework kept the old matching, which isn't enough for this (see [#82](https://github.com/fullboar/bifold-wallet/issues/82) and [#83](https://github.com/fullboar/bifold-wallet/issues/83)). The fix follows these rules:
   - The item is on the connection this invitation created or reused. A proof request sent without a connection is matched by thread alone.
   - Its type and state fit the invitation's goal: a pending offer for `aries.vc.issue`, a pending proof request for `aries.vc.verify` and `aries.vc.verify.once`. An invitation with no goal code and no connection fits only a pending proof request, matched by thread, as today.
   - If the invitation lists thread ids, the item's thread is one of them, with or without a connection.
-  - If the invitation lists no thread ids, being the only item that fits isn't enough, because an older item may be pending before the new one arrives. The screen doesn't open a pending item that came from something else, and doesn't pick by list order when more than one could fit. An item from this same invitation still counts, even if it was already pending because the user scanned the code before. How it tells them apart, and whether it keeps waiting or lets the user choose, is left to the rework issue.
+  - If the invitation lists no thread ids, being the only item that fits isn't enough, because an older item may be pending before the new one arrives. The screen doesn't open a pending item that came from something else, and doesn't pick by list order when more than one could fit. An item from this same invitation still counts, even if it was already pending because the user scanned the code before. How it tells them apart, and whether it keeps waiting or lets the user choose, is left to [#82](https://github.com/fullboar/bifold-wallet/issues/82).
 - **A reworked screen reports:** nothing.
 
 ### 7. Credo records
