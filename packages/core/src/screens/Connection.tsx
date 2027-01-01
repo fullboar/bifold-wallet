@@ -57,11 +57,11 @@ const findConnectionForHistory = async (
     return undefined
   }
 
-  // A cancel or a timeout can come before the logic has looked the invitation up.
   if (goalCode) {
     return goalCode === GoalCodes.proofRequestVerifyOnce ? undefined : connection
   }
 
+  // A cancel or a timeout can come before the logic has looked the invitation up.
   const invitation = await oob.findById(invitationId)
 
   if (!invitation || invitation.outOfBandInvitation.goalCode === GoalCodes.proofRequestVerifyOnce) {
@@ -129,7 +129,9 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
     try {
       connection = await findConnectionForHistory(agent, invitationId, info)
     } catch (error: unknown) {
-      logger.warn('[Connection]:[logHistoryRecord] Failed to look up the connection', { errorName: errorName(error) })
+      logger.warn('[Connection]:[logHistoryRecord] Failed to look up the connection or its invitation', {
+        errorName: errorName(error),
+      })
     }
 
     if (!connection) {
@@ -139,7 +141,6 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
     try {
       const historyManager = historyManagerCurried(agent)
 
-      /** Save history record for connection */
       const recordData: HistoryRecord = {
         type: HistoryCardType.Connection,
         message: HistoryCardType.Connection,
@@ -153,7 +154,7 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
     }
   }
 
-  // Read through a ref, so that `recordReport`, and with it `onTimedOut`, never changes.
+  // Read through a ref, because a new `onTimedOut` would restart the loading timer.
   const latest = useRef({ oobRecordId, logHistoryRecord })
   latest.current = { oobRecordId, logHistoryRecord }
   const invitationsWithHistoryDecided = useRef(new Set<string>())

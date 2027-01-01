@@ -814,7 +814,16 @@ describe('Connection screen wiring', () => {
   })
 
   describe('a reused connection', () => {
-    const earlier = connectionFor(OFFER)
+    // The stand-ins share a label and a time, which would hide an entry that mixes the two.
+    const earlier = { ...connectionFor(OFFER), theirLabel: 'Earlier contact', createdAt: BEFORE }
+    const created = { ...connectionFor(NO_GOAL), theirLabel: 'New contact', createdAt: AFTER }
+    const createdEntry = {
+      type: HistoryCardType.Connection,
+      message: HistoryCardType.Connection,
+      createdAt: AFTER,
+      correspondenceId: created.id,
+      correspondenceName: 'New contact',
+    }
     const reusing = async () => ({
       createdAt: RECEIVED,
       reuseConnectionId: earlier.id,
@@ -829,10 +838,11 @@ describe('Connection screen wiring', () => {
     beforeEach(() => {
       jest.mocked(useConnections).mockReturnValue({ records: [earlier] } as unknown as typeof listed)
       findOob.mockImplementation(reusing as unknown as typeof findById)
+      findConnection.mockImplementation((async (id: string) => [earlier, created].find((c) => c.id === id)) as any)
     })
 
     test('opens chat with the new connection when reusing one failed and the agent answers last', async () => {
-      const resolveChecks = hold(getAll, () => [earlier, connectionFor(NO_GOAL)])
+      const resolveChecks = hold(getAll, () => [earlier, created])
       open({ oobRecordId: NO_GOAL }, { history: true })
       await settle()
 
@@ -841,11 +851,11 @@ describe('Connection screen wiring', () => {
       await resolveChecks()
 
       expect(parent.dispatch.mock.calls).toEqual([[chatWith(connectionFor(NO_GOAL).id)]])
-      expect(saveHistory.mock.calls).toEqual([[historyFor(NO_GOAL)]])
+      expect(saveHistory.mock.calls).toEqual([[createdEntry]])
     })
 
     test('opens chat with the new connection when reusing one failed and the agent answers first', async () => {
-      getAll.mockReturnValue(Promise.resolve([earlier, connectionFor(NO_GOAL)]) as any)
+      getAll.mockReturnValue(Promise.resolve([earlier, created]) as any)
       const resolveLookups = hold(findOob, reusing)
       open({ oobRecordId: NO_GOAL }, { history: true })
       await settle()
@@ -856,7 +866,7 @@ describe('Connection screen wiring', () => {
       await resolveLookups()
 
       expect(parent.dispatch.mock.calls).toEqual([[chatWith(connectionFor(NO_GOAL).id)]])
-      expect(saveHistory.mock.calls).toEqual([[historyFor(NO_GOAL)]])
+      expect(saveHistory.mock.calls).toEqual([[createdEntry]])
     })
 
     test.each([
@@ -890,7 +900,7 @@ describe('Connection screen wiring', () => {
     })
 
     test('a timeout redirect before the agent answers goes home, and the late answer opens nothing', async () => {
-      const resolveChecks = hold(getAll, () => [earlier, connectionFor(NO_GOAL)])
+      const resolveChecks = hold(getAll, () => [earlier, created])
       open({ oobRecordId: 'reused' }, { config: REDIRECT, history: true })
       // The invitation is looked up before the timer runs out, so that a reused connection is waiting.
       await settle()
@@ -911,7 +921,7 @@ describe('Connection screen wiring', () => {
       ['cancel', cancel],
       ['a timeout redirect', () => settle(10_000)],
     ])('%s while a failed reuse is held back writes no history', async (_, leave) => {
-      const resolveChecks = hold(getAll, () => [earlier, connectionFor(NO_GOAL)])
+      const resolveChecks = hold(getAll, () => [earlier, created])
       const { tree } = open({ oobRecordId: NO_GOAL }, { config: REDIRECT, history: true })
       await settle()
 
@@ -1039,7 +1049,7 @@ describe('Connection screen wiring', () => {
 
     expect(trace).toEqual(['chat'])
     expect(jest.mocked(logger().warn).mock.calls).toEqual([
-      ['[Connection]:[logHistoryRecord] Failed to look up the connection', { errorName: 'Error' }],
+      ['[Connection]:[logHistoryRecord] Failed to look up the connection or its invitation', { errorName: 'Error' }],
     ])
     expect(logger().error).not.toHaveBeenCalled()
   })
@@ -1079,9 +1089,26 @@ describe('Connection screen wiring', () => {
     expect(trace).toEqual(['home'])
     expect(jest.mocked(logger().warn).mock.calls).toEqual([
       ['Failed to look up the invitation', { errorName: 'TypeError' }],
-      ['[Connection]:[logHistoryRecord] Failed to look up the connection', { errorName: 'TypeError' }],
+      [
+        '[Connection]:[logHistoryRecord] Failed to look up the connection or its invitation',
+        { errorName: 'TypeError' },
+      ],
     ])
     expect(logger().error).not.toHaveBeenCalled()
+  })
+
+  test('history turned on after the screen opened is written for the next action', async () => {
+    const { context, list, setParams } = open({ oobRecordId: OFFER })
+    await settle()
+
+    expect(trace).toEqual([])
+
+    context.container.registerInstance(TOKENS.HISTORY_ENABLED, true)
+    setParams({ oobRecordId: OFFER })
+    await list.set([offerFor(OFFER)])
+    await settle()
+
+    expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)]])
   })
 
   test('with history off, says so once under its own name', async () => {
