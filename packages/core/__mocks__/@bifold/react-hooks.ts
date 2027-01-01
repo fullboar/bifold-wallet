@@ -110,6 +110,9 @@ message.setThread({
 
 oobForProofNoConnection.outOfBandInvitation.addRequest(message)
 
+// The DID of the contact whose connection is reused for an attached offer.
+const collegeDid = 'did:example:bestbc-college'
+
 // The offer's thread becomes an invitationRequestsThreadId, which matches the offer to the invitation.
 const oobWithOffer = (id: string, invitationId: string, threadId: string, goalCode?: string) => {
   const record = new DidCommOutOfBandRecord({
@@ -121,7 +124,7 @@ const oobWithOffer = (id: string, invitationId: string, threadId: string, goalCo
       goalCode,
       label: 'BestBC College',
       handshakeProtocols: [],
-      services: [],
+      services: [collegeDid],
     }),
     tags: {
       invitationId,
@@ -306,6 +309,7 @@ const mockConnectionRecords = [
     // Offer
     id: '3712d956-7731-428b-bcbb-127c0f6d615d',
     outOfBandId: 'd1036d48-4b88-4f63-9d7e-b4b0476f8108',
+    invitationDid: collegeDid,
     did: 'did:peer:1zQmZYcmJeMX5Lc2HvQjf4VXSC3raHfBci6A4MnjDNCZTVp9',
     theirLabel: 'BestBC College',
     role: DidCommDidExchangeRole.Requester,
