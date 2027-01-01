@@ -151,6 +151,34 @@ const valuesToSave = (found: CachedValues, stored: CachedValues | null): CachedV
   return changed.length ? Object.fromEntries(changed) : undefined
 }
 
+// An update replaces the whole record, so the stored one is read just before saving and only `found` is changed on it.
+const saveToStoredRecord = async (
+  agent: Agent,
+  credentialId: string,
+  found: CachedValues,
+  logger?: BifoldLogger
+): Promise<boolean> => {
+  const credentialsApi = getCredentialsApi(agent)
+  if (!(credentialsApi?.findById && credentialsApi?.update)) {
+    logger?.warn('Unable to persist credential metadata; credentials update API unavailable', { credentialId })
+    return false
+  }
+
+  const stored: DidCommCredentialExchangeRecord | null = await credentialsApi.findById(credentialId)
+  if (!stored) {
+    return false
+  }
+
+  const changed = valuesToSave(found, stored.metadata.get(AnonCredsCredentialMetadataKey))
+  if (!changed) {
+    return false
+  }
+
+  stored.metadata.add(AnonCredsCredentialMetadataKey, changed)
+  await credentialsApi.update(stored)
+  return true
+}
+
 /**
  * Updates credential metadata with resolved schema name and cred def tag.
  */
@@ -177,20 +205,6 @@ async function updateCredentialMetadata(params: {
   }
 
   credential.metadata.add(AnonCredsCredentialMetadataKey, metadataToStore)
-  const credentialsApi = getCredentialsApi(agent)
-  if (!(credentialsApi?.findById && credentialsApi?.update)) {
-    logger?.warn('Unable to persist credential metadata; credentials update API unavailable', {
-      credentialId: credential.id,
-    })
-    return false
-  }
-
-  // An update replaces the whole record, and the object passed in may be older than the stored one.
-  const stored: DidCommCredentialExchangeRecord | null = await credentialsApi.findById(credential.id)
-  if (!stored) {
-    return false
-  }
-
   // Only names this call looked up: one already on the object passed in may be older than the stored one.
   const found = {
     schemaId,
@@ -198,13 +212,9 @@ async function updateCredentialMetadata(params: {
     schemaName: foundSchemaName,
     credDefTag: foundCredDefTag,
   }
-  const changed = valuesToSave(found, stored.metadata.get(AnonCredsCredentialMetadataKey))
-  if (!changed) {
+  if (!(await saveToStoredRecord(agent, credential.id, found, logger))) {
     return false
   }
-
-  stored.metadata.add(AnonCredsCredentialMetadataKey, changed)
-  await credentialsApi.update(stored)
 
   logger?.info('Credential metadata ensured', {
     credentialId: credential.id,
