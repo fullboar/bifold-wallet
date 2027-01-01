@@ -242,38 +242,57 @@ describe('useCredentialOfferAcceptViewModel', () => {
   })
 
   describe('without a record', () => {
-    let consoleError: jest.SpyInstance
+    test('waits, and is not delivered', async () => {
+      current = undefined
 
-    beforeEach(() => {
-      consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined)
-    })
+      const hook = await mount()
 
-    afterEach(() => {
-      consoleError.mockRestore()
-    })
-
-    const expectNothingCalled = () => {
+      expect(hook.result.current).toMatchObject({ isDelivered: false, isTakingTooLong: false })
       expect(fillCredentialMetadata).not.toHaveBeenCalled()
       expect(onDone).not.toHaveBeenCalled()
       expect(onLeft).not.toHaveBeenCalled()
-    }
-
-    test('throws', () => {
-      current = undefined
-
-      expect(() => renderHook(() => useCredentialOfferAcceptViewModel(args()))).toThrow(
-        'Unable to fetch credential from Credo'
-      )
-      expectNothingCalled()
     })
 
-    test('throws when the record disappears after mount', async () => {
+    test('says it is taking too long, and closing reports onLeft', async () => {
+      current = undefined
+      const hook = await mount()
+
+      await settle(9_999)
+      expect(hook.result.current.isTakingTooLong).toBe(false)
+      await settle(1)
+      expect(hook.result.current.isTakingTooLong).toBe(true)
+      close(hook)
+
+      expect(onLeft).toHaveBeenCalledTimes(1)
+      expect(onDone).not.toHaveBeenCalled()
+    })
+
+    test('keeps waiting, on the same timer, when the record goes', async () => {
+      const hook = await mount()
+      await settle(5_000)
+
+      current = undefined
+      await update(hook)
+      expect(hook.result.current.isDelivered).toBe(false)
+      await settle(5_000)
+
+      expect(hook.result.current.isTakingTooLong).toBe(true)
+      close(hook)
+      expect(onLeft).toHaveBeenCalledTimes(1)
+      expect(onDone).not.toHaveBeenCalled()
+    })
+
+    test('stays delivered when the record goes after delivery', async () => {
+      current = record(DidCommCredentialState.CredentialReceived)
       const hook = await mount()
 
       current = undefined
+      await update(hook)
 
-      expect(() => hook.rerender(args())).toThrow('Unable to fetch credential from Credo')
-      expectNothingCalled()
+      expect(hook.result.current.isDelivered).toBe(true)
+      expect(fillCredentialMetadata).toHaveBeenCalledTimes(1)
+      close(hook)
+      expectDone()
     })
   })
 
