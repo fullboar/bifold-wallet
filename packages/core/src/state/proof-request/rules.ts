@@ -226,3 +226,18 @@ export const hasFlaggedAttribute = (attributes: Attribute[] | undefined, overlay
     [field.label, field.name].some((name) => !!name && flaggedNames.includes(name))
   )
 }
+
+export enum SensitiveCheck {
+  Flagged = 'flagged',
+  NotFlagged = 'not-flagged',
+  /** The lookup failed or the bundle couldn't be read, so there is no answer. */
+  CouldNotCheck = 'could-not-check',
+}
+
+// A check that couldn't run never clears a warning: with no flag, the previous answer stands.
+export const getSensitiveWarning = (checks: SensitiveCheck[], previous: boolean): boolean => {
+  if (checks.includes(SensitiveCheck.Flagged)) {
+    return true
+  }
+  return checks.includes(SensitiveCheck.CouldNotCheck) ? previous : false
+}
