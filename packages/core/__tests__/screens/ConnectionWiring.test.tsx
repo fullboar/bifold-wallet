@@ -1,15 +1,13 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+/* eslint-disable @typescript-eslint/no-explicit-any -- navigation, route and Credo doubles are partial */
 import { useAgent, useConnections } from '@bifold/react-hooks'
 import { CommonActions } from '@react-navigation/native'
 import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
 import React, { useEffect, useSyncExternalStore } from 'react'
 import { BackHandler, DeviceEventEmitter, Text } from 'react-native'
 import Toast from 'react-native-toast-message'
-import { container } from 'tsyringe'
 import { isDeepStrictEqual } from 'util'
 
 import { TOKENS } from '../../src/container-api'
-import { MainContainer } from '../../src/container-impl'
 import { HistoryCardType } from '../../src/modules/history/types'
 import Connection from '../../src/screens/Connection'
 import { AttestationEventTypes, AttestationMonitor } from '../../src/types/attestation'
@@ -19,6 +17,7 @@ import { Screens, Stacks, TabStacks } from '../../src/types/navigators'
 import { testIdWithKey } from '../../src/utils/testable'
 import { CustomBasicAppContext } from '../helpers/app'
 import { collectErrors } from '../helpers/screen'
+import { wiringContainer } from '../helpers/wiring'
 
 jest.useFakeTimers({ legacyFakeTimers: true })
 
@@ -93,7 +92,6 @@ const own = {
 const parent = { navigate: traced('home', HOME), dispatch: traced('chat', [{ type: 'RESET', payload: chat }]) }
 const navigation = { ...own, getParent: () => parent } as any
 const saveHistory = jest.fn(() => trace.push('history'))
-const loadHistory = jest.fn(() => ({ saveHistory }))
 const showToast = jest.spyOn(Toast, 'show').mockImplementation(() => trace.push('toast'))
 const addBackHandler = jest.spyOn(BackHandler, 'addEventListener')
 
@@ -126,18 +124,15 @@ const open = (params: object, options: Options = {}) => {
   const { config, history = false, logConnection = true, items = [], monitor } = options
   const list = observable(items)
   const useNotifications = jest.fn(list.useValue)
-  const context = new MainContainer(container.createChildContainer()).init()
-  const di = context.container
-  di.registerInstance(TOKENS.CONFIG, { ...context.resolve(TOKENS.CONFIG), ...config })
-  di.registerInstance(TOKENS.NOTIFICATIONS, { useNotifications })
-  di.registerInstance(TOKENS.HISTORY_ENABLED, history)
-  di.registerInstance(TOKENS.HISTORY_EVENTS_LOGGER, {
-    ...context.resolve(TOKENS.HISTORY_EVENTS_LOGGER),
-    logConnection,
-  })
-  di.registerInstance(TOKENS.FN_LOAD_HISTORY, loadHistory)
+  const wiring = wiringContainer({ config, history: { logConnection } })
+  wiring.saveHistory.mockImplementation(saveHistory)
+  const { context } = wiring
+  context.container.registerInstance(TOKENS.NOTIFICATIONS, { useNotifications })
+  if (!history) {
+    context.container.registerInstance(TOKENS.HISTORY_ENABLED, false)
+  }
   if (monitor) {
-    di.registerInstance(TOKENS.UTIL_ATTESTATION_MONITOR, monitor)
+    context.container.registerInstance(TOKENS.UTIL_ATTESTATION_MONITOR, monitor)
   }
 
   const screen = (routeParams: object) => (
@@ -151,6 +146,7 @@ const open = (params: object, options: Options = {}) => {
     tree,
     list,
     useNotifications,
+    loadHistory: context.resolve(TOKENS.FN_LOAD_HISTORY),
     // Resolved on demand: the app context installs its own logger during the first render.
     logger: () => context.resolve(TOKENS.UTIL_LOGGER),
     setParams: (next: object) => tree.rerender(screen(next)),
@@ -366,7 +362,7 @@ describe('Connection screen wiring', () => {
     ['an offer', OFFER, [offerFor(OFFER)], 'title Screens.CredentialOffer'],
     ['a proof request', VERIFY, [proofFor(VERIFY)], 'title Screens.ProofRequest'],
   ])('writes history after moving on: %s', async (_, oobRecordId, items, move) => {
-    open({ oobRecordId }, { items, history: true })
+    const { loadHistory } = open({ oobRecordId }, { items, history: true })
     await settle()
 
     expect(trace).toEqual([move, 'history'])
