@@ -46,7 +46,8 @@ const addRecord = <R extends { id: string }>(record: R, records: R[]): R[] =>
   records.some((r) => r.id === record.id) ? records : [record, ...records]
 
 // Holds one list's changes until its own read settles, then applies them on top of what it returned,
-// so a change made during the read is not lost. A failed read releases them too.
+// so a change made during the read is not lost.
+// A failed read releases them too, or later changes to that list would never show.
 const holdDuringRead = <R,>(
   read: Promise<R[]> | undefined,
   loaded: (records: R[]) => Change,
@@ -62,8 +63,8 @@ const holdDuringRead = <R,>(
   read?.then(
     (records) => release(loaded(records)),
     (error: unknown) => {
-      failed(error)
       release()
+      failed(error)
     }
   )
 
@@ -274,12 +275,14 @@ export const OpenIDCredentialRecordProvider: React.FC<PropsWithChildren<OpenIDCr
     const stop = () => {
       active = false
     }
-    const readFailed = (error: unknown) =>
+    const readFailed = (error: unknown) => {
+      if (!active) return
       loggerRef.current.error('[OpenIDCredentialRecordProvider] Failed to read stored credentials', {
         errorName: errorName(error),
       })
+    }
 
-    // The reads settle after this effect returns, so the listeners below miss nothing.
+    // Nothing else runs before the listeners below are added, so no change falls between them and the reads.
     const changeW3c = holdDuringRead(
       agent.w3cCredentials?.getAll(),
       (w3cCredentialRecords) => (prev) => ({
