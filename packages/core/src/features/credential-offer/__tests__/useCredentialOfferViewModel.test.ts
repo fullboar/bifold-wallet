@@ -24,7 +24,8 @@ jest.mock('../../../container-api', () => ({
 }))
 
 let mockLanguage = 'en'
-const mockTranslate = (key: string) => key
+const translateToKey = (key: string) => key
+let mockTranslate = translateToKey
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: mockTranslate, i18n: { language: mockLanguage } }),
 }))
@@ -183,6 +184,7 @@ describe('useCredentialOfferViewModel', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockLanguage = 'en'
+    mockTranslate = translateToKey
     current = offer()
     contact = connection('Faber College')
     logger = new MockLogger()
@@ -425,17 +427,18 @@ describe('useCredentialOfferViewModel', () => {
       expect(services.declineOffer).not.toHaveBeenCalled()
     })
 
-    test('looks the connection up, declines, reports the problem, closes, then reports declined', async () => {
+    test('declines, looks the connection up, closes, reports declined, then reports the problem', async () => {
       services.findConnection.mockResolvedValue(contact)
       const hook = await mount()
 
       await decline(hook)
+      await settle()
 
       expect(services.findConnection.mock.calls).toEqual([['the-connection']])
       expect(services.declineOffer.mock.calls).toEqual([['offer']])
       expect(services.sendProblemReport.mock.calls).toEqual([['offer', 'CredentialOffer.Declined']])
       expect(onDeclined.mock.calls).toEqual([[result]])
-      const order = [services.findConnection, services.declineOffer, services.sendProblemReport, onDeclined].map(
+      const order = [services.declineOffer, services.findConnection, onDeclined, services.sendProblemReport].map(
         (call) => call.mock.invocationCallOrder[0]
       )
       expect(order).toEqual([...order].sort((a, b) => a - b))
@@ -477,22 +480,19 @@ describe('useCredentialOfferViewModel', () => {
       expectNoOutcome()
     })
 
-    // The problem report case pins #32.
-    test.each([
-      ['findConnection', 0, 0],
-      ['declineOffer', 1, 0],
-      ['sendProblemReport', 1, 1],
-    ] as const)('reports a rejected %s once as 1025, and stays open', async (failing, declines, reports) => {
+    test('reports a rejected declineOffer once as 1025, stays open, and tells the issuer nothing', async () => {
       services.findConnection.mockResolvedValue(contact)
-      services[failing].mockRejectedValue(new Error(`${failing} failed`))
+      services.declineOffer.mockRejectedValue(new Error('declineOffer failed'))
       const hook = await mount()
 
       await decline(hook)
+      await settle()
 
-      expectOneFailure('decline', `${failing} failed`)
+      expectOneFailure('decline', 'declineOffer failed')
       expectNoOutcome()
-      expect(services.declineOffer).toHaveBeenCalledTimes(declines)
-      expect(services.sendProblemReport).toHaveBeenCalledTimes(reports)
+      expect(services.declineOffer.mock.calls).toEqual([['offer']])
+      expect(services.findConnection).not.toHaveBeenCalled()
+      expect(services.sendProblemReport).not.toHaveBeenCalled()
       expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
     })
 
@@ -509,29 +509,185 @@ describe('useCredentialOfferViewModel', () => {
       expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
     })
 
-    // Pins #32 and #108: the record is already declined, so the retry can't work.
-    test('stays open and tries the decline again when the report rejects after the record moved on', async () => {
-      const report = deferred()
+    const expectDeclined = (hook: Hook) => {
+      expect(onDeclined.mock.calls).toEqual([[result]])
+      expect(onFailed).not.toHaveBeenCalled()
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+    }
+
+    const report = [['offer', 'CredentialOffer.Declined']]
+    const notTold = 'Failed to tell the issuer the offer was declined'
+    const otherLevels = () => [
+      logger.test,
+      logger.trace,
+      logger.debug,
+      logger.info,
+      logger.error,
+      logger.fatal,
+      logger.report,
+    ]
+    const throwing = () => {
+      throw new Error('private detail')
+    }
+
+    test.each([
+      ['lookup that rejects', () => services.findConnection.mockRejectedValue(new Error('private detail')), []],
+      ['lookup that throws', () => services.findConnection.mockImplementation(throwing), []],
+      ['report that rejects', () => services.sendProblemReport.mockRejectedValue(new Error('private detail')), report],
+      ['report that throws', () => services.sendProblemReport.mockImplementation(throwing), report],
+      [
+        'translation that throws',
+        () => {
+          mockTranslate = (key) => (key === 'CredentialOffer.Declined' ? throwing() : key)
+        },
+        [],
+      ],
+    ])('logs only the class of a %s, and the offer is still declined', async (_, arrange, reports) => {
       services.findConnection.mockResolvedValue(contact)
-      services.sendProblemReport.mockReturnValueOnce(report.promise)
+      arrange()
+      const hook = await mount()
+
+      await decline(hook)
+      await settle()
+
+      expectDeclined(hook)
+      expect(services.declineOffer.mock.calls).toEqual([['offer']])
+      expect(services.findConnection.mock.calls).toEqual([['the-connection']])
+      expect(services.sendProblemReport.mock.calls).toEqual(reports)
+      expect(logger.warn.mock.calls).toEqual([[notTold, { errorName: 'Error' }]])
+      otherLevels().forEach((level) => expect(level).not.toHaveBeenCalled())
+    })
+
+    test('logs the class of an Error subclass', async () => {
+      class LookupError extends Error {}
+      services.findConnection.mockRejectedValue(new LookupError('private detail'))
+      const hook = await mount()
+
+      await decline(hook)
+      await settle()
+
+      expect(logger.warn.mock.calls).toEqual([[notTold, { errorName: 'LookupError' }]])
+    })
+
+    // A later render's services, so a test can tell them from the ones Confirm was pressed with.
+    const moveOn = async (hook: Hook) => {
+      const later = { ...services, findConnection: jest.fn(), sendProblemReport: jest.fn() }
+      current = offer({ id: 'next-offer', connectionId: 'next-connection' })
+      await update(hook, { credentialId: 'next-offer', services: later })
+      return later
+    }
+
+    test('does not wait for the lookup', async () => {
+      const lookup = deferred<unknown>()
+      services.findConnection.mockReturnValue(lookup.promise)
+      const hook = await mount()
+      toggleDecline(hook)
+      let settled = false
+
+      await act(async () => {
+        hook.result.current.handleConfirmDecline().then(() => {
+          settled = true
+        })
+      })
+
+      expect(settled).toBe(true)
+      expectDeclined(hook)
+      expect(services.findConnection.mock.calls).toEqual([['the-connection']])
+      expect(services.sendProblemReport).not.toHaveBeenCalled()
+
+      const later = await moveOn(hook)
+      await act(async () => lookup.resolve(contact))
+
+      expect(services.sendProblemReport.mock.calls).toEqual(report)
+      expect(later.findConnection).not.toHaveBeenCalled()
+      expect(later.sendProblemReport).not.toHaveBeenCalled()
+      expect(onDeclined).toHaveBeenCalledTimes(1)
+    })
+
+    test('starts nothing until the decline resolves', async () => {
+      const call = deferred()
+      services.declineOffer.mockReturnValue(call.promise)
+      services.findConnection.mockResolvedValue(contact)
       const hook = await mount()
       toggleDecline(hook)
       const [running] = await start(hook.result.current.handleConfirmDecline)
+      const later = await moveOn(hook)
 
-      current = offer({ state: DidCommCredentialState.Declined })
-      await update(hook)
+      expect(services.declineOffer.mock.calls).toEqual([['offer']])
+      expect(services.findConnection).not.toHaveBeenCalled()
+      expect(services.sendProblemReport).not.toHaveBeenCalled()
+      expectNoOutcome()
+      expect(onFailed).not.toHaveBeenCalled()
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+
       await act(async () => {
-        report.reject(new Error('report failed'))
+        call.resolve()
         await running
       })
 
-      expectOneFailure('decline', 'report failed')
-      expectNoOutcome()
-      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+      expectDeclined(hook)
+      expect(services.findConnection.mock.calls).toEqual([['the-connection']])
+      expect(services.sendProblemReport.mock.calls).toEqual(report)
+      expect(later.findConnection).not.toHaveBeenCalled()
+      expect(later.sendProblemReport).not.toHaveBeenCalled()
+      const order = [services.findConnection, onDeclined, services.sendProblemReport].map(
+        (mock) => mock.mock.invocationCallOrder[0]
+      )
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+    })
 
-      await confirmDecline(hook)
+    test('logs a report that rejects after the screen has moved on, and reports nothing more', async () => {
+      const sending = deferred()
+      services.findConnection.mockResolvedValue(contact)
+      services.sendProblemReport.mockReturnValue(sending.promise)
+      const hook = await mount()
+      toggleDecline(hook)
 
-      expect(services.declineOffer).toHaveBeenCalledTimes(2)
+      // Not awaited, so a handler that waits for the report fails here and doesn't hang the tests after it.
+      await start(hook.result.current.handleConfirmDecline)
+
+      expectDeclined(hook)
+      expect(services.sendProblemReport.mock.calls).toEqual(report)
+      expect(logger.warn).not.toHaveBeenCalled()
+
+      const laterLogger = new MockLogger()
+      jest.mocked(useServices).mockReturnValue([laterLogger] as never)
+      current = offer({ state: DidCommCredentialState.Declined })
+      await update(hook)
+      await act(async () => sending.reject(new Error('report failed')))
+
+      expect(logger.warn.mock.calls).toEqual([[notTold, { errorName: 'Error' }]])
+      expect(laterLogger.warn).not.toHaveBeenCalled()
+      expect(onDeclined).toHaveBeenCalledTimes(1)
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test.each([
+      ['findConnection', [['the-connection']]],
+      ['sendProblemReport', report],
+    ] as const)('uses the %s it was last given, when nothing else has changed', async (name, calls) => {
+      services.findConnection.mockResolvedValue(contact)
+      const hook = await mount()
+      const next = jest.fn().mockResolvedValue(contact)
+      await update(hook, { services: { ...services, [name]: next } })
+
+      await decline(hook)
+      await settle()
+
+      expect(next.mock.calls).toEqual(calls)
+      expect(services[name]).not.toHaveBeenCalled()
+    })
+
+    test('words the report with the translation it was last given, when nothing else has changed', async () => {
+      services.findConnection.mockResolvedValue(contact)
+      const hook = await mount()
+      mockTranslate = (key) => `later ${key}`
+      await update(hook)
+
+      await decline(hook)
+      await settle()
+
+      expect(services.sendProblemReport.mock.calls).toEqual([['offer', 'later CredentialOffer.Declined']])
     })
 
     test.each([
@@ -562,6 +718,7 @@ describe('useCredentialOfferViewModel', () => {
       onDeclined.mockImplementation(() => {
         throw new Error('bug in the app')
       })
+      services.findConnection.mockResolvedValue(contact)
       const hook = await mount()
       toggleDecline(hook)
 
@@ -569,8 +726,11 @@ describe('useCredentialOfferViewModel', () => {
         await expect(hook.result.current.handleConfirmDecline()).rejects.toThrow('bug in the app')
       })
 
+      await settle()
+
       expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
       expect(onFailed).not.toHaveBeenCalled()
+      expect(services.sendProblemReport.mock.calls).toEqual(report)
     })
   })
 
@@ -617,6 +777,7 @@ describe('useCredentialOfferViewModel', () => {
 
       await accept(hook)
       await decline(hook)
+      await settle()
 
       expect(next.checkNetwork).toHaveBeenCalledTimes(1)
       expect(next.services.acceptOffer).toHaveBeenCalledTimes(1)
@@ -658,22 +819,34 @@ describe('useCredentialOfferViewModel', () => {
     })
 
     test.each([
-      ['handleAccept', 'acceptOffer', () => onAccepted],
-      ['handleConfirmDecline', 'declineOffer', () => onDeclined],
-    ] as const)('%s still reports when the feature is removed during the call', async (handler, service, report) => {
-      const call = deferred()
-      services[service].mockReturnValue(call.promise)
-      const hook = await mount()
-      const [running] = await start(hook.result.current[handler])
+      ['handleAccept', 'acceptOffer', () => onAccepted, { lookups: [], problemReports: [] }],
+      [
+        'handleConfirmDecline',
+        'declineOffer',
+        () => onDeclined,
+        { lookups: [['the-connection']], problemReports: [['offer', 'CredentialOffer.Declined']] },
+      ],
+    ] as const)(
+      '%s still reports when the feature is removed during the call',
+      async (handler, service, report, { lookups, problemReports }) => {
+        const call = deferred()
+        services[service].mockReturnValue(call.promise)
+        services.findConnection.mockResolvedValue(contact)
+        const hook = await mount()
+        const [running] = await start(hook.result.current[handler])
 
-      hook.unmount()
-      await act(async () => {
-        call.resolve()
-        await running
-      })
+        hook.unmount()
+        expect(services.findConnection).not.toHaveBeenCalled()
+        await act(async () => {
+          call.resolve()
+          await running
+        })
 
-      expect(report().mock.calls).toEqual([[result]])
-    })
+        expect(report().mock.calls).toEqual([[result]])
+        expect(services.findConnection.mock.calls).toEqual(lookups)
+        expect(services.sendProblemReport.mock.calls).toEqual(problemReports)
+      }
+    )
 
     test.each([
       ['handleAccept', 'acceptOffer', () => onAccepted],
