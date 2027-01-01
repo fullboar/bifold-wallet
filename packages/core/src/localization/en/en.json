@@ -162,6 +162,8 @@
     "Message1049": "There was a problem while attempting to change your PIN.",
     "Title1050": "Unable to access biometrics",
     "Message1050": "There was a problem while attempting to access this device' biometrics",
+    "Title1051": "Unable to show credential offer.",
+    "Message1051": "There was a problem while preparing the credential offer. You can decline it, or leave and open it again later.",
     "GenericError": {
       "Title": "Something went wrong",
       "Message": "There was an unexpected error, please try again later."

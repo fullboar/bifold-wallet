@@ -86,6 +86,7 @@ describe('CredentialOfferScreen', () => {
     jest.mocked(useCredentialOfferViewModel).mockReturnValue({
       credential,
       isLoading: false,
+      isPrepared: true,
       fields: [],
       contactName: 'Faber College',
       headerContactName: 'Header Name',
@@ -137,8 +138,8 @@ describe('CredentialOfferScreen', () => {
   })
 
   test.each([
-    ['while loading', { isLoading: true }, false, true],
-    ['without a record while loading', { credential: undefined, isLoading: true }, false, true],
+    ['while loading', { isLoading: true, isPrepared: false }, false, true],
+    ['without a record while loading', { credential: undefined, isLoading: true, isPrepared: false }, false, true],
     ['without a record once loaded', { credential: undefined }, false, false],
     ['once loaded with a record', {}, true, false],
   ])('%s, draws the card: %s', (_, state, card, loading) => {
