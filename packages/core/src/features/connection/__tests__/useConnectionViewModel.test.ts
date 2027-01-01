@@ -8,6 +8,7 @@ import {
   DidCommOutOfBandRecord,
 } from '@credo-ts/didcomm'
 import { act, renderHook } from '@testing-library/react-native'
+import { useLayoutEffect } from 'react'
 import { inspect } from 'util'
 
 import { TOKENS, useServices } from '../../../container-api'
@@ -390,6 +391,167 @@ describe('useConnectionViewModel', () => {
     expect(reported()).toEqual([['onCancelled', { connectionId: connection.id, goalCode: OFFER }]])
     expect(result.current.isLoading).toBe(false)
   })
+
+  test.each([
+    ['while connecting', { workflowInProgress: false }],
+    ['after a ready, while a workflow runs', { notifications: list(offer('matched')), workflowInProgress: true }],
+  ])('a cancel %s is reported once, and no cancel or timeout follows it', async (_, over) => {
+    const { result, rerender } = await open(over)
+
+    act(() => {
+      result.current.handleCancel()
+      result.current.handleCancel()
+      result.current.handleTimedOut!()
+    })
+
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: over.workflowInProgress })
+
+    rerender(args({ ...over, workflowInProgress: false }))
+
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: false })
+
+    rerender(args({ ...over, workflowInProgress: true }))
+    act(() => result.current.handleCancel())
+    act(() => result.current.handleTimedOut!())
+
+    expect(actions.onCancelled.mock.calls).toEqual([[{ connectionId: connection.id, goalCode: OFFER }]])
+    expect(actions.onTimedOut).not.toHaveBeenCalled()
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: true })
+  })
+
+  test('a cancel or a timeout made while onCancelled runs is not reported', async () => {
+    const { result } = await open({ notifications: list(offer('matched')), workflowInProgress: true })
+    actions.onCancelled.mockImplementationOnce(() => {
+      result.current.handleCancel()
+      result.current.handleTimedOut!()
+    })
+
+    act(() => result.current.handleCancel())
+
+    expect(actions.onCancelled.mock.calls).toEqual([[{ connectionId: connection.id, goalCode: OFFER }]])
+    expect(actions.onTimedOut).not.toHaveBeenCalled()
+  })
+
+  test('after connected, no cancel or timeout is reported and a workflow shows no loading', async () => {
+    findOutOfBandRecord.mockResolvedValue(invitation({}))
+    const { result, rerender } = await open({ workflowInProgress: true })
+
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: true })
+
+    act(() => result.current.handleCancel())
+    act(() => result.current.handleTimedOut!())
+    rerender(args())
+
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: false })
+
+    rerender(args({ workflowInProgress: true }))
+
+    expect(reported()).toEqual([['onConnected', { connectionId: connection.id, goalCode: undefined }]])
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: true })
+  })
+
+  test('a cancel or a timeout made while onConnected runs is not reported', async () => {
+    findOutOfBandRecord.mockResolvedValue(invitation({}))
+    const hook = renderHook((props: ConnectionViewModelArgs) => useConnectionViewModel(props), {
+      initialProps: args({
+        onConnected: actions.onConnected.mockImplementation(() => {
+          hook.result.current.handleCancel()
+          hook.result.current.handleTimedOut!()
+        }),
+      }),
+    })
+    await settle()
+
+    expect(reported()).toEqual([['onConnected', { connectionId: connection.id, goalCode: undefined }]])
+  })
+
+  test.each([
+    ['the connection', undefined],
+    ['the offer', OFFER],
+  ])('a cancel made once %s is rendered, and before its effects run, is the only action', async (_, goalCode) => {
+    findOutOfBandRecord.mockResolvedValue(invitation({ goalCode }))
+    listConnections.mockResolvedValue([])
+    useListed()
+    const { result, rerender } = renderHook(
+      ({ isPressed, ...props }: ConnectionViewModelArgs & { isPressed?: boolean }) => {
+        const viewModel = useConnectionViewModel(props)
+        const { handleCancel } = viewModel
+        useLayoutEffect(() => {
+          if (isPressed) {
+            handleCancel()
+          }
+        }, [isPressed, handleCancel])
+
+        return viewModel
+      },
+      { initialProps: args() }
+    )
+    await settle()
+
+    expect(reported()).toEqual([])
+
+    useListed(connection)
+    rerender({ ...args({ notifications: list(offer('matched')) }), isPressed: true })
+    await settle()
+
+    expect(reported()).toEqual([['onCancelled', { connectionId: connection.id, goalCode }]])
+    expect(result.current).toMatchObject({ isLoading: false, isOfferReady: false })
+  })
+
+  test('after a ready, each timeout is reported until the cancel', async () => {
+    const info = { connectionId: connection.id, goalCode: OFFER }
+    const { result } = await open({ notifications: list(offer('matched')), workflowInProgress: true })
+
+    act(() => result.current.handleTimedOut!())
+    act(() => result.current.handleTimedOut!())
+
+    expect(result.current).toMatchObject({ isLoading: true, isBlank: false })
+    expect(reported()).toEqual([
+      ['onOfferReady', { ...info, credentialId: 'matched' }],
+      ['onTimedOut', info],
+      ['onTimedOut', info],
+    ])
+
+    act(() => result.current.handleCancel())
+    act(() => result.current.handleTimedOut!())
+
+    expect(reported()).toEqual([
+      ['onOfferReady', { ...info, credentialId: 'matched' }],
+      ['onCancelled', info],
+      ['onTimedOut', info],
+      ['onTimedOut', info],
+    ])
+  })
+
+  test.each([
+    ['a cancel', 'credentialId', OFFER, 'onCancelled', 'onOfferReady', 2],
+    ['a cancel', 'proofId', OFFER, 'onCancelled', 'onProofRequestReady', 2],
+    ['connected', 'credentialId', undefined, 'onConnected', 'onOfferReady', 1],
+    ['connected', 'proofId', undefined, 'onConnected', 'onProofRequestReady', 1],
+  ] as const)(
+    'after %s, a later %s is reported, and a workflow then loads until one cancel',
+    async (_, idName, goalCode, first, ready, cancels) => {
+      findOutOfBandRecord.mockResolvedValue(invitation({ goalCode }))
+      const info = { connectionId: connection.id, goalCode }
+      const { result, rerender } = await open()
+      const { handleCancel, handleTimedOut } = result.current
+      act(() => result.current.handleCancel())
+
+      expect(reported()).toEqual([[first, info]])
+
+      rerender(args({ [idName]: 'from-the-route', workflowInProgress: true }))
+      await settle()
+
+      expect(result.current).toMatchObject({ isLoading: true, isBlank: false, handleCancel, handleTimedOut })
+
+      act(() => result.current.handleCancel())
+      act(() => result.current.handleCancel())
+
+      expect(actions[ready].mock.calls).toEqual([[{ [idName]: 'from-the-route' }]])
+      expect(actions.onCancelled.mock.calls).toEqual(Array(cancels).fill([info]))
+      expect(result.current).toMatchObject({ isLoading: false, isBlank: true })
+    }
+  )
 
   test('has no timeout handler without onTimedOut', async () => {
     const { result } = await open({ onTimedOut: undefined })
