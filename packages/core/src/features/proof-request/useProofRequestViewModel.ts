@@ -16,6 +16,7 @@ import {
   getCredentialFields,
   getShareBlockers,
   hasMatchForEveryItem,
+  hasRecordForEveryDescriptor,
   isShareBlocked,
   ShareBlockers,
 } from '../../state/proof-request/rules'
@@ -174,13 +175,13 @@ const useShareBlock = (
   {
     retrievedCredentials,
     activeCredentials,
+    descriptorMetadata,
     hasRevocationOffense,
-    hasRecordForEveryDescriptor,
   }: {
     retrievedCredentials: AnonCredsCredentialsForProofRequest | undefined
     activeCredentials: ProofCredentialItems[]
+    descriptorMetadata: CredentialDataForProof['descriptorMetadata']
     hasRevocationOffense: boolean
-    hasRecordForEveryDescriptor: boolean
   }
 ) => {
   const { t } = useTranslation()
@@ -189,7 +190,8 @@ const useShareBlock = (
   const handleHideShareBlockedDetails = useCallback(() => setShareBlockedDetailsVisible(false), [])
 
   const blockers = getShareBlockers({
-    hasMatchForEveryItem: hasMatchForEveryItem(retrievedCredentials) && hasRecordForEveryDescriptor,
+    hasMatchForEveryItem:
+      hasMatchForEveryItem(retrievedCredentials) && hasRecordForEveryDescriptor(descriptorMetadata, activeCredentials),
     arePredicatesSatisfied: arePredicatesSatisfied(activeCredentials, getCredentialFields(retrievedCredentials)),
     hasRevocationOffense,
     proofState,

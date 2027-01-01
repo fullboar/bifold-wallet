@@ -15,7 +15,6 @@ import {
   getCredentialsByOwnership,
   getReplyChoices,
   getUnitsOnCard,
-  hasRecordForEveryDescriptor,
   hasRevocationOffense,
   RequestUnit,
 } from '../../state/proof-request/rules'
@@ -35,7 +34,6 @@ const NOTHING_SHOWN = {
   missingCredentials: [] as ProofCredentialItems[],
   hasRevocationOffense: false,
   descriptorMetadata: undefined,
-  hasRecordForEveryDescriptor: true,
 }
 
 const deriveShown = (shown: ShownResult | undefined, choices: CredentialChoices) => {
@@ -50,7 +48,6 @@ const deriveShown = (shown: ShownResult | undefined, choices: CredentialChoices)
     getAssignedCard(item, assignment)
   )
   const { userCredentials, missingCredentials } = getCredentialsByOwnership(activeCredentials, fullCredentials)
-  const assignedRecords = getAssignedRecords(descriptorMetadata, units)
 
   return {
     units,
@@ -63,8 +60,7 @@ const deriveShown = (shown: ShownResult | undefined, choices: CredentialChoices)
       checkedIds,
       getActiveCredentials(groupedProof, checkedIds)
     ),
-    descriptorMetadata: assignedRecords,
-    hasRecordForEveryDescriptor: hasRecordForEveryDescriptor(assignedRecords, activeCredentials),
+    descriptorMetadata: getAssignedRecords(descriptorMetadata, units),
   }
 }
 
@@ -210,7 +206,6 @@ export const useCredentialsForRequest = ({
     activeCredentials: current.activeCredentials,
     descriptorMetadata: current.descriptorMetadata,
     hasRevocationOffense: current.hasRevocationOffense,
-    hasRecordForEveryDescriptor: current.hasRecordForEveryDescriptor,
     missingCards,
     heldCards,
   }
