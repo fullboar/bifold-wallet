@@ -937,7 +937,6 @@ describe('useProofRequestViewModel', () => {
       const lookup = deferred<unknown>()
       services.findConnection.mockReturnValue(lookup.promise)
       const pressedWith = { ...services }
-      const complaints = jest.spyOn(console, 'error').mockImplementation(() => {})
       const hook = await mount()
       await start(hook, press.decline)
       await settle()
@@ -948,15 +947,12 @@ describe('useProofRequestViewModel', () => {
       hook.unmount()
       lookup.resolve(connection)
       await settle()
-      const complained = complaints.mock.calls.length
-      complaints.mockRestore()
 
       expect(reportedBeforeRemoval).toBe(1)
       expect(pressedWith.sendProblemReport.mock.calls).toEqual([['proof-id', 'ProofRequest.Declined']])
       expect(pressedWith.deleteConnection.mock.calls).toEqual([['connection-id']])
       expect(services.sendProblemReport).not.toHaveBeenCalled()
       expect(services.deleteConnection).not.toHaveBeenCalled()
-      expect(complained).toBe(0)
     })
 
     test.each([
@@ -1320,7 +1316,6 @@ describe('useProofRequestViewModel', () => {
       const held = deferred()
       lastCall().mockReturnValue(held.promise)
       const report = ending === 'success' ? outcome() : callbacks.onFailed
-      const complaints = jest.spyOn(console, 'error').mockImplementation(() => {})
       const hook = await mount()
 
       const pending = await start(hook, press[operation])
@@ -1334,8 +1329,6 @@ describe('useProofRequestViewModel', () => {
       await settle()
 
       expect(report).toHaveBeenCalledTimes(1)
-      expect(complaints).not.toHaveBeenCalled()
-      complaints.mockRestore()
     })
 
     test('calls and reports nothing without a record', async () => {

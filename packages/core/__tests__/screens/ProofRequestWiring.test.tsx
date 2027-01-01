@@ -1162,14 +1162,13 @@ describe('what the proof request screen is wired to', () => {
     })
 
     test.each([
-      { name: 'a share', code: 1027, call: acceptRequest, start: (tree: RenderAPI) => press(tree, 'Share'), homes: 1 },
-      { name: 'a decline', code: 1028, call: declineRequest, start: confirmDecline, homes: 1 },
+      { name: 'a share', code: 1027, call: acceptRequest, start: (tree: RenderAPI) => press(tree, 'Share') },
+      { name: 'a decline', code: 1028, call: declineRequest, start: confirmDecline },
       {
         name: 'a cancel',
         code: 1028,
         call: declineRequest,
         start: (tree: RenderAPI) => press(tree, 'Cancel'),
-        homes: 1,
       },
       {
         name: 'a share that throws a BifoldError',
@@ -1177,9 +1176,8 @@ describe('what the proof request screen is wired to', () => {
         thrown: new BifoldError('title', 'description', 'message', 2000),
         call: acceptRequest,
         start: (tree: RenderAPI) => press(tree, 'Share'),
-        homes: 1,
       },
-    ])('$name after the record went emits its error, then 1034', async ({ name, code, thrown, call, start, homes }) => {
+    ])('$name after the record went emits its error, then 1034', async ({ name, code, thrown, call, start }) => {
       const held = deferred<never>()
       call.mockReturnValue(held.promise)
       if (name === 'a cancel') {
@@ -1197,7 +1195,7 @@ describe('what the proof request screen is wired to', () => {
 
       await expectNowAndLater(() => {
         expect(errorCodes()).toEqual([code, 1034])
-        expect(propParentNavigate().mock.calls).toEqual(Array(homes).fill(home))
+        expect(propParentNavigate().mock.calls).toEqual([home])
         expect(hookParentNavigate).not.toHaveBeenCalled()
       })
     })
@@ -1338,7 +1336,6 @@ describe('what the proof request screen is wired to', () => {
       call: acceptRequest,
       start: (tree: RenderAPI) => press(tree, 'Share'),
       later: DidCommProofState.PresentationSent,
-      failure: undefined,
       type: HistoryCardType.InformationSent,
     },
     {
@@ -1346,16 +1343,15 @@ describe('what the proof request screen is wired to', () => {
       call: declineRequest,
       start: confirmDecline,
       later: DidCommProofState.Declined,
-      failure: undefined,
       type: HistoryCardType.InformationNotSent,
     },
   ])(
     '$outcome is written to history with the record and name held at the press',
-    async ({ call, start, later, failure, type }) => {
+    async ({ call, start, later, type }) => {
       let finish!: () => void
       call.mockReturnValue(
-        new Promise<never>((resolve, reject) => {
-          finish = () => (failure ? reject(failure) : resolve(undefined as never))
+        new Promise<never>((resolve) => {
+          finish = () => resolve(undefined as never)
         })
       )
       const tree = await mount()
