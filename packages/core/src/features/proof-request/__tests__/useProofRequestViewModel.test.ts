@@ -1247,21 +1247,23 @@ describe('useProofRequestViewModel', () => {
       expect(logger.warn).not.toHaveBeenCalled()
     })
 
-    test.each(['paint-old', 'library'])(
-      'ignores a reply of %s to a question asked after the request has finished',
-      async (credentialId) => {
-        const hook = await mount()
-        await moveTo(hook, Done)
-        act(() => ask(hook.result.current))
-        expect(callbacks.onChooseCredential).toHaveBeenCalledTimes(1)
+    test.each([
+      ['paint-old', Done],
+      ['library', Done],
+      ['paint-old', Declined],
+      ['paint-old', Abandoned],
+    ])('ignores a reply of %s to a question asked after the request is %s', async (credentialId, state) => {
+      const hook = await mount()
+      await moveTo(hook, state)
+      act(() => ask(hook.result.current))
+      expect(callbacks.onChooseCredential).toHaveBeenCalledTimes(1)
 
-        reply.resolve({ status: 'chosen', credentialId })
-        await settle()
+      reply.resolve({ status: 'chosen', credentialId })
+      await settle()
 
-        expect(heldIds(hook)).toEqual(['paint-new', 'library'])
-        expect(logger.warn).not.toHaveBeenCalled()
-      }
-    )
+      expect(heldIds(hook)).toEqual(['paint-new', 'library'])
+      expect(logger.warn).not.toHaveBeenCalled()
+    })
 
     // Outside act, so that passive effects run after the reply's handler, as they can on a device.
     test('ignores a reply that lands in the commit that finishes the request', async () => {
@@ -1307,6 +1309,28 @@ describe('useProofRequestViewModel', () => {
       await rerender(hook)
 
       expect(heldIds(hook)).toEqual(['paint-old', 'library'])
+    })
+
+    test('ignores a reply to a question that the end of the exchange closed', async () => {
+      const hook = await mount()
+      act(() => ask(hook.result.current))
+      await moveTo(hook, Abandoned)
+      await moveTo(hook, RequestReceived)
+
+      await answer()
+
+      expect(heldIds(hook)).toEqual(['paint-new', 'library'])
+    })
+
+    test('ignores a rejection of a question that the end of the exchange closed', async () => {
+      const hook = await mount()
+      act(() => ask(hook.result.current))
+      await moveTo(hook, Abandoned)
+
+      reply.reject(new Error(marker))
+      await settle()
+
+      expect(logger.warn).not.toHaveBeenCalled()
     })
 
     test('ignores the reply to an older question', async () => {
