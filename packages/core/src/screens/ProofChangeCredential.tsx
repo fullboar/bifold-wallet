@@ -1,5 +1,5 @@
 import { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback, useMemo } from 'react'
+import React, { useCallback, useMemo, useRef } from 'react'
 import { DeviceEventEmitter } from 'react-native'
 
 import { EventTypes } from '../constants'
@@ -18,8 +18,14 @@ const ProofChangeCredential: React.FC<ProofChangeProps> = ({ route, navigation }
   const getCredentialsForRequest = useFindCredentialsForProof()
   const services = useMemo(() => ({ getCredentialsForRequest }), [getCredentialsForRequest])
 
+  // A ref, because a second tap can come before the next render, and a second `goBack` closes the screen below.
+  const hasChosen = useRef(false)
   const onChosen = useCallback(
     (credentialId: string) => {
+      if (hasChosen.current) {
+        return
+      }
+      hasChosen.current = true
       onCredChange(credentialId)
       navigation.goBack()
     },

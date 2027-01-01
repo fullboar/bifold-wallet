@@ -364,8 +364,7 @@ describe('the proof request with the credential picker open', () => {
     expectNothingSent()
   })
 
-  // Pins #175: the second tap's "go back" takes the proof request away.
-  test('a second tap before the first is drawn leaves the proof request for Home', async () => {
+  test('a second tap before the first is drawn closes only the picker', async () => {
     const tree = await mount()
     const before = shown(tree)
     await openPicker(tree)
@@ -378,11 +377,11 @@ describe('the proof request with the credential picker open', () => {
     })
     await moved()
 
-    expect(actions).toEqual([{ type: 'GO_BACK' }, { type: 'GO_BACK' }])
-    expectHome(tree)
+    expect(actions).toEqual([{ type: 'GO_BACK' }])
+    expectRequestOnTop(tree)
+    const swapped: Record<string, string> = { 'Paint New': 'Paint Old', green: 'blue' }
+    expect(shown(tree)).toEqual(before.map((text) => swapped[text] ?? text))
     expectNothingSent()
-    await openRequest()
-    expect(shown(tree)).toEqual(before)
   })
 
   // The stack navigator stops a closing card from taking touches.
