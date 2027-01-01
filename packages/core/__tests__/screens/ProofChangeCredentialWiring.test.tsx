@@ -281,6 +281,7 @@ describe('what the credential picker is wired to', () => {
     wallet = { records: paintWallet() }
     await rerender(tree)
     expectLoading(tree)
+    expect(listed(tree)).toEqual(['paint-new', 'paint-old'])
     expect(errors.errors).toEqual([])
 
     held.reject(new Error('the store is closed'))

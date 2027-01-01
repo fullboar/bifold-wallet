@@ -66,12 +66,18 @@ describe('CredentialPickerScreen', () => {
     expect(jest.mocked(useCredentialPickerViewModel).mock.calls).toEqual([[props]])
   })
 
-  test('shows the loading animation, and no text, while loading', () => {
+  test('shows the loading animation, and no text, while loading, with cards that still answer', () => {
     const tree = mount(true)
 
     expect(tree.queryByTestId(testIdWithKey('RecordLoading'))).not.toBeNull()
     expect(tree.queryByText('ProofRequest.MultipleCredentials')).toBeNull()
     expect(tree.queryByText('ProofRequest.NoCredentialsToChoose')).toBeNull()
+    expect(touchable(tree, 'paint-new')).toBeTruthy()
+
+    fireEvent.press(touchable(tree, 'paint-old'))
+
+    expect(cards[1].handleChoose).toHaveBeenCalledTimes(1)
+    expect(cards[0].handleChoose).not.toHaveBeenCalled()
   })
 
   test('shows the text, and no animation, once loaded with cards', () => {
