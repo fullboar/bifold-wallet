@@ -19,7 +19,7 @@ export type CredentialOfferAcceptViewProps = CredentialOfferAcceptViewModelArgs 
   animations: Pick<AnimatedComponents, 'CredentialAdded' | 'CredentialPending'>
 }
 
-const CredentialOfferAcceptView: React.FC<CredentialOfferAcceptViewProps> = ({ animations, ...args }) => {
+const CredentialOfferAcceptContent: React.FC<CredentialOfferAcceptViewProps> = ({ animations, ...args }) => {
   const { t } = useTranslation()
   const { isDelivered, isTakingTooLong, handleClose } = useCredentialOfferAcceptViewModel(args)
   const { ListItems } = useTheme()
@@ -111,5 +111,10 @@ const CredentialOfferAcceptView: React.FC<CredentialOfferAcceptViewProps> = ({ a
     </SafeAreaModal>
   )
 }
+
+// One mounting handles one offer, so another `credentialId` starts with a fresh screen.
+const CredentialOfferAcceptView: React.FC<CredentialOfferAcceptViewProps> = (props) => (
+  <CredentialOfferAcceptContent key={props.credentialId} {...props} />
+)
 
 export default CredentialOfferAcceptView

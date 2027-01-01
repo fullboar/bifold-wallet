@@ -29,21 +29,28 @@ import { HistoryCardType, HistoryRecord } from '../modules/history/types'
 type ConnectionProps = StackScreenProps<DeliveryStackParams, Screens.Connection>
 
 type ScreenState = {
+  invitationId?: string
   hasReported: boolean
   readyProofId?: string
   readyCredentialId?: string
   isStoppedByTimeout: boolean
 }
 
-type ScreenEvent = { readyProofId?: string; readyCredentialId?: string; isTimeout?: boolean }
+type ScreenEvent = { invitationId?: string; readyProofId?: string; readyCredentialId?: string; isTimeout?: boolean }
 
-const applyReport = (state: ScreenState, { isTimeout, ...event }: ScreenEvent): ScreenState => ({
-  ...state,
-  ...event,
-  hasReported: true,
-  // With nothing reported before it there is nothing left to show, so the logic is removed and stops matching.
-  isStoppedByTimeout: state.isStoppedByTimeout || (Boolean(isTimeout) && !state.hasReported),
-})
+const nothingReported: ScreenState = { hasReported: false, isStoppedByTimeout: false }
+
+const applyReport = (stored: ScreenState, { isTimeout, ...event }: ScreenEvent): ScreenState => {
+  const state = stored.invitationId === event.invitationId ? stored : nothingReported
+
+  return {
+    ...state,
+    ...event,
+    hasReported: true,
+    // With nothing reported before it there is nothing left to show, so the logic is removed and stops matching.
+    isStoppedByTimeout: state.isStoppedByTimeout || (Boolean(isTimeout) && !state.hasReported),
+  }
+}
 
 // History is for the connection the invitation created. A reused one carries another invitation's id.
 const findConnectionForHistory = async (
@@ -109,7 +116,9 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
 
   const { t } = useTranslation()
   const [attestationLoading, setAttestationLoading] = useState(false)
-  const [state, dispatch] = useReducer(applyReport, { hasReported: false, isStoppedByTimeout: false })
+  const [reports, dispatch] = useReducer(applyReport, nothingReported)
+  // The screen keeps what was reported per invitation, so every new invitation starts with a fresh screen.
+  const state = reports.invitationId === oobRecordId ? reports : nothingReported
 
   const logHistoryRecord = async (invitationId: string, info: ConnectionInfo) => {
     if (!historyEventsLogger.logConnection) {
@@ -158,10 +167,10 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
   const invitationsWithHistoryDecided = useRef(new Set<string>())
 
   const recordReport = useCallback((info: ConnectionInfo, event: ScreenEvent = {}) => {
-    dispatch(event)
+    const { oobRecordId: invitationId, logHistoryRecord: writeHistory } = latest.current
+    dispatch({ ...event, invitationId })
 
     // The first action for an invitation decides its history, so a later one can't add a second entry.
-    const { oobRecordId: invitationId, logHistoryRecord: writeHistory } = latest.current
     if (invitationId && !invitationsWithHistoryDecided.current.has(invitationId)) {
       invitationsWithHistoryDecided.current.add(invitationId)
       writeHistory(invitationId, info)
@@ -277,13 +286,17 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
     }
   }, [proofId, credentialId, navigation, t])
 
+  // Keyed by record id: one mounting handles one record.
   const readyRecord = () => {
-    if (state.readyProofId) {
-      return <ProofRequest proofId={proofId ?? state.readyProofId} navigation={navigation} />
+    const shownProofId = openedWithId ? proofId : state.readyProofId
+    const shownCredentialId = openedWithId ? credentialId : state.readyCredentialId
+
+    if (shownProofId) {
+      return <ProofRequest key={shownProofId} proofId={shownProofId} navigation={navigation} />
     }
 
-    if (state.readyCredentialId) {
-      return <CredentialOffer credentialId={credentialId ?? state.readyCredentialId} navigation={navigation} />
+    if (shownCredentialId) {
+      return <CredentialOffer key={shownCredentialId} credentialId={shownCredentialId} navigation={navigation} />
     }
   }
 

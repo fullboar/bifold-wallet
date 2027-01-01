@@ -76,6 +76,7 @@ export type CredentialOfferServices = {
 }
 
 export type CredentialOfferViewModelArgs = {
+  /** One mounting handles one offer. For another id, mount again: the default view does this with a key. */
   credentialId: string
   services: CredentialOfferServices
   /** Asked on each Accept press, after the record is found. On `false`, nothing happens and nothing is reported. */

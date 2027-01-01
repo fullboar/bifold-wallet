@@ -15,6 +15,7 @@ export type CredentialOfferAcceptActions = {
 
 export type CredentialOfferAcceptViewModelArgs = {
   visible: boolean
+  /** One mounting handles one offer. For another id, mount again: the default view does this with a key. */
   credentialId: string
   confirmationOnly?: boolean
   services: {
