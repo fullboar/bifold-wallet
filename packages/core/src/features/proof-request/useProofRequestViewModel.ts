@@ -22,6 +22,7 @@ import {
 import { CredentialErrors } from '../../types/credentials'
 import { CredentialDataForProof, ProofCredentialItems } from '../../types/proof-items'
 import { Failure } from '../failure'
+import type { ProofRequestAcceptActions } from '../proof-request-accept/useProofRequestAcceptViewModel'
 import { FindGoalCode } from '../useGoalCode'
 import { ResolveOcaBundle, useSensitiveAttributeWarning } from './useSensitiveAttributeWarning'
 
@@ -63,6 +64,8 @@ export type ProofRequestOutcomeActions = {
   /** The text holds credential values. Never log it. */
   onViewJson?: (json: string) => void
 }
+
+export type ProofRequestActions = ProofRequestOutcomeActions & ProofRequestAcceptActions
 
 export type ShareFormats = NonNullable<AcceptProofRequestOptions['proofFormats']>
 
