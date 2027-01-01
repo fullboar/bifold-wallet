@@ -1479,15 +1479,36 @@ describe('Connection screen wiring', () => {
       expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)], [historyFor(VERIFY)]])
     })
 
-    test('an id given later for the same invitation keeps the screen', async () => {
+    test.each([
+      [NO_GOAL, {}, 0, 'chat'],
+      [UNKNOWN, { config: REDIRECT }, 10_000, 'home'],
+    ])('is blank when it has no record (%#)', async (next, options, wait, move) => {
+      const { tree, setParams } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER)], ...options })
+      await settle()
+      expect(onScreen(tree)).toBe('offer an-offer')
+
+      setParams({ oobRecordId: next })
+      await settle(wait)
+
+      expect(onScreen(tree)).toBe('blank')
+      expect(trace).toEqual(['title Screens.CredentialOffer', move])
+    })
+
+    test('an id given later for the same invitation keeps its loading timer', async () => {
       const { tree, setParams } = open({ oobRecordId: UNKNOWN }, { config: REDIRECT })
+      await emit(Started)
       await settle(9_000)
 
       setParams({ oobRecordId: UNKNOWN, proofId: 'a-proof' })
-      await settle()
+      await settle(999)
+      expect(parent.navigate).not.toHaveBeenCalled()
 
-      expect(onScreen(tree)).toBe('proof a-proof')
+      await settle(1)
+      expect(parent.navigate.mock.calls).toEqual([HOME])
       expect(findOob.mock.calls).toEqual([[UNKNOWN]])
+
+      await emit(Completed)
+      expect(onScreen(tree)).toBe('proof a-proof')
     })
   })
 
