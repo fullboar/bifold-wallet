@@ -77,7 +77,7 @@ A wallet can also replace the offer or proof screen and keep Bifold's connection
 
 ## Keeping the old screen working
 
-When an existing screen is reworked, it stays exported under its current name and becomes a wrapper: it renders the new View, which calls the new ViewModel, and it turns each callback into the navigation the old screen used to do. There is one copy of the logic. The "Old-screen wrapper" columns in [`feature-actions.md`](feature-actions.md) say what that is for each pilot screen. Where two wrappers need the same navigation, see the one shared hook the [navigation guide](navigation.md#the-exception-lists) allows.
+When an existing screen is reworked, it stays exported under its current name and becomes a wrapper: it renders the new View, which calls the new ViewModel, and it turns each callback into the navigation the old screen used to do. There is one copy of the logic. The "Old-screen wrapper" columns in [`feature-actions.md`](feature-actions.md) say what that is for each pilot screen. Where two wrappers need the same navigation, the [navigation guide](navigation.md#the-exception-lists) names the shared hooks that are allowed.
 
 ## Container lookups
 
