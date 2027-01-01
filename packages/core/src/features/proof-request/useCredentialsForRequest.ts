@@ -1,5 +1,5 @@
 import { useCredentials } from '@bifold/react-hooks'
-import { DidCommCredentialExchangeRecord, DidCommProofExchangeRecord } from '@credo-ts/didcomm'
+import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -19,10 +19,9 @@ import { CredentialDataForProof, ProofCredentialItems } from '../../types/proof-
 import { evaluatePredicates } from '../../utils/helpers'
 import { errorName, toBifoldError } from '../failure'
 
+import { LookupResult, startLookup } from './startLookup'
 import { AskQuestion } from './useOpenQuestion'
 import type { ProofRequestCard, ProofRequestOutcomeActions, ProofRequestServices } from './useProofRequestViewModel'
-
-type LookupResult = { isFailed: false; value: CredentialDataForProof | undefined } | { isFailed: true; thrown: unknown }
 
 type ShownResult = { data: CredentialDataForProof; selectedIds: string[] }
 
@@ -33,23 +32,6 @@ const NOTHING_SHOWN = {
   missingCredentials: [] as ProofCredentialItems[],
   hasRevocationOffense: false,
   descriptorMetadata: undefined,
-}
-
-// The rejection is handled here, where the promise is made: a render that React throws away never runs the effect.
-const startLookup = (
-  getCredentialsForRequest: ProofRequestServices['getCredentialsForRequest'],
-  proof: DidCommProofExchangeRecord,
-  walletCredentials: DidCommCredentialExchangeRecord[]
-): Promise<LookupResult> => {
-  const failed = (thrown: unknown): LookupResult => ({ isFailed: true, thrown })
-  try {
-    return getCredentialsForRequest(proof, walletCredentials).then(
-      (value): LookupResult => ({ isFailed: false, value }),
-      failed
-    )
-  } catch (thrown) {
-    return Promise.resolve(failed(thrown))
-  }
 }
 
 const deriveShown = (shown: ShownResult | undefined) => {
