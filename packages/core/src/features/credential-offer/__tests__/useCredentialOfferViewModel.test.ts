@@ -157,6 +157,7 @@ describe('useCredentialOfferViewModel', () => {
   }
 
   const result = { credentialId: 'offer', credentialName: 'Bundle Name', contactName: 'Faber College' }
+  const values = (hook: Hook) => hook.result.current.fields.map((field) => (field as { value?: unknown }).value)
 
   const expectNoOutcome = () => {
     expect(onAccepted).not.toHaveBeenCalled()
@@ -230,6 +231,18 @@ describe('useCredentialOfferViewModel', () => {
       await accept(hook)
 
       expect(checkNetwork).toHaveBeenCalledTimes(2)
+    })
+
+    test('asks the network check it was last given, when nothing else has changed', async () => {
+      const hook = await mount()
+      const offline = jest.fn().mockReturnValue(false)
+      await update(hook, { checkNetwork: offline })
+
+      await accept(hook)
+
+      expect(offline).toHaveBeenCalledTimes(1)
+      expect(services.acceptOffer).not.toHaveBeenCalled()
+      expect(hook.result.current.isAcceptViewVisible).toBe(false)
     })
 
     test('does nothing and reports nothing when the network check says no', async () => {
@@ -579,21 +592,35 @@ describe('useCredentialOfferViewModel', () => {
       expect(report().mock.calls).toEqual([[result]])
     })
 
-    test('reports the record it was pressed for when another takes its place', async () => {
-      const call = deferred()
-      services.acceptOffer.mockReturnValue(call.promise)
-      const hook = await mount()
-      const [running] = await start(hook.result.current.handleAccept)
+    test.each([
+      ['handleAccept', 'acceptOffer', () => onAccepted],
+      ['handleConfirmDecline', 'declineOffer', () => onDeclined],
+    ] as const)(
+      '%s reports what it was pressed for when another offer takes its place',
+      async (handler, service, report) => {
+        const call = deferred()
+        services[service].mockReturnValue(call.promise)
+        const hook = await mount()
+        const [running] = await start(hook.result.current[handler])
 
-      current = offer({ id: 'next-offer' })
-      await update(hook, { credentialId: 'next-offer' })
-      await act(async () => {
-        call.resolve()
-        await running
-      })
+        contact = connection('Other College')
+        services.resolveOcaBundle.mockResolvedValue({
+          presentationFields: [{ name: 'course', value: 'Maths' }],
+          metaOverlay: { name: 'Other Bundle' },
+        })
+        current = offer({ id: 'next-offer' })
+        await update(hook, { credentialId: 'next-offer' })
+        expect(hook.result.current.contactName).toBe('Other College')
+        expect(values(hook)).toEqual(['Maths'])
 
-      expect(onAccepted.mock.calls).toEqual([[result]])
-    })
+        await act(async () => {
+          call.resolve()
+          await running
+        })
+
+        expect(report().mock.calls).toEqual([[result]])
+      }
+    )
   })
 
   describe('the names in a result', () => {
@@ -743,8 +770,6 @@ describe('useCredentialOfferViewModel', () => {
       services.setOfferAttributes,
       services.resolveOcaBundle,
     ]
-
-    const values = (hook: Hook) => hook.result.current.fields.map((field) => (field as { value?: unknown }).value)
 
     test.each([
       ['a record that is not a valid offer', () => offer({ state: DidCommCredentialState.RequestSent })],

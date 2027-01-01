@@ -226,6 +226,28 @@ describe('what the credential offer screen is wired to', () => {
     expect(tree.getByText('Ada')).toBeTruthy()
   })
 
+  test('waits for the metadata to be saved before writing the values and resolving the bundle', async () => {
+    const save = deferred()
+    jest.mocked(ensureCredentialMetadata).mockImplementationOnce(async (record) => {
+      await save.promise
+      record.metadata.set('_anoncreds/credential', identifiers)
+      return true
+    })
+    current!.metadata.delete('_anoncreds/credential')
+    await mount()
+
+    const resolveAllBundles = jest.mocked(resolver().resolveAllBundles)
+    expect(ensureCredentialMetadata).toHaveBeenCalledTimes(1)
+    expect(current!.credentialAttributes).toBeUndefined()
+    expect(resolveAllBundles).not.toHaveBeenCalled()
+
+    save.resolve()
+    await settle()
+
+    expect(current!.credentialAttributes).toHaveLength(1)
+    expect(resolveAllBundles.mock.calls).toEqual([[expect.objectContaining({ identifiers })]])
+  })
+
   test('shows the registered alert when the invitation behind the connection issues a credential', async () => {
     const tree = await mount()
 
@@ -233,6 +255,34 @@ describe('what the credential offer screen is wired to', () => {
     expect(findInvitation.mock.contexts[0]).toBe(oob)
     expect(findInvitation.mock.invocationCallOrder[0]).toBeLessThan(getFormatData.mock.invocationCallOrder[0])
     expect(tree.getByTestId('alert-stub')).toHaveTextContent('Faber College')
+  })
+
+  test.each([
+    ['is for something else', async () => ({ outOfBandInvitation: { goalCode: 'aries.vc.verify' } })],
+    ['is not found', async () => null],
+  ])('shows no alert, and logs nothing, when the invitation %s', async (_, invitation) => {
+    findInvitation.mockImplementation(invitation as never)
+
+    const tree = await mount()
+
+    expect(findInvitation.mock.calls).toEqual([['the-invitation']])
+    expect(tree.getByText('Ada')).toBeTruthy()
+    expect(tree.queryByTestId('alert-stub')).toBeNull()
+    expect(logger().warn).not.toHaveBeenCalled()
+    expect(errors.errors).toHaveLength(0)
+  })
+
+  test('shows no alert, and logs only the class, when the invitation lookup fails', async () => {
+    findInvitation.mockRejectedValue(Object.assign(new TypeError('private detail'), { name: 'PrivateName' }))
+
+    const tree = await mount()
+
+    expect(tree.getByText('Ada')).toBeTruthy()
+    expect(tree.queryByTestId('alert-stub')).toBeNull()
+    expect(jest.mocked(logger().warn).mock.calls).toEqual([
+      ['Failed to look up the goal code', { errorName: 'TypeError' }],
+    ])
+    expect(errors.errors).toHaveLength(0)
   })
 
   test('draws the registered animations, while loading and through the accept', async () => {
@@ -305,18 +355,50 @@ describe('what the credential offer screen is wired to', () => {
   })
 
   test.each([
-    [HistoryCardType.CardAccepted, (tree: RenderAPI) => press(tree, 'AcceptCredentialOffer')],
-    [HistoryCardType.CardDeclined, (tree: RenderAPI) => confirmDecline(tree)],
-  ])('%s history has the date of the record the screen held at the press', async (type, act) => {
+    [HistoryCardType.CardAccepted, acceptOffer, (tree: RenderAPI) => press(tree, 'AcceptCredentialOffer')],
+    [HistoryCardType.CardDeclined, declineOffer, confirmDecline],
+  ])('%s history has the date of the record the screen held at the press', async (type, operation, act) => {
+    const call = deferred()
+    operation.mockReturnValue(call.promise as never)
     const tree = await mount()
-    const later = new Date('2023-01-01T00:00:00.000Z')
-    current = offer(offerId, DidCommCredentialState.OfferReceived, later)
+    await act(tree)
+
+    current = offer(offerId, DidCommCredentialState.OfferReceived, new Date('2023-01-01T00:00:00.000Z'))
     tree.rerender(element())
     await settle()
+    call.resolve()
+    await settle()
+
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(type)]])
+  })
+
+  // Name metadata that isn't a string makes the name function throw, and the bundle gives no name to use instead.
+  const loseTheName = async (tree: RenderAPI) => {
+    jest.mocked(resolver().resolveAllBundles).mockResolvedValue({ presentationFields: [], metaOverlay: {} } as never)
+    current = offer()
+    current.metadata.set('_anoncreds/credential', { ...identifiers, credDefTag: 42 })
+    tree.rerender(element())
+    await settle()
+  }
+
+  test.each([
+    [HistoryCardType.CardAccepted, true, (tree: RenderAPI) => press(tree, 'AcceptCredentialOffer')],
+    [HistoryCardType.CardDeclined, true, confirmDecline],
+    [HistoryCardType.CardAccepted, false, (tree: RenderAPI) => press(tree, 'AcceptCredentialOffer')],
+    [HistoryCardType.CardDeclined, false, confirmDecline],
+  ])('%s with an unreadable credential name, history on: %s', async (type, historyOn, act) => {
+    context.container.registerInstance(TOKENS.HISTORY_ENABLED, historyOn)
+    const tree = await mount()
+    await loseTheName(tree)
 
     await act(tree)
 
-    expect(saveHistory.mock.calls).toEqual([[historyRecord(type, later)]])
+    const entry = { ...historyRecord(type), message: 'Credential' }
+    expect(saveHistory.mock.calls).toEqual(historyOn ? [[entry]] : [])
+    expect(jest.mocked(logger().warn).mock.calls).toEqual([
+      ['Failed to read the credential name', { errorName: 'TypeError' }],
+    ])
+    expect(errors.errors).toHaveLength(0)
   })
 
   test('writes no "card accepted" history with that event off', async () => {
