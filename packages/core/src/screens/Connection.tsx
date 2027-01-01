@@ -1,57 +1,68 @@
-import {
-  DidCommCredentialExchangeRecord,
-  DidCommProofExchangeRecord,
-  DidCommConnectionRecord
-} from '@credo-ts/didcomm'
+import { useConnectionById } from '@bifold/react-hooks'
 import { CommonActions } from '@react-navigation/native'
 import { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback, useEffect, useReducer } from 'react'
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceEventEmitter, EmitterSubscription, BackHandler, View, StyleSheet } from 'react-native'
 
 import { useConnectionByOutOfBandId, useOutOfBandById } from '../hooks/connections'
 import { DeliveryStackParams, Screens, Stacks, TabStacks } from '../types/navigators'
-import LoadingPlaceholder, { LoadingPlaceholderWorkflowType } from '../components/views/LoadingPlaceholder'
 import ProofRequest from './ProofRequest'
 import CredentialOffer from './CredentialOffer'
 
 import { useServices, TOKENS } from '../container-api'
+import ConnectionView from '../features/connection/ConnectionView'
+import {
+  ConnectionActions,
+  ConnectionInfo,
+  ConnectionServices,
+  GoalCodes,
+} from '../features/connection/useConnectionViewModel'
 import { AttestationEventTypes } from '../types/attestation'
 import { BifoldError } from '../types/error'
 import { EventTypes } from '../constants'
-import { testIdWithKey } from '../utils/testable'
 import Toast from 'react-native-toast-message'
 import { ToastType } from '../components/toast/BaseToast'
-import { isOpenIDCredentialRecord, isOpenIdProofRequestRecord } from '../modules/openid/credentialRecord'
 import { useAppAgent } from '../utils/agent'
 import { HistoryCardType, HistoryRecord } from '../modules/history/types'
 
 type ConnectionProps = StackScreenProps<DeliveryStackParams, Screens.Connection>
 
-type MergeFunction = (current: LocalState, next: Partial<LocalState>) => LocalState
-
-type NotCustomNotification = DidCommCredentialExchangeRecord | DidCommProofExchangeRecord
-
-type LocalState = {
-  inProgress: boolean
-  notificationRecord?: any
-  attestationLoading: boolean
-  shouldShowProofComponent: boolean
-  shouldShowOfferComponent: boolean
-  percentComplete: number
-  queriedConnection?: DidCommConnectionRecord
+type Report = ConnectionInfo & {
+  /** The `oobRecordId` the route had when the logic reported. */
+  oobRecordId?: string
 }
 
-const GoalCodes = {
-  proofRequestVerify: 'aries.vc.verify',
-  proofRequestVerifyOnce: 'aries.vc.verify.once',
-  credentialOffer: 'aries.vc.issue',
-} as const
+type ScreenState = {
+  /** The latest action from the logic. */
+  report?: Report
+  readyProofId?: string
+  readyCredentialId?: string
+  isStoppedByTimeout: boolean
+}
 
-const assertNotOpenIdRecord = (record: unknown) => {
-  if (isOpenIDCredentialRecord(record) || isOpenIdProofRequestRecord(record)) {
-    throw new Error('OpenID records must be handled by OpenIDConnection, not Connection.')
-  }
+type ScreenEvent = { report: Report; readyProofId?: string; readyCredentialId?: string; isTimeout?: boolean }
+
+const applyReport = (state: ScreenState, { isTimeout, ...event }: ScreenEvent): ScreenState => ({
+  ...state,
+  ...event,
+  // With nothing reported before it there is nothing left to show, so the logic is removed and stops matching.
+  isStoppedByTimeout: state.isStoppedByTimeout || (Boolean(isTimeout) && !state.report),
+})
+
+const styles = StyleSheet.create({
+  pageContainer: {
+    flex: 1,
+  },
+})
+
+const useConnectionServices = (): ConnectionServices => {
+  const { agent } = useAppAgent()
+
+  const findOutOfBandRecord = useCallback((id: string) => agent.modules.didcomm.oob.findById(id), [agent])
+  const listConnections = useCallback(() => agent.modules.didcomm.connections.getAll(), [agent])
+
+  return useMemo(() => ({ findOutOfBandRecord, listConnections }), [findOutOfBandRecord, listConnections])
 }
 
 const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
@@ -73,28 +84,19 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
     TOKENS.HISTORY_ENABLED,
     TOKENS.HISTORY_EVENTS_LOGGER,
   ])
-  const connTimerDelay = connectionTimerDelay ?? 10000 // in ms
   const notifications = useNotifications({ openIDUri: openIDUri, openIDPresentationUri: openIDPresentationUri })
   const { agent } = useAppAgent()
+  const services = useConnectionServices()
   const oobRecord = useOutOfBandById(oobRecordId ?? '')
-  const connection = useConnectionByOutOfBandId(oobRecordId ?? '')
+  const listedConnection = useConnectionByOutOfBandId(oobRecordId ?? '')
 
   const { t } = useTranslation()
-  const merge: MergeFunction = (current, next) => ({ ...current, ...next })
-  const [state, dispatch] = useReducer(merge, {
-    inProgress: true,
-    notificationRecord: undefined,
-    attestationLoading: false,
-    shouldShowProofComponent: false,
-    shouldShowOfferComponent: false,
-    percentComplete: 30,
-    queriedConnection: undefined,
-  })
-  const styles = StyleSheet.create({
-    pageContainer: {
-      flex: 1,
-    },
-  })
+  const [attestationLoading, setAttestationLoading] = useState(false)
+  const [state, dispatch] = useReducer(applyReport, { isStoppedByTimeout: false })
+
+  const report = state.report?.oobRecordId === oobRecordId ? state.report : undefined
+  const reportedConnection = useConnectionById(report?.connectionId ?? '')
+  const connection = listedConnection ?? reportedConnection
 
   const logHistoryRecord = useCallback(() => {
     try {
@@ -125,9 +127,23 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
     }
   }, [agent, historyEnabled, logger, historyManagerCurried, connection])
 
-  const handleNavigation = useCallback(
-    (connectionId: string) => {
-      dispatch({ inProgress: false })
+  const oobRecordIdRef = useRef(oobRecordId)
+  oobRecordIdRef.current = oobRecordId
+
+  const recordReport = useCallback(
+    ({ connectionId, goalCode }: ConnectionInfo, event?: Omit<ScreenEvent, 'report'>) => {
+      dispatch({ ...event, report: { connectionId, goalCode, oobRecordId: oobRecordIdRef.current } })
+    },
+    []
+  )
+
+  const goHome = useCallback(() => {
+    navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
+  }, [navigation])
+
+  const onConnected = useCallback<ConnectionActions['onConnected']>(
+    ({ connectionId, goalCode }) => {
+      recordReport({ connectionId, goalCode })
       if (enableChat) {
         navigation.getParent()?.dispatch(
           CommonActions.reset({
@@ -136,20 +152,54 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
           })
         )
       } else {
-        navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
+        goHome()
         Toast.show({
           type: ToastType.Success,
           text1: t('Connection.ConnectionCompleted'),
         })
       }
     },
-    [dispatch, navigation, enableChat, t]
+    [recordReport, goHome, navigation, enableChat, t]
   )
 
-  const onDismissModalTouched = useCallback(() => {
-    dispatch({ inProgress: false })
-    navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
-  }, [dispatch, navigation])
+  const onCancelled = useCallback<ConnectionActions['onCancelled']>(
+    (info) => {
+      recordReport(info)
+      goHome()
+    },
+    [recordReport, goHome]
+  )
+
+  const onTimedOut = useCallback(
+    (info: ConnectionInfo) => {
+      recordReport(info, { isTimeout: true })
+      goHome()
+    },
+    [recordReport, goHome]
+  )
+
+  // A route opened with an id gets its title from the effect below, which follows a language change.
+  const openedWithId = Boolean(proofId || credentialId)
+
+  const onProofRequestReady = useCallback<ConnectionActions['onProofRequestReady']>(
+    ({ proofId: readyProofId, ...info }) => {
+      if (!openedWithId) {
+        navigation.setOptions({ title: t('Screens.ProofRequest') })
+      }
+      recordReport(info, { readyProofId })
+    },
+    [recordReport, navigation, t, openedWithId]
+  )
+
+  const onOfferReady = useCallback<ConnectionActions['onOfferReady']>(
+    ({ credentialId: readyCredentialId, ...info }) => {
+      if (!openedWithId) {
+        navigation.setOptions({ title: t('Screens.CredentialOffer') })
+      }
+      recordReport(info, { readyCredentialId })
+    },
+    [recordReport, navigation, t, openedWithId]
+  )
 
   useEffect(() => {
     if (!attestationMonitor) {
@@ -157,11 +207,11 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
     }
 
     const handleStartedAttestation = () => {
-      dispatch({ attestationLoading: true })
+      setAttestationLoading(true)
     }
 
     const handleStartedCompleted = () => {
-      dispatch({ attestationLoading: false })
+      setAttestationLoading(false)
     }
 
     const handleFailedAttestation = (error: BifoldError) => {
@@ -190,245 +240,64 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
   useEffect(() => {
     if (proofId) {
       navigation.setOptions({ title: t('Screens.ProofRequest') })
-      dispatch({ inProgress: false, shouldShowProofComponent: true })
-      return
-    }
-
-    if (credentialId) {
+    } else if (credentialId) {
       navigation.setOptions({ title: t('Screens.CredentialOffer') })
-      dispatch({ inProgress: false, shouldShowOfferComponent: true })
-      return
     }
   }, [proofId, credentialId, navigation, t])
 
+  const hasReported = Boolean(state.report)
+  // The logic's lookup can resolve before this screen's own, so the goal code it reported comes first (#57).
+  const historyGoalCode = report?.goalCode ?? oobRecord?.outOfBandInvitation?.goalCode
+
   useEffect(() => {
-    if (state.inProgress) {
+    if (!hasReported) {
       return
     }
-    const goalCode = oobRecord?.outOfBandInvitation?.goalCode
 
-    if (historyEventsLogger.logConnection && goalCode != GoalCodes.proofRequestVerifyOnce) {
+    if (historyEventsLogger.logConnection && historyGoalCode != GoalCodes.proofRequestVerifyOnce) {
       logHistoryRecord()
     }
   }, [
-    state.inProgress,
-    state.percentComplete,
-    connTimerDelay,
+    hasReported,
     historyEventsLogger.logConnectionRemoved,
     logHistoryRecord,
     historyEventsLogger.logConnection,
-    oobRecord?.outOfBandInvitation?.goalCode,
+    historyGoalCode,
   ])
 
-  useEffect(() => {
-    if (!oobRecord || !state.inProgress) {
-      return
+  const readyRecord = () => {
+    if (state.readyProofId) {
+      return <ProofRequest proofId={proofId ?? state.readyProofId} navigation={navigation} />
     }
 
-    // Use queriedConnection as fallback if the hook hasn't found the connection yet
-    const actualConnection = connection || state.queriedConnection
-
-    // If we have a connection, but no goal code, we should navigate
-    // to Chat
-    if (
-      actualConnection &&
-      !(Object.values(GoalCodes) as [string]).includes(oobRecord?.outOfBandInvitation.goalCode ?? '')
-    ) {
-      logger?.info('Connection: Handling connection without goal code, navigate to Chat')
-
-      handleNavigation(actualConnection.id)
-
-      return
-    }
-
-    // At this point we should be waiting for a notification
-    // to be processed
-    if (!state.notificationRecord) {
-      return
-    }
-
-    // Connectionless proof request, we don't have connectionless offers.
-    if (!actualConnection) {
-      navigation.setOptions({ title: t('Screens.ProofRequest') })
-      dispatch({ inProgress: false, shouldShowProofComponent: true })
-
-      return
-    }
-
-    // At this point, we have connection based proof or offer with
-    // a goal code.
-
-    if (!oobRecord) {
-      logger?.error(`Connection: No OOB record where one is expected`)
-
-      return
-    }
-
-    const { goalCode } = oobRecord.outOfBandInvitation
-    if (goalCode === GoalCodes.proofRequestVerify || goalCode === GoalCodes.proofRequestVerifyOnce) {
-      logger?.info(`Connection: Handling ${goalCode} goal code, navigate to ProofRequest`)
-
-      navigation.setOptions({ title: t('Screens.ProofRequest') })
-      dispatch({ inProgress: false, shouldShowProofComponent: true })
-
-      return
-    }
-
-    if (goalCode === GoalCodes.credentialOffer) {
-      logger?.info(`Connection: Handling ${goalCode} goal code, navigate to CredentialOffer`)
-
-      navigation.setOptions({ title: t('Screens.CredentialOffer') })
-      dispatch({ inProgress: false, shouldShowProofComponent: false, shouldShowOfferComponent: true })
-
-      return
-    }
-
-    logger?.info(`Connection: Unable to handle ${goalCode} goal code`)
-
-    handleNavigation(actualConnection.id)
-  }, [
-    oobRecord,
-    state.inProgress,
-    connection,
-    state.queriedConnection,
-    logger,
-    dispatch,
-    navigation,
-    t,
-    state.notificationRecord,
-    handleNavigation,
-  ])
-
-  useEffect(() => {
-    if (!state.inProgress) {
-      return
-    }
-
-    if (!state.notificationRecord) {
-      return
-    }
-
-    assertNotOpenIdRecord(state.notificationRecord)
-  }, [state])
-
-  useEffect(() => {
-    if (!state.inProgress || state.notificationRecord) {
-      return
-    }
-
-    const actualConnection = connection || state.queriedConnection
-
-    const checkNotifications = async () => {
-      // First, try to find the connection for this OOB record directly from the agent
-      // This handles cases where the connection was created but not yet indexed by the hook
-      let foundConnection = actualConnection
-      if (!foundConnection && agent && oobRecordId) {
-        try {
-          const allConnections = await agent.modules.didcomm.connections.getAll()
-          foundConnection = allConnections.find((conn) => conn.outOfBandId === oobRecordId)
-          if (foundConnection) {
-            // Store the found connection in state so other useEffects can access it
-            dispatch({ queriedConnection: foundConnection })
-          }
-        } catch (error) {
-          // Silently continue if query fails
-          logger.debug(`[Connection] Failed to query connections, continuing: ${error}`)
-        }
-      }
-
-      for (const notification of notifications) {
-        // no action taken for BasicMessageRecords
-        if (notification.type === 'BasicMessageRecord') {
-          continue
-        }
-
-        assertNotOpenIdRecord(notification)
-
-        const notifConnectionId = (notification as NotCustomNotification).connectionId
-        const notifThreadId = (notification as NotCustomNotification)?.threadId
-        const matchesConnection = foundConnection && notifConnectionId === foundConnection.id
-        const matchesOobThread = oobRecord?.getTags()?.invitationRequestsThreadIds?.includes(notifThreadId ?? '')
-
-        // Check if this notification is for a reused connection
-        const matchesReuseConnection = oobRecord?.reuseConnectionId && notifConnectionId === oobRecord.reuseConnectionId
-
-        // For robustness, also check if the notification's connection matches this OOB record
-        let matchesOobConnection = false
-        if (agent && oobRecordId && notifConnectionId && !foundConnection) {
-          try {
-            // Get all connections
-            const allConnections = await agent.modules.didcomm.connections.getAll()
-
-            // Find any connection that references this OOB record ID
-            const oobConnection = allConnections.find((conn) => conn.outOfBandId === oobRecordId)
-
-            // If we found a connection for this OOB record and the notification is for that connection
-            if (oobConnection && oobConnection.id === notifConnectionId) {
-              matchesOobConnection = true
-            }
-          } catch (error) {
-            logger.debug(`[Connection] Failed to query connections for OOB match, continuing: ${error} `)
-          }
-        }
-
-        if (matchesConnection || matchesOobThread || matchesReuseConnection || matchesOobConnection) {
-          dispatch({ notificationRecord: notification })
-          break
-        }
-
-      }
-    }
-
-    checkNotifications()
-  }, [
-    state.inProgress,
-    state.notificationRecord,
-    state.queriedConnection,
-    notifications,
-    logger,
-    connection,
-    oobRecord,
-    dispatch,
-    oobRecordId,
-    agent,
-  ])
-
-  const loadingPlaceholderWorkflowType = () => {
-    if (state.shouldShowProofComponent) {
-      return LoadingPlaceholderWorkflowType.ProofRequested
-    }
-
-    if (state.shouldShowOfferComponent) {
-      return LoadingPlaceholderWorkflowType.ReceiveOffer
-    }
-
-    return LoadingPlaceholderWorkflowType.Connection
-  }
-
-  const displayComponent = () => {
-    if (state.inProgress || state.attestationLoading) {
-      return (
-        <LoadingPlaceholder
-          workflowType={loadingPlaceholderWorkflowType()}
-          timeoutDurationInMs={connTimerDelay}
-          loadingProgressPercent={state.percentComplete}
-          onCancelTouched={onDismissModalTouched}
-          onTimeoutTriggered={autoRedirectConnectionToHome ? onDismissModalTouched : undefined}
-          testID={testIdWithKey('ConnectionLoading')}
-        />
-      )
-    }
-
-    if (state.shouldShowProofComponent) {
-      return <ProofRequest proofId={proofId ?? state.notificationRecord.id} navigation={navigation} />
-    }
-
-    if (state.shouldShowOfferComponent) {
-      return <CredentialOffer credentialId={credentialId ?? state.notificationRecord.id} navigation={navigation} />
+    if (state.readyCredentialId) {
+      return <CredentialOffer credentialId={credentialId ?? state.readyCredentialId} navigation={navigation} />
     }
   }
 
-  return <View style={styles.pageContainer}>{displayComponent()}</View>
+  // A route given an id afterwards still has that record to show.
+  if (state.isStoppedByTimeout && !openedWithId) {
+    return <View style={styles.pageContainer} />
+  }
+
+  return (
+    <ConnectionView
+      oobRecordId={oobRecordId}
+      credentialId={credentialId}
+      proofId={proofId}
+      notifications={notifications}
+      workflowInProgress={attestationLoading}
+      services={services}
+      timeoutMs={connectionTimerDelay}
+      onConnected={onConnected}
+      onOfferReady={onOfferReady}
+      onProofRequestReady={onProofRequestReady}
+      onCancelled={onCancelled}
+      onTimedOut={autoRedirectConnectionToHome ? onTimedOut : undefined}
+    >
+      {readyRecord()}
+    </ConnectionView>
+  )
 }
 
 export default Connection
