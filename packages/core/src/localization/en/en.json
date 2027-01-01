@@ -717,6 +717,7 @@
     "RejectThisProof?": "Reject this Proof Request?",
     "DeclineThisProof?": "Decline this Proof Request?",
     "MultipleCredentials": "You have multiple credentials to choose from:",
+    "NoCredentialsToChoose": "There are no credentials to choose from right now.",
     "AvailableCards": "Available cards",
     "AcceptingProof": "Accepting Proof",
     "SuccessfullyAcceptedProof": "Successfully Accepted Proof",

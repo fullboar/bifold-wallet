@@ -1,6 +1,6 @@
 import { fireEvent, render, RenderAPI } from '@testing-library/react-native'
 import React from 'react'
-import { StyleSheet, View } from 'react-native'
+import { AccessibilityInfo, StyleSheet, View } from 'react-native'
 
 import { hitSlop } from '../../../constants'
 import { bifoldTheme } from '../../../theme'
@@ -31,9 +31,11 @@ const props: CredentialPickerScreenProps = {
 
 describe('CredentialPickerScreen', () => {
   let cards: CredentialPickerCard[]
+  let announce: jest.SpyInstance
 
   beforeEach(() => {
     jest.clearAllMocks()
+    announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility')
     mockCard.mockReturnValue(<View />)
     cards = [
       { item: paintNew, displayItems: paintNew.attributes!, errors: [], isSelected: false, handleChoose: jest.fn() },
@@ -52,6 +54,10 @@ describe('CredentialPickerScreen', () => {
     return render(<CredentialPickerScreen {...props} />)
   }
 
+  afterEach(() => {
+    announce.mockRestore()
+  })
+
   const touchable = (tree: RenderAPI, id: string) => tree.getByTestId(testIdWithKey(`select:${id}`))
 
   test('calls its ViewModel once, with its props', () => {
@@ -60,18 +66,65 @@ describe('CredentialPickerScreen', () => {
     expect(jest.mocked(useCredentialPickerViewModel).mock.calls).toEqual([[props]])
   })
 
-  test('shows the loading animation, and no text, while loading', () => {
+  test('shows the loading animation, and no text, while loading, with cards that still answer', () => {
     const tree = mount(true)
 
     expect(tree.queryByTestId(testIdWithKey('RecordLoading'))).not.toBeNull()
     expect(tree.queryByText('ProofRequest.MultipleCredentials')).toBeNull()
+    expect(tree.queryByText('ProofRequest.NoCredentialsToChoose')).toBeNull()
+    expect(touchable(tree, 'paint-new')).toBeTruthy()
+
+    fireEvent.press(touchable(tree, 'paint-old'))
+
+    expect(cards[1].handleChoose).toHaveBeenCalledTimes(1)
+    expect(cards[0].handleChoose).not.toHaveBeenCalled()
   })
 
-  test('shows the text, and no animation, once loaded', () => {
+  test('shows the text, and no animation, once loaded with cards', () => {
     const tree = mount()
 
     expect(tree.queryByTestId(testIdWithKey('RecordLoading'))).toBeNull()
     expect(tree.queryByText('ProofRequest.MultipleCredentials')).not.toBeNull()
+    expect(tree.queryByText('ProofRequest.NoCredentialsToChoose')).toBeNull()
+  })
+
+  test('says there is nothing to choose, in place of the text, once loaded with no cards', () => {
+    cards = []
+
+    const tree = mount()
+
+    expect(tree.queryByTestId(testIdWithKey('RecordLoading'))).toBeNull()
+    expect(tree.queryByText('ProofRequest.NoCredentialsToChoose')).not.toBeNull()
+    expect(tree.queryByText('ProofRequest.MultipleCredentials')).toBeNull()
+  })
+
+  test('announces that there is nothing to choose, once each time the message appears', () => {
+    const all = cards
+    cards = []
+    const tree = mount(true)
+    const show = (isLoading: boolean, shownCards: CredentialPickerCard[]) => {
+      jest.mocked(useCredentialPickerViewModel).mockReturnValue({ isLoading, cards: shownCards })
+      tree.rerender(<CredentialPickerScreen {...props} />)
+    }
+    expect(announce).not.toHaveBeenCalled()
+    show(false, all)
+    show(true, all)
+    expect(announce).not.toHaveBeenCalled()
+
+    show(false, [])
+    expect(announce.mock.calls).toEqual([['ProofRequest.NoCredentialsToChoose']])
+    show(false, [])
+    expect(announce).toHaveBeenCalledTimes(1)
+
+    show(true, [])
+    expect(announce).toHaveBeenCalledTimes(1)
+    show(false, [])
+    expect(announce).toHaveBeenCalledTimes(2)
+
+    show(false, all)
+    expect(announce).toHaveBeenCalledTimes(2)
+    show(false, [])
+    expect(announce).toHaveBeenCalledTimes(3)
   })
 
   // The card carries the role and the label for screen readers, so the touchable must not take its place.

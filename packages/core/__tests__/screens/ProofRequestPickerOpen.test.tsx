@@ -427,7 +427,7 @@ describe('the proof request with the credential picker open', () => {
   )
 
   test.each([DidCommProofState.PresentationSent, DidCommProofState.Done])(
-    'after a request reaches %s under the picker, a tap changes no card and nothing can be shared',
+    'after a request reaches %s under the picker, it offers nothing to choose and nothing can be shared',
     async (state) => {
       const tree = await mount()
       await openPicker(tree)
@@ -437,7 +437,10 @@ describe('the proof request with the credential picker open', () => {
       await moved()
       const before = shown(tree)
       expect(before).toEqual(expect.arrayContaining(['Paint New', 'green', 'Library']))
-      await tapOldPaint(tree)
+      const picker = within(tree.getByTestId('picker-route'))
+      expect(picker.queryByText('ProofRequest.NoCredentialsToChoose')).not.toBeNull()
+      expect(picker.queryAllByTestId(/\/select:/)).toEqual([])
+      await act(async () => navigation.goBack())
       await waitForLateCalls()
 
       expectRequestOnTop(tree)

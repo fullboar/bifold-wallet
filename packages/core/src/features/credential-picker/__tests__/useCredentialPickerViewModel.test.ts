@@ -1,15 +1,22 @@
-import { useCredentials, useProofById } from '@bifold/react-hooks'
+import { useCredentials, useProofById, useProofs } from '@bifold/react-hooks'
 import { DidCommProofState } from '@credo-ts/didcomm'
 import { act, renderHook } from '@testing-library/react-native'
 import React from 'react'
 
+import { useServices } from '../../../container-api'
+import { MockLogger } from '../../../testing/MockLogger'
 import { CredentialErrors } from '../../../types/credentials'
 import { BifoldError } from '../../../types/error'
 import { CredentialDataForProof } from '../../../types/proof-items'
 import { deferred, proofRecord, requestData, walletCredential } from '../../proof-request/__fixtures__/proofRequest'
 import { useCredentialPickerViewModel } from '../useCredentialPickerViewModel'
 
-const { RequestReceived, Declined, Done } = DidCommProofState
+jest.mock('../../../container-api', () => ({
+  ...jest.requireActual('../../../container-api'),
+  useServices: jest.fn(),
+}))
+
+const { RequestReceived, PresentationSent, Declined, Done } = DidCommProofState
 
 const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 
@@ -23,6 +30,8 @@ const withShelfMatches = (...shelf: ReturnType<typeof shelfMatch>[]): Credential
 
 describe('useCredentialPickerViewModel', () => {
   let proof: ReturnType<typeof proofRecord> | undefined
+  let isRecordListLoading: boolean
+  let logger: MockLogger
   let wallet: { records: ReturnType<typeof walletCredential>[] }
   let selectedCredentialId: string
   let alternativeCredentialIds: string[]
@@ -34,6 +43,8 @@ describe('useCredentialPickerViewModel', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     proof = proofRecord()
+    isRecordListLoading = false
+    logger = new MockLogger()
     wallet = { records: [] }
     selectedCredentialId = 'paint-new'
     alternativeCredentialIds = ['paint-new', 'paint-old']
@@ -41,7 +52,9 @@ describe('useCredentialPickerViewModel', () => {
     onChosen = jest.fn()
     onFailed = jest.fn()
     loadingWhenRendered = []
+    jest.mocked(useServices).mockReturnValue([logger] as any)
     jest.mocked(useProofById).mockImplementation((id) => (id === proof?.id ? proof : undefined))
+    jest.mocked(useProofs).mockImplementation(() => ({ records: [], loading: isRecordListLoading }) as any)
     jest.mocked(useCredentials).mockImplementation(() => wallet as any)
   })
 
@@ -83,22 +96,27 @@ describe('useCredentialPickerViewModel', () => {
       expect(getCredentialsForRequest.mock.calls[0][1]).toBe(wallet.records)
     })
 
-    test('is not made without a record, and loading stays on', async () => {
+    test('is not made without a record, and loading lasts as long as the record list is loading', async () => {
       proof = undefined
+      isRecordListLoading = true
 
       const hook = await mount()
-
-      expect(getCredentialsForRequest).not.toHaveBeenCalled()
       expect(hook.result.current).toEqual({ isLoading: true, cards: [] })
+
+      isRecordListLoading = false
+      await rerender(hook)
+
+      expect(hook.result.current).toEqual({ isLoading: false, cards: [] })
+      expect(getCredentialsForRequest).not.toHaveBeenCalled()
     })
 
-    test('has loading off before it starts, on while it runs and off once it brings a value', async () => {
+    test('has loading on from the first render until it brings a value', async () => {
       const lookup = deferred<CredentialDataForProof>()
       getCredentialsForRequest.mockReturnValue(lookup.promise)
 
       const hook = await mount()
 
-      expect(loadingWhenRendered[0]).toBe(false)
+      expect(loadingWhenRendered).not.toContain(false)
       expect(hook.result.current).toEqual({ isLoading: true, cards: [] })
       await act(async () => lookup.resolve(requestData()))
       expect(hook.result.current.isLoading).toBe(false)
@@ -128,38 +146,57 @@ describe('useCredentialPickerViewModel', () => {
       expect(next).toHaveBeenCalledTimes(1)
     })
 
-    // Pins #147.
-    test('that brings nothing leaves loading on', async () => {
-      getCredentialsForRequest.mockResolvedValue(undefined)
+    test('that has answered causes no more renders', async () => {
+      await mount()
+      const renders = loadingWhenRendered.length
 
+      await settle()
+      await settle()
+
+      expect(loadingWhenRendered).toHaveLength(renders)
+    })
+
+    test('that brings nothing ends loading and reports nothing', async () => {
+      const lookup = deferred<undefined>()
+      getCredentialsForRequest.mockReturnValue(lookup.promise)
       const hook = await mount()
-
       expect(hook.result.current).toEqual({ isLoading: true, cards: [] })
+
+      await act(async () => lookup.resolve(undefined))
+
+      expect(hook.result.current).toEqual({ isLoading: false, cards: [] })
       expect(onFailed).not.toHaveBeenCalled()
     })
 
-    // Pins #147.
-    test.each([
-      ['has been declined', () => proofRecord(Declined)],
-      ['is done', () => proofRecord(Done)],
-      ['goes missing', () => undefined],
-    ])('brings loading back for good when the record %s, and the cards stay', async (_, next) => {
-      getCredentialsForRequest.mockImplementation(async (record) =>
-        record.state === RequestReceived ? requestData() : undefined
-      )
+    test('that brings nothing after a good one keeps the cards', async () => {
       const hook = await mount()
-      expect(hook.result.current.isLoading).toBe(false)
-
-      proof = next()
+      const lookup = deferred<undefined>()
+      getCredentialsForRequest.mockReturnValue(lookup.promise)
+      wallet = { records: [] }
       await rerender(hook)
-
       expect(hook.result.current.isLoading).toBe(true)
       expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
-      act(() => hook.result.current.cards[1].handleChoose())
-      expect(onChosen.mock.calls).toEqual([['paint-old']])
+
+      await act(async () => lookup.resolve(undefined))
+
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
+      expect(onFailed).not.toHaveBeenCalled()
     })
 
-    test('that is older and finishes first shows its cards and ends loading', async () => {
+    test('that holds none of the alternatives ends loading with no cards', async () => {
+      alternativeCredentialIds = ['elsewhere']
+      const lookup = deferred<CredentialDataForProof>()
+      getCredentialsForRequest.mockReturnValue(lookup.promise)
+      const hook = await mount()
+      expect(hook.result.current).toEqual({ isLoading: true, cards: [] })
+
+      await act(async () => lookup.resolve(requestData()))
+
+      expect(hook.result.current).toEqual({ isLoading: false, cards: [] })
+    })
+
+    test('that is older and finishes first is ignored', async () => {
       const older = deferred<CredentialDataForProof>()
       const newer = deferred<CredentialDataForProof>()
       getCredentialsForRequest.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
@@ -167,24 +204,22 @@ describe('useCredentialPickerViewModel', () => {
       wallet = { records: [] }
       await rerender(hook)
       expect(getCredentialsForRequest).toHaveBeenCalledTimes(2)
-      expect(hook.result.current).toEqual({ isLoading: true, cards: [] })
 
       await act(async () => older.resolve(requestData()))
 
-      expect(hook.result.current.isLoading).toBe(false)
-      expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
+      expect(hook.result.current).toEqual({ isLoading: true, cards: [] })
 
       const data = requestData()
       await act(async () => newer.resolve({ ...data, groupedProof: [data.groupedProof[1]] }))
 
+      expect(hook.result.current.isLoading).toBe(false)
       expect(listed(hook)).toEqual(['paint-old'])
     })
 
-    test('that is older and finishes last replaces the newer one', async () => {
+    test('that is older and finishes last does not replace the newer one', async () => {
       const older = deferred<CredentialDataForProof>()
       getCredentialsForRequest.mockReturnValueOnce(older.promise)
       const hook = await mount()
-      alternativeCredentialIds = ['paint-new', 'paint-old', 'library']
       const data = requestData()
       getCredentialsForRequest.mockResolvedValue({ ...data, groupedProof: [data.groupedProof[1]] })
       wallet = { records: [] }
@@ -193,7 +228,72 @@ describe('useCredentialPickerViewModel', () => {
 
       await act(async () => older.resolve(data))
 
-      expect(listed(hook)).toEqual(['paint-new', 'paint-old', 'library'])
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(listed(hook)).toEqual(['paint-old'])
+    })
+  })
+
+  describe('a request that cannot be answered', () => {
+    test.each([
+      ['has been declined', () => proofRecord(Declined)],
+      ['has been shared', () => proofRecord(PresentationSent)],
+      ['is done', () => proofRecord(Done)],
+      ['goes missing from the loaded list', () => undefined],
+    ])('ends loading and drops the cards when the record %s, until it is back', async (_, next) => {
+      const ended = deferred<undefined>()
+      getCredentialsForRequest.mockImplementation((record) =>
+        record.state === RequestReceived ? Promise.resolve(requestData()) : ended.promise
+      )
+      const hook = await mount()
+      expect(hook.result.current.isLoading).toBe(false)
+      loadingWhenRendered = []
+
+      proof = next()
+      await rerender(hook)
+
+      expect(hook.result.current).toEqual({ isLoading: false, cards: [] })
+      await act(async () => ended.resolve(undefined))
+      expect(hook.result.current).toEqual({ isLoading: false, cards: [] })
+      expect(loadingWhenRendered).not.toContain(true)
+
+      const back = deferred<CredentialDataForProof>()
+      getCredentialsForRequest.mockImplementation(() => back.promise)
+      proof = proofRecord()
+      await rerender(hook)
+
+      expect(hook.result.current.isLoading).toBe(true)
+      expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
+      await act(async () => back.resolve(requestData()))
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test('keeps the loading view while the record list loads again, and the cards stay away', async () => {
+      const hook = await mount()
+
+      proof = undefined
+      isRecordListLoading = true
+      await rerender(hook)
+
+      expect(hook.result.current).toEqual({ isLoading: true, cards: [] })
+    })
+
+    test('that arrives with the record list has loading on all the way to its cards', async () => {
+      proof = undefined
+      isRecordListLoading = true
+      const lookup = deferred<CredentialDataForProof>()
+      getCredentialsForRequest.mockReturnValue(lookup.promise)
+      const hook = await mount()
+
+      proof = proofRecord()
+      isRecordListLoading = false
+      await rerender(hook)
+
+      expect(loadingWhenRendered).not.toContain(false)
+      await act(async () => lookup.resolve(requestData()))
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
     })
   })
 
@@ -319,8 +419,7 @@ describe('useCredentialPickerViewModel', () => {
           description: 'Error.Message1043',
         })
       }
-      // Pins #147.
-      expect(hook.result.current).toEqual({ isLoading: true, cards: [] })
+      expect(hook.result.current).toEqual({ isLoading: false, cards: [] })
       expect(onChosen).not.toHaveBeenCalled()
     })
 
@@ -336,19 +435,47 @@ describe('useCredentialPickerViewModel', () => {
       ])
     })
 
-    test('is reported when a newer lookup has already succeeded', async () => {
-      const older = deferred<CredentialDataForProof>()
-      getCredentialsForRequest.mockReturnValueOnce(older.promise)
+    test('after a good one keeps the cards, which can still be chosen, and so does a second', async () => {
       const hook = await mount()
+
+      for (const times of [1, 2]) {
+        const lookup = deferred<CredentialDataForProof>()
+        getCredentialsForRequest.mockReturnValue(lookup.promise)
+        wallet = { records: [] }
+        await rerender(hook)
+        expect(hook.result.current.isLoading).toBe(true)
+        expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
+
+        await act(async () => lookup.reject(new Error('the store is closed')))
+        await settle()
+
+        expect(onFailed).toHaveBeenCalledTimes(times)
+        expect(hook.result.current.isLoading).toBe(false)
+        expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
+      }
+
+      act(() => hook.result.current.cards[1].handleChoose())
+      expect(onChosen.mock.calls).toEqual([['paint-old']])
+    })
+
+    test('that a newer lookup replaced is logged once and not reported', async () => {
+      const older = deferred<CredentialDataForProof>()
+      getCredentialsForRequest.mockReturnValue(older.promise)
+      const hook = renderHook(useHook, { wrapper: React.StrictMode })
+      await settle()
+      getCredentialsForRequest.mockImplementation(async () => requestData())
       wallet = { records: [] }
       await rerender(hook)
       expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
-      expect(onFailed).not.toHaveBeenCalled()
+      expect(logger.warn).not.toHaveBeenCalled()
 
-      await act(async () => older.reject(new Error('the store is closed')))
+      await act(async () => older.reject(new TypeError('the store is closed')))
       await settle()
 
-      expect(onFailed.mock.calls).toEqual([[{ operation: 'load', error: expect.objectContaining({ code: 1043 }) }]])
+      expect(logger.warn.mock.calls).toEqual([
+        ['[CredentialPicker] Ignored a failed credential lookup that a newer one replaced', { errorName: 'TypeError' }],
+      ])
+      expect(onFailed).not.toHaveBeenCalled()
       expect(hook.result.current.isLoading).toBe(false)
       expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
     })

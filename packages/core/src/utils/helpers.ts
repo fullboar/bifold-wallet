@@ -32,9 +32,8 @@ import { Buffer } from 'buffer'
 import moment from 'moment'
 import { parseUrl } from 'query-string'
 import { ReactNode } from 'react'
-import { DeviceEventEmitter } from 'react-native'
 
-import { EventTypes, domain } from '../constants'
+import { domain } from '../constants'
 import { i18n } from '../localization/index'
 import { BifoldLogger } from '../services/logger'
 import { Role } from '../types/chat'
@@ -1024,16 +1023,6 @@ export const findCredentialsForProof = async (
     return { groupedProof, retrievedCredentials: proofFormat, fullCredentials }
   } catch (err: unknown) {
     throw new BifoldError(t('Error.Title1043'), t('Error.Message1043'), (err as Error)?.message ?? err, 1043)
-  }
-}
-
-export const retrieveCredentialsForProof = async (
-  ...args: Parameters<typeof findCredentialsForProof>
-): Promise<CredentialDataForProof | undefined> => {
-  try {
-    return await findCredentialsForProof(...args)
-  } catch (error) {
-    DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
   }
 }
 
