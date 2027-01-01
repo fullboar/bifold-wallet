@@ -226,3 +226,17 @@ export const hasFlaggedAttribute = (attributes: Attribute[] | undefined, overlay
     [field.label, field.name].some((name) => !!name && flaggedNames.includes(name))
   )
 }
+
+export enum SensitiveCheck {
+  Flagged = 'flagged',
+  NotFlagged = 'not-flagged',
+  CouldNotCheck = 'could-not-check',
+}
+
+// An incomplete check can't rule out a sensitive attribute, so it must not clear a warning.
+export const getSensitiveWarning = (checks: SensitiveCheck[], previous: boolean): boolean => {
+  if (checks.includes(SensitiveCheck.Flagged)) {
+    return true
+  }
+  return checks.includes(SensitiveCheck.CouldNotCheck) ? previous : false
+}
