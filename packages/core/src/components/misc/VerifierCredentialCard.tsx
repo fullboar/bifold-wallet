@@ -1,7 +1,7 @@
 import { BrandingOverlay } from '@bifold/oca'
 import { Attribute, CredentialOverlay, Predicate, Field, BrandingOverlayType } from '@bifold/oca/build/legacy'
 import startCase from 'lodash.startcase'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   FlatList,
@@ -37,6 +37,7 @@ interface VerifierCredentialCardProps {
   schemaId: string
   preview?: boolean
   onChangeValue?: (schema: string, label: string, name: string, value: string) => void
+  onEditValue?: (schema: string, label: string, name: string, value: string) => void
   brandingOverlayType?: BrandingOverlayType
 }
 
@@ -53,9 +54,12 @@ const VerifierCredentialCard: React.FC<VerifierCredentialCardProps> = ({
   schemaId,
   preview,
   onChangeValue,
+  onEditValue,
   brandingOverlayType = BrandingOverlayType.Branding10,
 }) => {
   const [dimensions, setDimensions] = useState({ cardWidth: 0, cardHeight: 0 })
+  // PredicateItem remounts on every render of the card, so the typed text is kept out here.
+  const editedValues = useRef<Record<string, string>>({})
   const { i18n, t } = useTranslation()
   const { ColorPalette, TextTheme } = useTheme()
   const [bundleResolver] = useServices([TOKENS.UTIL_OCA_RESOLVER])
@@ -157,7 +161,7 @@ const VerifierCredentialCard: React.FC<VerifierCredentialCardProps> = ({
     const { ColorPalette } = useTheme()
     const label = (item.label || item.name)!
     const ylabel = overlay.bundle?.labelOverlay?.attributeLabels[label] ?? startCase(label)
-    const [currentValue, setCurrentValue] = useState(`${item.pValue ?? ''}`)
+    const [currentValue, setCurrentValue] = useState(editedValues.current[item.name ?? ''] ?? `${item.pValue ?? ''}`)
 
     const predicateStyles = StyleSheet.create({
       input: {
@@ -200,7 +204,11 @@ const VerifierCredentialCard: React.FC<VerifierCredentialCardProps> = ({
             <TextInput
               keyboardType="numeric"
               style={[TextTheme.bold, predicateStyles.input]}
-              onChangeText={(value) => setCurrentValue(value)}
+              onChangeText={(value) => {
+                editedValues.current[item.name ?? ''] = value
+                setCurrentValue(value)
+                onEditValue?.(schemaId, item.label || item.name || '', item.name || '', value)
+              }}
               onBlur={() => {
                 onChangeValue(schemaId, item.label || item.name || '', item.name || '', currentValue)
               }}
