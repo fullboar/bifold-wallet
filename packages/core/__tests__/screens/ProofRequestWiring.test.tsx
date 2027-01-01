@@ -602,6 +602,7 @@ describe('what the proof request screen is wired to', () => {
   test.each([
     ['no payload', undefined],
     ['a plain Error', new Error('made-up detail')],
+    ['a title and no message', { title: 'made-up detail' }],
   ])('an attestation failure with %s raises error 1052 once, with none of its text', async (_, payload) => {
     await mount()
 
@@ -613,8 +614,10 @@ describe('what the proof request screen is wired to', () => {
     expect([code, title, description, message]).toEqual([1052, 'Error.Unknown', 'Error.Problem', 'Error.Problem'])
   })
 
-  test('an attestation failure with a title and a message is raised as the same object', async () => {
-    const payload = { title: 'title', message: 'message' }
+  test.each([
+    ['a failure with a title and a message', { title: 'title', message: 'message' }],
+    ['a BifoldError with an empty message', new BifoldError('title', 'description', '', 2000)],
+  ])('%s is raised as the same object', async (_, payload) => {
     await mount()
 
     await emit(AttestationEventTypes.FailedHandleProof, payload)

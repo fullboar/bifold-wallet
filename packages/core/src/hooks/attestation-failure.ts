@@ -8,7 +8,8 @@ export const AttestationFailureRaisedByParent = createContext(false)
 
 export const toAttestationFailure = (payload: unknown, t: TFunction<'translation', undefined>): BifoldError => {
   const candidate = payload as Partial<BifoldError> | null | undefined
-  // `ErrorModal` shows only a payload with a title and a message, so any other is replaced.
+  // A `BifoldError` is always passed on. Anything else is replaced unless it has the title and
+  // message that `ErrorModal` needs to show it.
   if (payload instanceof BifoldError || (candidate?.title && candidate.message)) {
     return payload as BifoldError
   }
