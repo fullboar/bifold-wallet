@@ -41,6 +41,12 @@ type Answer = ReturnType<typeof credentialsAnswer>
 
 const onlyOldPaint = () => ({ ...paintMatches(), attributes: { colour: [match('paint-old', { colour: 'blue' })] } })
 
+// The paint credentials answer the shelf predicate too, so that one card can have both errors.
+const paintShelves = (newer: string, older: string) => ({
+  ...paintMatches(),
+  predicates: { shelf: [match('paint-new', { shelf: newer }), match('paint-old', { shelf: older })] },
+})
+
 describe('what the credential picker is wired to', () => {
   const { agent } = useAgent()
   const { proofs } = agent!.modules.didcomm
@@ -147,13 +153,7 @@ describe('what the credential picker is wired to', () => {
 
   test('a card gets its attributes, then its predicates, and its errors in order', async () => {
     wallet = { records: [credential('paint-new'), credential('paint-old', { revocationDate: '2023-06-01' })] }
-    getCredentialsForRequest.mockImplementation(
-      async () =>
-        credentialsAnswer({
-          ...paintMatches(),
-          predicates: { shelf: [match('paint-new', { shelf: '4' }), match('paint-old', { shelf: '2' })] },
-        }) as never
-    )
+    getCredentialsForRequest.mockImplementation(async () => credentialsAnswer(paintShelves('4', '2')) as never)
 
     const tree = await mount()
 
@@ -172,6 +172,18 @@ describe('what the credential picker is wired to', () => {
       accessibilityState: { selected: name === 'paint-new' },
     })
     expect(cards(tree)).toEqual([card('paint-new', 'green', true), card('paint-old', 'blue', false)])
+  })
+
+  test('each error goes to the card that has its cause', async () => {
+    wallet = { records: [credential('paint-new', { revocationDate: '2023-06-01' }), credential('paint-old')] }
+    getCredentialsForRequest.mockImplementation(async () => credentialsAnswer(paintShelves('4', '2')) as never)
+
+    const tree = await mount()
+
+    expect(cards(tree).map((card) => card.credentialErrors)).toEqual([
+      [CredentialErrors.Revoked],
+      [CredentialErrors.PredicateError],
+    ])
   })
 
   test('only the current choice is marked as selected', async () => {
@@ -256,6 +268,40 @@ describe('what the credential picker is wired to', () => {
     expectFailed()
   })
 
+  test('a refresh that fails keeps the cards under loading, until a later one succeeds', async () => {
+    const tree = await mount()
+    expectLoaded(tree)
+    const held = deferred<never>()
+    getFormatData.mockReturnValueOnce(held.promise)
+    wallet = { records: paintWallet() }
+    await rerender(tree)
+    expectLoading(tree)
+    expect(errors.errors).toEqual([])
+
+    held.reject(new Error('the store is closed'))
+    await settle()
+
+    // Pins #147.
+    const expectFailed = () => {
+      expect(errors.errors).toEqual([expect.objectContaining({ code: 1043, message: 'the store is closed' })])
+      expectLoading(tree)
+      expect(listed(tree)).toEqual(['paint-new', 'paint-old'])
+    }
+    expectFailed()
+    await waitForLateCalls()
+    expectFailed()
+
+    getCredentialsForRequest.mockImplementation(async () => credentialsAnswer(onlyOldPaint()) as never)
+    wallet = { records: paintWallet() }
+    await rerender(tree)
+
+    expectLoaded(tree)
+    expect(listed(tree)).toEqual(['paint-old'])
+    expect(getFormatData).toHaveBeenCalledTimes(3)
+    expect(errors.errors).toHaveLength(1)
+    expectNothingDone()
+  })
+
   // Pins #147.
   test.each([DidCommProofState.PresentationSent, DidCommProofState.Done, DidCommProofState.Declined])(
     'a request in %s asks the agent nothing and leaves loading on',
@@ -324,6 +370,20 @@ describe('what the credential picker is wired to', () => {
     expect(cards(tree)[1].displayItems).toEqual([expect.objectContaining({ name: 'shelf', satisfied: true })])
     expect(cards(tree)[1].credentialErrors).toEqual([])
     expectAsked(1)
+  })
+
+  test('alternatives that the lookup did not return leave a loaded list with no cards', async () => {
+    const tree = await mount()
+
+    params = { ...params, altCredentials: ['elsewhere'] }
+    await rerender(tree)
+    await waitForLateCalls()
+
+    expectLoaded(tree)
+    expect(listed(tree)).toEqual([])
+    expectAsked(1)
+    expect(errors.errors).toEqual([])
+    expectNothingDone()
   })
 
   // Pins today's picker: nothing cancels an older lookup.
