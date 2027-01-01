@@ -159,6 +159,27 @@ describe('useCredentialPickerViewModel', () => {
       expect(onChosen.mock.calls).toEqual([['paint-old']])
     })
 
+    test('that is older and finishes first shows its cards and ends loading', async () => {
+      const older = deferred<CredentialDataForProof>()
+      const newer = deferred<CredentialDataForProof>()
+      getCredentialsForRequest.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+      const hook = await mount()
+      wallet = { records: [] }
+      await rerender(hook)
+      expect(getCredentialsForRequest).toHaveBeenCalledTimes(2)
+      expect(hook.result.current).toEqual({ isLoading: true, cards: [] })
+
+      await act(async () => older.resolve(requestData()))
+
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
+
+      const data = requestData()
+      await act(async () => newer.resolve({ ...data, groupedProof: [data.groupedProof[1]] }))
+
+      expect(listed(hook)).toEqual(['paint-old'])
+    })
+
     test('that is older and finishes last replaces the newer one', async () => {
       const older = deferred<CredentialDataForProof>()
       getCredentialsForRequest.mockReturnValueOnce(older.promise)
@@ -315,6 +336,23 @@ describe('useCredentialPickerViewModel', () => {
       ])
     })
 
+    test('is reported when a newer lookup has already succeeded', async () => {
+      const older = deferred<CredentialDataForProof>()
+      getCredentialsForRequest.mockReturnValueOnce(older.promise)
+      const hook = await mount()
+      wallet = { records: [] }
+      await rerender(hook)
+      expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
+      expect(onFailed).not.toHaveBeenCalled()
+
+      await act(async () => older.reject(new Error('the store is closed')))
+      await settle()
+
+      expect(onFailed.mock.calls).toEqual([[{ operation: 'load', error: expect.objectContaining({ code: 1043 }) }]])
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(listed(hook)).toEqual(['paint-new', 'paint-old'])
+    })
+
     test('is reported once to the latest callback, and a new lookup is reported again', async () => {
       const lookup = deferred<CredentialDataForProof>()
       getCredentialsForRequest.mockReturnValue(lookup.promise)
@@ -375,6 +413,8 @@ describe('useCredentialPickerViewModel', () => {
       const lookup = deferred<CredentialDataForProof>()
       getCredentialsForRequest.mockReturnValue(lookup.promise)
       const hook = await mount()
+      expect(getCredentialsForRequest).toHaveBeenCalledTimes(1)
+      expect(hook.result.current.isLoading).toBe(true)
 
       hook.unmount()
       await act(async () => lookup.resolve(requestData()))
