@@ -63,7 +63,7 @@ const CredentialPickerScreen: React.FC<CredentialPickerScreenProps> = (props) =>
                 accessible={false}
                 testID={testIdWithKey(`select:${item.credId}`)}
                 onPress={handleChoose}
-                hitSlop={hitSlop}
+                hitSlop={{ ...hitSlop, top: 0, bottom: 0 }}
                 style={[isSelected ? SelectedCredTheme : undefined, { marginBottom: 10 }]}
               >
                 <CredentialCardGen
