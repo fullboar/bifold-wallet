@@ -29,7 +29,8 @@ export type RequestedItem = {
 
 export type Request = { attributes?: Record<string, RequestedItem>; predicates?: Record<string, RequestedItem> }
 
-export type Holdings = { held: string[]; revoked?: string[] }
+/** The values of a credential in `failing` fail every predicate. */
+export type Holdings = { held: string[]; revoked?: string[]; failing?: string[] }
 
 const t = (key: string) => key
 
@@ -78,7 +79,7 @@ export const anoncredsLookup = (request: Request, holdings: () => Holdings, grou
   const names = allFieldNames(request)
 
   return async (proof: ReturnType<typeof proofRecord>, records: DidCommCredentialExchangeRecord[]) => {
-    const { held, revoked = [] } = holdings()
+    const { held, revoked = [], failing = [] } = holdings()
     const toMatch = (id: string) => ({
       credentialId: id,
       revealed: true,
@@ -87,7 +88,7 @@ export const anoncredsLookup = (request: Request, holdings: () => Holdings, grou
         credentialId: id,
         schemaId: `${id}-schema`,
         credentialDefinitionId: `${id}-definition`,
-        attributes: Object.fromEntries(names.map((name) => [name, '9'])),
+        attributes: Object.fromEntries(names.map((name) => [name, failing.includes(id) ? '0' : '9'])),
       },
     })
     const matchesFor = (items: Record<string, RequestedItem> = {}, includeRevoked: boolean) =>

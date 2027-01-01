@@ -39,7 +39,10 @@ const shuffled = <Value>(values: Value[], random: Random) => {
 const pickFrom = <Value>(values: Value[], random: Random): Value => values[random(values.length)]
 
 /** Items that one credential has to answer together. */
-type Unit = { items: string[]; answeredBy: string[] }
+type Unit = { items: string[]; answeredBy: string[]; descriptorId?: string }
+
+// Ids that look like one another once a predicate's number is added.
+const DESCRIPTOR_IDS = ['id', 'id_0', 'id_card', 'id_card_0']
 
 type Scenario = {
   units: Unit[]
@@ -110,15 +113,17 @@ const generateExchange = (random: Random): Scenario => {
   const { credentials, held, answeredBy } = generateHoldings(random)
   const holdings: Holdings = { held }
   const descriptors: Record<string, Descriptor> = {}
+  const ids = shuffled(DESCRIPTOR_IDS, random)
   let left = 1 + random(4)
   for (let i = 0; left > 0; i++) {
     const attributes = random(2)
     const predicates = Math.min(left - attributes, random(3))
-    descriptors[`d${i}`] = { answeredBy: answeredBy(), attributes, predicates }
+    descriptors[ids[i] ?? `d_${i}`] = { answeredBy: answeredBy(), attributes, predicates }
     left -= attributes + predicates
   }
   const units = Object.entries(descriptors).map(([id, descriptor]) => ({
     id,
+    descriptorId: id,
     answeredBy: descriptor.answeredBy,
     items: [
       ...(descriptor.attributes ? [`attributes:${id}`] : []),
@@ -210,9 +215,8 @@ const run = async (scenario: Scenario, random: Random, trail: string[]) => {
     } else {
       const records = formats.presentationExchange.credentials
       for (const unit of units) {
-        const id = unit.items[0].split(':')[1].split('_')[0]
         for (const item of unit.items) {
-          expect(records[id].map((entry: any) => entry.credentialRecord.id)).toEqual([cards[item]])
+          expect(records[unit.descriptorId!].map((entry: any) => entry.credentialRecord.id)).toEqual([cards[item]])
         }
       }
       for (const { id, answeredBy } of others as { id: string; answeredBy: string[] }[]) {

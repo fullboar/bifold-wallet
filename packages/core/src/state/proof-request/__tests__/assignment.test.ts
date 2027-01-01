@@ -116,6 +116,24 @@ describe('the credential each requested item is sent from', () => {
       record: 'B',
     },
     {
+      name: 'the first in the order of the records, not in the order of the default list',
+      data: { ...descriptor, groupedProof: defaults('A', 'B') },
+      items: both('B'),
+      record: 'B',
+    },
+    {
+      name: 'a non-revoked match before a revoked one, when the default list holds none',
+      data: {
+        ...descriptor,
+        groupedProof: [],
+        attributes: { d: [match('A', { revoked: true }), match('B')] },
+        predicates: { d_0: [match('A', { revoked: true }), match('B')] },
+        descriptorMetadata: records({ d: ['A', 'B'] }),
+      },
+      items: both('B'),
+      record: 'B',
+    },
+    {
       name: 'its first match of every item when the default list holds none',
       data: { ...descriptor, groupedProof: [], attributes: { d: ['C', 'A'] } },
       items: both('A'),
@@ -146,6 +164,22 @@ describe('the credential each requested item is sent from', () => {
 
     expect(Object.fromEntries(byItem)).toEqual(items)
     expect(getAssignedRecords(data.descriptorMetadata, units)?.d.map((entry) => entry.record.id)).toEqual([record])
+  })
+
+  test('is kept for each descriptor when ids hold underscores', () => {
+    const data: Data = {
+      attributes: { id: ['A'], id_card: ['B'], id_card_0: ['C'] },
+      predicates: { id_0: ['A'], id_card_0: ['B'], id_card_0_0: ['C'] },
+      descriptorMetadata: records({ id: ['A'], id_card: ['B'], id_card_0: ['C'] }),
+    }
+
+    const { units } = assignCredentials(requestOf(data), {})
+
+    expect(units.map(({ descriptorId, itemIds, recordId }) => ({ descriptorId, itemIds, recordId }))).toEqual([
+      { descriptorId: 'id', itemIds: ['attributes:id', 'predicates:id_0'], recordId: 'A' },
+      { descriptorId: 'id_card', itemIds: ['attributes:id_card', 'predicates:id_card_0'], recordId: 'B' },
+      { descriptorId: 'id_card_0', itemIds: ['attributes:id_card_0', 'predicates:id_card_0_0'], recordId: 'C' },
+    ])
   })
 
   test('leaves the records of a descriptor with no requested item', () => {

@@ -1,5 +1,6 @@
 import { useServices } from '../../../container-api'
 import { MockLogger } from '../../../testing/MockLogger'
+import { CredentialErrors } from '../../../types/credentials'
 import { anoncredsLookup, exchangeLookup, Holdings, mountRequest, Request } from '../__fixtures__/requestHarness'
 
 jest.mock('../../../container-api', () => ({
@@ -81,18 +82,37 @@ describe('the proof request with a choice of credential', () => {
 
   test('shows a choice in one render', async () => {
     const request = await mount(twoItems, ['A', 'B'])
-    const before = request.model()
+    const answer = await request.ask('A')
     request.renders.length = 0
+
+    await answer('B')
+
+    // Copied, because sharing an earlier render adds renders.
+    const afterChoice = [...request.renders]
+    expect(afterChoice.length).toBeGreaterThan(0)
+    for (const shown of afterChoice) {
+      expect(request.listed(shown)).toEqual(onBoth)
+      expect(await request.sent(shown)).toEqual(sentOnBoth)
+    }
+  })
+
+  test('offers the change again when the chosen credential fails a condition', async () => {
+    const both = { answeredBy: ['A', 'B'] }
+    const holdings: Holdings = { held: ['A', 'B'], failing: ['B'] }
+    const lookup = anoncredsLookup({ attributes: { name: both }, predicates: { age: both } }, () => holdings)
+    const request = await mountRequest({ lookup, holdings })
 
     await request.choose('A', 'B')
 
-    const seen = []
-    for (const shown of [before, ...request.renders]) {
-      const sent = await request.sent(shown)
-      expect(request.listed(shown)).toEqual(Object.fromEntries(Object.entries(sent!).map(([item, id]) => [item, [id]])))
-      seen.push(sent!['attributes:first'])
-    }
-    expect([...new Set(seen)]).toEqual(['A', 'B'])
+    expect(request.cards().map(({ item, errors }) => [item.credId, errors])).toEqual([
+      ['B', [CredentialErrors.PredicateError]],
+    ])
+    expect(request.model().isShareBlocked).toBe(true)
+
+    await request.choose('B', 'A')
+
+    expect(request.model().isShareBlocked).toBe(false)
+    expect(await request.sent()).toEqual({ 'attributes:name': 'A', 'predicates:age': 'A' })
   })
 
   test('keeps the controls hidden for a choice made while a lookup runs', async () => {
