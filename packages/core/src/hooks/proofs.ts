@@ -1,10 +1,10 @@
 import { useAgent, useProofs } from '@bifold/react-hooks'
-import { DidCommCredentialExchangeRecord, DidCommProofExchangeRecord } from '@credo-ts/didcomm'
-import { useCallback, useMemo } from 'react'
+import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../container-api'
-import { findCredentialsForProof } from '../utils/helpers'
+import { createProofCredentialLookup } from '../features/proof-request/createProofCredentialLookup'
 
 export const useProofsByConnectionId = (connectionId: string): DidCommProofExchangeRecord[] => {
   const { records: proofs } = useProofs()
@@ -15,15 +15,10 @@ export const useProofsByConnectionId = (connectionId: string): DidCommProofExcha
   )
 }
 
-/** Emits nothing when the lookup rejects: the caller reports it. */
 export const useFindCredentialsForProof = () => {
   const { t } = useTranslation()
   const { agent } = useAgent()
   const [groupByReferent] = useServices([TOKENS.GROUP_BY_REFERENT])
 
-  return useCallback(
-    async (proof: DidCommProofExchangeRecord, walletCredentials: DidCommCredentialExchangeRecord[]) =>
-      agent ? findCredentialsForProof(agent, proof, walletCredentials, t, groupByReferent) : undefined,
-    [agent, t, groupByReferent]
-  )
+  return useMemo(() => createProofCredentialLookup({ agent, t, groupByReferent }), [agent, t, groupByReferent])
 }
