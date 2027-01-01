@@ -109,7 +109,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 ### 5. Attestation and provisioning in progress
 
 - **Holds:** whether a background attestation or credential provisioning workflow is running.
-- **Lives in:** the monitors the app registers, `TOKENS.UTIL_ATTESTATION_MONITOR` and `TOKENS.UTIL_CREDENTIAL_PROVISIONING_MONITOR`. The screens don't read the monitors' in-progress flags. Each screen keeps its own copy, built from `AttestationEventTypes` and `CredentialProvisioningEventTypes` events. The default container registers a placeholder under both tokens, not a monitor, so don't count on the flags being there.
+- **Lives in:** the monitors the app registers, `TOKENS.UTIL_ATTESTATION_MONITOR` and `TOKENS.UTIL_CREDENTIAL_PROVISIONING_MONITOR`. The screens don't read the monitors' in-progress flags. Each screen keeps its own copy, built from `AttestationEventTypes` and `CredentialProvisioningEventTypes` events. `Started` turns a copy on, and `Completed` or a failure event turns it off. The default container registers a placeholder under both tokens, not a monitor, so don't count on the flags being there.
 - **Survives a restart:** no.
 - **Fact or conclusion:** conclusion, copied from events.
 - **Read by (pilot):** `Connection` (attestation only) and `ProofRequest` (both), to show a loading view, or nothing once the connection feature has finished. The connection logic takes the flag as an argument; the `Connection` wrapper builds it from the events, so it misses a workflow that started before it opened ([#135](https://github.com/fullboar/bifold-wallet/issues/135)).
