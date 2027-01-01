@@ -551,6 +551,7 @@ describe('useCredentialOfferViewModel', () => {
       await settle()
 
       expectDeclined(hook)
+      expect(services.declineOffer.mock.calls).toEqual([['offer']])
       expect(services.findConnection.mock.calls).toEqual([['the-connection']])
       expect(services.sendProblemReport.mock.calls).toEqual(reports)
       expect(logger.warn.mock.calls).toEqual([[notTold, { errorName: 'Error' }]])
