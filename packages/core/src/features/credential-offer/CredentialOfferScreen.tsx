@@ -29,7 +29,7 @@ export type CredentialOfferScreenProps = CredentialOfferViewModelArgs &
     ConnectionAlert: React.FC<{ connectionLabel?: string }>
   }
 
-const CredentialOfferScreen: React.FC<CredentialOfferScreenProps> = ({
+const CredentialOfferContent: React.FC<CredentialOfferScreenProps> = ({
   timeoutMs,
   animations,
   ConnectionAlert,
@@ -141,5 +141,10 @@ const CredentialOfferScreen: React.FC<CredentialOfferScreenProps> = ({
     </SafeAreaView>
   )
 }
+
+// One mounting handles one offer, so another `credentialId` starts with a fresh screen.
+const CredentialOfferScreen: React.FC<CredentialOfferScreenProps> = (props) => (
+  <CredentialOfferContent key={props.credentialId} {...props} />
+)
 
 export default CredentialOfferScreen

@@ -14,7 +14,7 @@ import { CredentialPickerViewModelArgs, useCredentialPickerViewModel } from './u
 
 export type CredentialPickerScreenProps = CredentialPickerViewModelArgs
 
-const CredentialPickerScreen: React.FC<CredentialPickerScreenProps> = (props) => {
+const CredentialPickerContent: React.FC<CredentialPickerScreenProps> = (props) => {
   const { isLoading, cards } = useCredentialPickerViewModel(props)
   const { ColorPalette, SelectedCredTheme } = useTheme()
   const { t } = useTranslation()
@@ -94,5 +94,10 @@ const CredentialPickerScreen: React.FC<CredentialPickerScreenProps> = (props) =>
     </SafeAreaView>
   )
 }
+
+// One mounting handles one proof request, so another `proofId` starts with a fresh screen.
+const CredentialPickerScreen: React.FC<CredentialPickerScreenProps> = (props) => (
+  <CredentialPickerContent key={props.proofId} {...props} />
+)
 
 export default CredentialPickerScreen
