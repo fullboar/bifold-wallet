@@ -9,14 +9,15 @@ import { ConnectionViewModelArgs, useConnectionViewModel } from './useConnection
 export type ConnectionViewProps = ConnectionViewModelArgs & {
   /** How long the loading view waits before it says it is slow and times out. 0 turns the timer off. */
   timeoutMs?: number
-  /** Drawn once the feature is no longer loading, such as the offer or the proof request. */
+  /** Such as the offer or proof request. */
   children?: React.ReactNode
 }
 
 const styles = StyleSheet.create({ pageContainer: { flex: 1 } })
 
 const ConnectionView: React.FC<ConnectionViewProps> = ({ timeoutMs, children, ...args }) => {
-  const { isLoading, isOfferReady, isProofRequestReady, handleCancel, handleTimedOut } = useConnectionViewModel(args)
+  const { isLoading, isBlank, isOfferReady, isProofRequestReady, handleCancel, handleTimedOut } =
+    useConnectionViewModel(args)
 
   const workflowType = () => {
     if (isProofRequestReady) {
@@ -42,7 +43,7 @@ const ConnectionView: React.FC<ConnectionViewProps> = ({ timeoutMs, children, ..
           testID={testIdWithKey('ConnectionLoading')}
         />
       ) : (
-        children
+        !isBlank && children
       )}
     </View>
   )

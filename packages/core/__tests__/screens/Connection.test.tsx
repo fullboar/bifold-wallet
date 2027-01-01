@@ -28,6 +28,8 @@ import { ReactTestInstance } from 'react-test-renderer'
 import { container } from 'tsyringe'
 
 import { ToastType } from '../../src/components/toast/BaseToast'
+import { HistoryCardType } from '../../src/modules/history/types'
+import { AttestationEventTypes } from '../../src/types/attestation'
 import { EventTypes } from '../../src/constants'
 import { TOKENS } from '../../src/container-api'
 import { MainContainer } from '../../src/container-impl'
@@ -37,6 +39,7 @@ import { testIdWithKey } from '../../src/utils/testable'
 import networkContext from '../contexts/network'
 import timeTravel from '../helpers/timetravel'
 import { BasicAppContext, CustomBasicAppContext } from '../helpers/app'
+import { wiringContainer } from '../helpers/wiring'
 
 jest.useFakeTimers({ legacyFakeTimers: true })
 
@@ -371,6 +374,130 @@ describe('Connection Screen', () => {
       expectOffer(tree, offerId)
       await later()
       expectOffer(tree, offerId)
+    })
+
+    describe('a cancel while a workflow covers the proof request', () => {
+      const { declineRequest, sendProblemReport, acceptRequest } = agent!.modules.didcomm.proofs
+      const findConnection = jest.mocked(agent!.modules.didcomm.connections.findById)
+      const { deleteById: deleteConnection } = agent!.modules.didcomm.connections
+      const home = [TabStacks.HomeStack, { screen: Screens.Home }]
+
+      const emit = (event: string) =>
+        act(async () => {
+          DeviceEventEmitter.emit(event)
+        })
+
+      const withMonitor = () => {
+        const wiring = wiringContainer({ config: { autoRedirectConnectionToHome: true } })
+        wiring.context.container.registerInstance(TOKENS.UTIL_ATTESTATION_MONITOR, {})
+        return wiring
+      }
+
+      const pressCancel = (tree: ReturnType<typeof render>) =>
+        act(async () => {
+          fireEvent.press(tree.getByTestId(testIdWithKey('Cancel')))
+        })
+
+      const expectBlank = (tree: ReturnType<typeof render>) => {
+        const drawn = ['ConnectionLoading', 'ProofRequestLoading', 'Cancel', 'HeaderText', 'Share']
+        drawn.forEach((key) => expect(tree.queryByTestId(testIdWithKey(key))).toBeNull())
+      }
+
+      const expectNothingSent = () => {
+        const calls = [declineRequest, sendProblemReport, acceptRequest, deleteConnection]
+        calls.forEach((call) => expect(call).not.toHaveBeenCalled())
+      }
+
+      beforeEach(() => {
+        // The shared mock finds nothing, which would skip both the history entry and a problem report.
+        findConnection.mockImplementation(
+          (async (id: string) => listedConnections.records.find((record) => record.id === id) ?? null) as any
+        )
+      })
+
+      afterEach(() => {
+        findConnection.mockReset()
+        findConnection.mockResolvedValue(undefined as any)
+      })
+
+      test('two fast Cancels go home once and decline nothing', async () => {
+        // Never answered, so the proof request would draw its own loading view, whose Cancel declines.
+        getFormatData.mockReturnValue(new Promise(() => {}))
+        getCredentials.mockReturnValue(new Promise(() => {}))
+        const tree = await connect('27cfe0f6-253d-4105-a87e-2d8b1b0234c3', withMonitor().context)
+
+        expect(tree.getByTestId(testIdWithKey('ProofRequestLoading'))).toBeTruthy()
+
+        await emit(AttestationEventTypes.Started)
+
+        expect(tree.getByTestId(testIdWithKey('ConnectionLoading'))).toBeTruthy()
+
+        await pressCancel(tree)
+        const second = tree.queryByTestId(testIdWithKey('Cancel'))
+        await act(async () => {
+          if (second) {
+            fireEvent.press(second)
+          }
+        })
+        await later()
+
+        expectNothingSent()
+        expect(parent.navigate.mock.calls).toEqual([home])
+        expect(second).toBeNull()
+        expectBlank(tree)
+
+        await emit(AttestationEventTypes.Completed)
+        await emit(AttestationEventTypes.Started)
+        await act(async () => {
+          jest.advanceTimersByTime(30_000)
+        })
+
+        expect(parent.navigate.mock.calls).toEqual([home])
+        expectNothingSent()
+        expectBlank(tree)
+      })
+
+      test('when the workflow completes after the cancel, the proof request is drawn and nothing more happens', async () => {
+        const oobRecordId = 'bc37583b-cee1-43aa-96f4-b7087b71fbc5'
+        const proofId = 'c54dfe4e-925d-4b9a-9f2c-2adeb308c5de'
+        const contact = listedConnections.records.find((record) => record.outOfBandId === oobRecordId)!
+        const entry = {
+          type: HistoryCardType.Connection,
+          message: HistoryCardType.Connection,
+          createdAt: contact.createdAt,
+          correspondenceId: contact.id,
+          correspondenceName: contact.theirLabel,
+        }
+        answerProofLookups(proofId)
+        const { context, saveHistory } = withMonitor()
+        const tree = await connect(oobRecordId, context)
+
+        expectProofRequest(tree, proofId)
+
+        await emit(AttestationEventTypes.Started)
+        await pressCancel(tree)
+        await later()
+
+        expect(parent.navigate.mock.calls).toEqual([home])
+        expectBlank(tree)
+
+        await emit(AttestationEventTypes.Completed)
+        await later()
+        await act(async () => {
+          jest.advanceTimersByTime(30_000)
+        })
+
+        expect(tree.getByTestId(testIdWithKey('HeaderText'))).toBeTruthy()
+        expect(tree.getByTestId(testIdWithKey('Share'))).toBeTruthy()
+        expect(tree.queryByTestId(testIdWithKey('ProofRequestLoading'))).toBeNull()
+        expect(tree.queryByTestId(testIdWithKey('ConnectionLoading'))).toBeNull()
+        expect(parent.navigate.mock.calls).toEqual([home])
+        expectNoNavigation(parent.navigate)
+        expect(own.setOptions.mock.calls).toEqual([[{ title: 'Screens.ProofRequest' }]])
+        expect(saveHistory.mock.calls).toEqual([[entry]])
+        expect(showToast).not.toHaveBeenCalled()
+        expectNothingSent()
+      })
     })
 
     describe('the record that was scanned', () => {
