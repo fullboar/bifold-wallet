@@ -2,7 +2,7 @@ import { useCredentialById } from '@bifold/react-hooks'
 import { BrandingOverlay } from '@bifold/oca'
 import { Attribute, CredentialOverlay, Field, OCABundleResolverType } from '@bifold/oca/build/legacy'
 import { DidCommCredentialExchangeRecord, DidCommCredentialPreviewAttributeOptions } from '@credo-ts/didcomm'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../../container-api'
@@ -54,6 +54,7 @@ export type CredentialOfferServices = {
   /**
    * Preparing the offer runs again when this, `fillCredentialMetadata`, `setOfferAttributes` or `resolveOcaBundle`
    * changes identity, so keep them stable.
+   * A run that a newer one replaces still makes its calls; only its result is dropped.
    */
   getOfferFormatData: (credentialId: string) => Promise<OfferFormatData>
   /** Sets metadata on the record it is given and saves it. */
@@ -170,6 +171,8 @@ const usePreparedOffer = (
   const { i18n } = useTranslation()
   const [isLoading, setLoading] = useState(true)
   const [overlay, setOverlay] = useState<Overlay>({ presentationFields: [] })
+  // Not a cleanup: a record that stops being a valid offer starts no run, and the pending one must still end loading.
+  const latestRun = useRef(0)
   // A caller may rebuild `services` on every render, so preparing depends on the functions alone.
   const { getOfferFormatData, fillCredentialMetadata, setOfferAttributes, resolveOcaBundle } = services
 
@@ -185,9 +188,15 @@ const usePreparedOffer = (
      * Once the credential is updated the presentation fields can be correctly resolved
      */
     setLoading(true)
+    latestRun.current += 1
+    const run = latestRun.current
     addOfferToRecord(credential, { getOfferFormatData, fillCredentialMetadata, setOfferAttributes })
       .then(() => resolveOverlay(credential, resolveOcaBundle, i18n.language))
       .then((resolved) => {
+        if (run !== latestRun.current) {
+          return
+        }
+
         setOverlay(resolved)
         setLoading(false)
       })
