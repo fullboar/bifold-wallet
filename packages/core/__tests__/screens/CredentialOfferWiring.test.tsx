@@ -18,6 +18,7 @@ import { animatedComponents } from '../../src/animated-components'
 import { TOKENS } from '../../src/container-api'
 import { MainContainer } from '../../src/container-impl'
 import { AnimatedComponentsProvider } from '../../src/contexts/animated-components'
+import CredentialOfferScreen from '../../src/features/credential-offer/CredentialOfferScreen'
 import { HistoryCardType } from '../../src/modules/history/types'
 import CredentialOffer from '../../src/screens/CredentialOffer'
 import { Screens, TabStacks } from '../../src/types/navigators'
@@ -32,6 +33,11 @@ jest.mock('../../src/utils/credential', () => ({
   ...jest.requireActual('../../src/utils/credential'),
   ensureCredentialMetadata: jest.fn().mockResolvedValue(false),
 }))
+// Passes through, so that a test can read the props the wrapper gives the screen.
+jest.mock('../../src/features/credential-offer/CredentialOfferScreen', () => {
+  const actual = jest.requireActual('../../src/features/credential-offer/CredentialOfferScreen')
+  return { __esModule: true, default: jest.fn(actual.default) }
+})
 // The card resolves a bundle of its own, which would hide which calls are the offer's.
 jest.mock('../../src/components/misc/CredentialCardGen', () => ({ __esModule: true, default: () => null }))
 
@@ -296,16 +302,19 @@ describe('what the credential offer screen is wired to', () => {
     doubles.expectWentNowhere()
   })
 
-  test('history has the date of the record the screen held at the press', async () => {
+  test.each([
+    [HistoryCardType.CardAccepted, (tree: RenderAPI) => press(tree, 'AcceptCredentialOffer')],
+    [HistoryCardType.CardDeclined, (tree: RenderAPI) => confirmDecline(tree)],
+  ])('%s history has the date of the record the screen held at the press', async (type, act) => {
     const tree = await mount()
     const later = new Date('2023-01-01T00:00:00.000Z')
     current = offer(offerId, DidCommCredentialState.OfferReceived, later)
     tree.rerender(element())
     await settle()
 
-    await press(tree, 'AcceptCredentialOffer')
+    await act(tree)
 
-    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardAccepted, later)]])
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(type, later)]])
   })
 
   test('writes no "card accepted" history with that event off', async () => {
@@ -441,6 +450,17 @@ describe('what the credential offer screen is wired to', () => {
 
     expect(getFormatData).toHaveBeenCalledTimes(1)
     expect(findInvitation).toHaveBeenCalledTimes(1)
+  })
+
+  // A new identity reports a missing record again. Nothing can show it until #33, so the prop itself is checked.
+  test('gives the screen the same onFailed on every render', async () => {
+    const tree = await mount()
+    tree.rerender(element())
+    await settle()
+
+    const given = jest.mocked(CredentialOfferScreen).mock.calls.map(([props]) => props.onFailed)
+    expect(given.length).toBeGreaterThan(1)
+    expect(new Set(given).size).toBe(1)
   })
 
   // Pins #33: the accept view throws while drawing, before the screen can report the missing record.
