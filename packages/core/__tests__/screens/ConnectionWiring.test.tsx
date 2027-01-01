@@ -78,14 +78,15 @@ const historyFor = (oobRecordId: string) => {
 
 const trace: string[] = []
 const own = {
-  navigate: jest.fn(),
-  dispatch: jest.fn(),
+  navigate: jest.fn(() => trace.push('own navigate')),
+  dispatch: jest.fn(() => trace.push('own dispatch')),
   setOptions: jest.fn(({ title }) => trace.push(`title ${title}`)),
 }
 const parent = { navigate: jest.fn(() => trace.push('home')), dispatch: jest.fn(() => trace.push('chat')) }
 const navigation = { ...own, getParent: () => parent } as any
 const saveHistory = jest.fn(() => trace.push('history'))
 const showToast = jest.spyOn(Toast, 'show').mockImplementation(() => trace.push('toast'))
+const addBackHandler = jest.spyOn(BackHandler, 'addEventListener')
 
 const observable = <T,>(initial: T) => {
   let value = initial
@@ -175,6 +176,7 @@ const holdLookups = (find: (id: string) => Promise<any> = findById) => {
 describe('Connection screen wiring', () => {
   afterAll(() => {
     showToast.mockRestore()
+    addBackHandler.mockRestore()
   })
 
   beforeEach(() => {
@@ -243,12 +245,12 @@ describe('Connection screen wiring', () => {
 
   test('blocks the Android back button until unmounted', async () => {
     const remove = jest.fn()
-    const add = jest.spyOn(BackHandler, 'addEventListener').mockReturnValueOnce({ remove })
+    addBackHandler.mockReturnValueOnce({ remove })
     const { tree } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER)] })
     await settle()
 
-    expect(add.mock.calls).toEqual([['hardwareBackPress', expect.any(Function)]])
-    expect(add.mock.calls[0][1]({} as any)).toBe(true)
+    expect(addBackHandler.mock.calls).toEqual([['hardwareBackPress', expect.any(Function)]])
+    expect(addBackHandler.mock.calls[0][1]({} as any)).toBe(true)
     expect(remove).not.toHaveBeenCalled()
 
     tree.unmount()
