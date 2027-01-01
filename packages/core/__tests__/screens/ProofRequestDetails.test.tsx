@@ -183,18 +183,25 @@ describe('ProofRequestDetails Screen', () => {
 
 describe('ProofRequestDetails Screen with editable conditions', () => {
   const schema = 'XUxBrVSALWHLeycAUhrNr9:3:CL:26293:Student Card'
-  const editableTemplate = (requestedPredicates: object[]) => ({
+  const templateOf = (data: object[]) => ({
     id: 'editable-conditions',
     name: 'Editable conditions',
     description: 'Verify age and score',
     version: '0.0.1',
-    payload: { type: ProofRequestType.AnonCreds, data: [{ schema, requestedPredicates }] },
+    payload: { type: ProofRequestType.AnonCreds, data },
   })
-  const template = editableTemplate([
-    { name: 'age', label: 'Age', predicateType: '>=', predicateValue: 18, parameterizable: true },
-    { name: 'score', label: 'Score', predicateType: '>=', predicateValue: 50, parameterizable: true },
-    { name: 'level', label: 'Level', predicateType: '>=', predicateValue: 7 },
-  ])
+  const editableTemplate = (requestedPredicates: object[]) => templateOf([{ schema, requestedPredicates }])
+  const editable = (name: string, label: string, predicateValue: number) => ({
+    name,
+    label,
+    predicateType: '>=',
+    predicateValue,
+    parameterizable: true,
+  })
+  const age = editable('age', 'Age', 18)
+  const score = editable('score', 'Score', 50)
+  const level = { name: 'level', label: 'Level', predicateType: '>=', predicateValue: 7 }
+  const template = editableTemplate([age, score, level])
   const alertTitle = 'Verifier.InvalidPredicateValueTitle'
   const requestProof = (useAgent as jest.Mock)().agent.modules.didcomm.proofs.requestProof as jest.Mock
 
@@ -213,9 +220,13 @@ describe('ProofRequestDetails Screen with editable conditions', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
-    // @ts-expect-error useTemplate is a mock here, which does have this method
-    useTemplate.mockImplementation(() => template)
+    useTemplateReturns(template)
   })
+
+  const useTemplateReturns = (next: object) => {
+    // @ts-expect-error useTemplate is a mock here, which does have this method
+    useTemplate.mockImplementation(() => next)
+  }
 
   const screen = (connectionId?: string) => (
     <ProofRequestDetails
@@ -257,6 +268,16 @@ describe('ProofRequestDetails Screen with editable conditions', () => {
 
   const dismiss = async (tree: Tree) => {
     fireEvent(tree.getByText('Global.Okay'), 'press')
+    await settle()
+    expect(tree.queryByText(alertTitle)).toBeNull()
+  }
+
+  // One act, so that the box is left before it has rendered what was just typed.
+  const typeAndLeaveAtOnce = async (tree: Tree, index: number, text: string) => {
+    await act(async () => {
+      fireEvent.changeText(inputs(tree)[index], text)
+      fireEvent(inputs(tree)[index], 'blur')
+    })
     await settle()
   }
 
@@ -474,8 +495,7 @@ describe('ProofRequestDetails Screen with editable conditions', () => {
     const dateTemplate = editableTemplate([
       { name: 'expiry_date', predicateType: '>=', predicateValue: 20240101, parameterizable: true },
     ])
-    // @ts-expect-error useTemplate is a mock here, which does have this method
-    useTemplate.mockImplementation(() => dateTemplate)
+    useTemplateReturns(dateTemplate)
     const dateContext = new MainContainer(container.createChildContainer()).init()
     dateContext.container.registerInstance(TOKENS.UTIL_OCA_RESOLVER, {
       resolve: jest.fn().mockResolvedValue(undefined),
@@ -528,4 +548,127 @@ describe('ProofRequestDetails Screen with editable conditions', () => {
     await send(tree)
     expect(sentValues()).toEqual({ age: 21, score: 50, level: 7 })
   })
+
+  test('A box emptied and left in one go is warned about', async () => {
+    const tree = await open(connectionId)
+    await typeAndLeaveAtOnce(tree, 0, '')
+
+    expectAlert(tree, 'Age')
+  })
+
+  test('A box corrected and left in one go is not warned about', async () => {
+    const tree = await open(connectionId)
+    await enter(tree, 0, 'abc')
+    await dismiss(tree)
+    await typeAndLeaveAtOnce(tree, 0, '21')
+
+    expect(tree.queryByText(alertTitle)).toBeNull()
+    await send(tree)
+    expect(sentValues()).toEqual({ age: 21, score: 50, level: 7 })
+  })
+
+  test('The alert names the box that is bad, not the first one', async () => {
+    const tree = await open(connectionId)
+    await enter(tree, 0, '21')
+    await enter(tree, 1, 'abc')
+    expectAlert(tree, 'Score')
+
+    await dismiss(tree)
+    await send(tree)
+
+    expectAlert(tree, 'Score')
+    expectNothingSent()
+  })
+
+  test('Values typed under two schemas are both sent', async () => {
+    useTemplateReturns(
+      templateOf([
+        { schema, requestedPredicates: [age] },
+        { schema: `${schema} 2`, requestedPredicates: [age] },
+      ])
+    )
+    const tree = await open(connectionId)
+    await enter(tree, 0, '21')
+    await enter(tree, 1, '60')
+    await send(tree)
+
+    expect(requestProof).toHaveBeenCalledTimes(1)
+    const predicates = requestProof.mock.calls[0][0].proofFormats.anoncreds.requested_predicates
+    expect(Object.values(predicates).map((p: any) => p.p_value)).toEqual([21, 60])
+  })
+
+  test('An untouched box named like an object property does not stop the request', async () => {
+    useTemplateReturns(editableTemplate([age, editable('valueOf', 'Value', 18)]))
+    const tree = await open(connectionId)
+    await enter(tree, 0, '21')
+    await leave(tree, 1)
+    await send(tree)
+
+    expect(tree.queryByText(alertTitle)).toBeNull()
+    expect(sentValues()).toEqual(expect.objectContaining({ age: 21 }))
+  })
+
+  test('Tapping an untouched box whose default cannot be typed gives no alert', async () => {
+    useTemplateReturns(editableTemplate([editable('age', 'Age', -5)]))
+    const tree = await open(connectionId)
+    await leave(tree, 0)
+
+    expect(tree.queryByText(alertTitle)).toBeNull()
+    await send(tree)
+    expect(sentValues()).toEqual({ age: -5 })
+  })
+
+  test.each([
+    [-5, '-6'],
+    [1.5, '2.5'],
+  ])('A default of %d typed back exactly is sent, and %s is still refused', async (predicateValue, other) => {
+    useTemplateReturns(editableTemplate([editable('age', 'Age', predicateValue)]))
+    const tree = await open(connectionId)
+    await enter(tree, 0, other)
+    expectAlert(tree, 'Age')
+    await dismiss(tree)
+    await send(tree)
+    expectAlert(tree, 'Age')
+    expectNothingSent()
+
+    await dismiss(tree)
+    await enter(tree, 0, `${predicateValue}`)
+    expect(tree.queryByText(alertTitle)).toBeNull()
+    await send(tree)
+
+    expect(sentValues()).toEqual({ age: predicateValue })
+  })
+
+  test.each([
+    ['is gone', editableTemplate([score, level]), ['60'], { score: 60, level: 7 }],
+    [
+      'can no longer be edited',
+      editableTemplate([{ ...age, parameterizable: false }, score, level]),
+      ['60'],
+      { age: 18, score: 60, level: 7 },
+    ],
+    [
+      'moved to another schema',
+      templateOf([{ schema: `${schema} 2`, requestedPredicates: [age, score, level] }]),
+      ['18', '50'],
+      { age: 18, score: 50, level: 7 },
+    ],
+  ])(
+    'After the template is replaced and an emptied condition %s, what is on screen is sent',
+    async (_change, replacement, boxes, values) => {
+      const tree = await open(connectionId)
+      await enter(tree, 0, '')
+      await dismiss(tree)
+      await enter(tree, 1, '60')
+
+      useTemplateReturns(replacement)
+      tree.rerender(<BasicAppContext>{screen(connectionId)}</BasicAppContext>)
+      await settle()
+
+      expect(inputs(tree).map((input) => input.props.children)).toEqual(boxes)
+      await send(tree)
+      expect(tree.queryByText(alertTitle)).toBeNull()
+      expect(sentValues()).toEqual(values)
+    }
+  )
 })

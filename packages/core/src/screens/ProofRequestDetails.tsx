@@ -1,6 +1,8 @@
 import { useAgent } from '@bifold/react-hooks'
 import {
   AnonCredsProofRequestTemplatePayloadData,
+  AnonCredsRequestedPredicate,
+  ProofRequestTemplate,
   ProofRequestType,
   linkProofWithTemplate,
   sendProofRequest,
@@ -33,18 +35,34 @@ const maxPredicateValue = 2147483647
 
 const isSendablePredicateText = (text: string) => onlyNumberRegex.test(text) && Number(text) <= maxPredicateValue
 
-type PredicateTexts = Record<string, Record<string, { label: string; text: string }>>
+type PredicateTexts = Map<string, Map<string, { label: string; text: string }>>
 type PredicateValueHandler = (schema: string, label: string, name: string, value: string) => void
 
-const readPredicateTexts = (texts: PredicateTexts) => {
+const getEditableConditions = (template?: ProofRequestTemplate) =>
+  template?.payload.type === ProofRequestType.AnonCreds
+    ? template.payload.data.flatMap(({ schema, requestedPredicates = [] }) =>
+        requestedPredicates.filter((p) => p.parameterizable).map((predicate) => ({ schema, predicate }))
+      )
+    : []
+
+// A box put back to the template's own default counts as untouched, even a default that can't be typed.
+const getEdit = (texts: PredicateTexts, schema: string, { name, predicateValue }: AnonCredsRequestedPredicate) => {
+  const edit = texts.get(schema)?.get(name)
+  return edit?.text === String(predicateValue) ? undefined : edit
+}
+
+// Goes by the template, so that text recorded for a box that has since left the screen is ignored.
+const readPredicateTexts = (texts: PredicateTexts, template: ProofRequestTemplate) => {
   const values: Record<string, Record<string, number>> = {}
-  for (const [schema, predicates] of Object.entries(texts)) {
-    for (const [name, { label, text }] of Object.entries(predicates)) {
-      if (!isSendablePredicateText(text)) {
-        return { values, invalidLabel: label }
-      }
-      values[schema] = { ...values[schema], [name]: Number(text) }
+  for (const { schema, predicate } of getEditableConditions(template)) {
+    const edit = getEdit(texts, schema, predicate)
+    if (!edit) {
+      continue
     }
+    if (!isSendablePredicateText(edit.text)) {
+      return { values, invalidLabel: edit.label }
+    }
+    values[schema] = { ...values[schema], [predicate.name]: Number(edit.text) }
   }
   return { values, invalidLabel: undefined }
 }
@@ -165,10 +183,13 @@ const ProofRequestDetails: React.FC<ProofRequestDetailsProps> = ({ route, naviga
 
   const [meta, setMeta] = useState<MetaOverlay | undefined>(undefined)
   const [attributes, setAttributes] = useState<Array<AnonCredsProofRequestTemplatePayloadData> | undefined>(undefined)
-  const predicateTexts = useRef<PredicateTexts>({})
+  const predicateTexts = useRef<PredicateTexts>(new Map())
   const [invalidPredicate, setInvalidPredicate] = useState<string | undefined>(undefined)
 
   const template = useTemplate(templateId)
+  // Read through a ref so that onChangeValue stays stable, which the memoized cards depend on.
+  const templateRef = useRef(template)
+  templateRef.current = template
 
   useEffect(() => {
     if (!template) {
@@ -197,12 +218,16 @@ const ProofRequestDetails: React.FC<ProofRequestDetailsProps> = ({ route, naviga
   }, [template, bundleResolver, templateId, i18n.language])
 
   const onEditValue = useCallback((schema: string, label: string, name: string, value: string) => {
-    predicateTexts.current[schema] = { ...predicateTexts.current[schema], [name]: { label, text: value } }
+    const boxes = predicateTexts.current.get(schema) ?? new Map()
+    predicateTexts.current.set(schema, boxes.set(name, { label, text: value }))
   }, [])
 
-  // Leaving a box records nothing, so a box that was only tapped keeps the template's default.
-  const onChangeValue = useCallback((schema: string, label: string, name: string, value: string) => {
-    if (predicateTexts.current[schema]?.[name] && !isSendablePredicateText(value)) {
+  // Leaving a box records nothing. The recorded text is checked: the card's copy can be a render behind.
+  const onChangeValue = useCallback((schema: string, label: string, name: string) => {
+    const conditions = getEditableConditions(templateRef.current)
+    const condition = conditions.find((c) => c.schema === schema && c.predicate.name === name)
+    const edit = condition && getEdit(predicateTexts.current, schema, condition.predicate)
+    if (edit && !isSendablePredicateText(edit.text)) {
       setInvalidPredicate(label)
     }
   }, [])
@@ -212,7 +237,7 @@ const ProofRequestDetails: React.FC<ProofRequestDetailsProps> = ({ route, naviga
       return
     }
 
-    const { values: customPredicateValues, invalidLabel } = readPredicateTexts(predicateTexts.current)
+    const { values: customPredicateValues, invalidLabel } = readPredicateTexts(predicateTexts.current, template)
     if (invalidLabel !== undefined) {
       setInvalidPredicate(invalidLabel)
       return
