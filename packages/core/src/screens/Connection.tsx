@@ -1,11 +1,9 @@
-import { useConnectionById } from '@bifold/react-hooks'
 import { CommonActions } from '@react-navigation/native'
 import { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceEventEmitter, EmitterSubscription, BackHandler, View, StyleSheet } from 'react-native'
 
-import { useConnectionByOutOfBandId, useOutOfBandById } from '../hooks/connections'
 import { DeliveryStackParams, Screens, Stacks, TabStacks } from '../types/navigators'
 import ProofRequest from './ProofRequest'
 import CredentialOffer from './CredentialOffer'
@@ -18,37 +16,60 @@ import {
   ConnectionServices,
   GoalCodes,
 } from '../features/connection/useConnectionViewModel'
+import { errorName } from '../features/failure'
 import { AttestationEventTypes } from '../types/attestation'
 import { BifoldError } from '../types/error'
 import { EventTypes } from '../constants'
 import Toast from 'react-native-toast-message'
 import { ToastType } from '../components/toast/BaseToast'
-import { useAppAgent } from '../utils/agent'
+import { BifoldAgent, useAppAgent } from '../utils/agent'
 import { HistoryCardType, HistoryRecord } from '../modules/history/types'
 
 type ConnectionProps = StackScreenProps<DeliveryStackParams, Screens.Connection>
 
-type Report = ConnectionInfo & {
-  /** The `oobRecordId` the route had when the logic reported. */
-  oobRecordId?: string
-}
-
 type ScreenState = {
-  /** The latest action from the logic. */
-  report?: Report
+  hasReported: boolean
   readyProofId?: string
   readyCredentialId?: string
   isStoppedByTimeout: boolean
 }
 
-type ScreenEvent = { report: Report; readyProofId?: string; readyCredentialId?: string; isTimeout?: boolean }
+type ScreenEvent = { readyProofId?: string; readyCredentialId?: string; isTimeout?: boolean }
 
 const applyReport = (state: ScreenState, { isTimeout, ...event }: ScreenEvent): ScreenState => ({
   ...state,
   ...event,
+  hasReported: true,
   // With nothing reported before it there is nothing left to show, so the logic is removed and stops matching.
-  isStoppedByTimeout: state.isStoppedByTimeout || (Boolean(isTimeout) && !state.report),
+  isStoppedByTimeout: state.isStoppedByTimeout || (Boolean(isTimeout) && !state.hasReported),
 })
+
+// History is for the connection the invitation created. A reused one carries another invitation's id.
+const findConnectionForHistory = async (
+  agent: BifoldAgent,
+  invitationId: string,
+  { connectionId, goalCode }: ConnectionInfo
+) => {
+  const { connections, oob } = agent.modules.didcomm
+  const connection = connectionId ? await connections.findById(connectionId) : null
+
+  if (connection?.outOfBandId !== invitationId) {
+    return undefined
+  }
+
+  if (goalCode) {
+    return goalCode === GoalCodes.proofRequestVerifyOnce ? undefined : connection
+  }
+
+  // A cancel or a timeout can come before the logic has looked the invitation up.
+  const invitation = await oob.findById(invitationId)
+
+  if (!invitation || invitation.outOfBandInvitation.goalCode === GoalCodes.proofRequestVerifyOnce) {
+    return undefined
+  }
+
+  return connection
+}
 
 const styles = StyleSheet.create({
   pageContainer: {
@@ -56,27 +77,13 @@ const styles = StyleSheet.create({
   },
 })
 
-const useConnectionServices = () => {
+const useConnectionServices = (): ConnectionServices => {
   const { agent } = useAppAgent()
-  // By invitation record id: the connection it reused by handshake, if any.
-  const reusedConnectionIds = useRef<Record<string, string | undefined>>({})
 
-  const findOutOfBandRecord = useCallback(
-    async (id: string) => {
-      const record = await agent.modules.didcomm.oob.findById(id)
-      reusedConnectionIds.current[id] = record?.reuseConnectionId
-      return record
-    },
-    [agent]
-  )
+  const findOutOfBandRecord = useCallback((id: string) => agent.modules.didcomm.oob.findById(id), [agent])
   const listConnections = useCallback(() => agent.modules.didcomm.connections.getAll(), [agent])
 
-  const services = useMemo<ConnectionServices>(
-    () => ({ findOutOfBandRecord, listConnections }),
-    [findOutOfBandRecord, listConnections]
-  )
-
-  return { services, reusedConnectionIds }
+  return useMemo(() => ({ findOutOfBandRecord, listConnections }), [findOutOfBandRecord, listConnections])
 }
 
 const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
@@ -100,37 +107,40 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
   ])
   const notifications = useNotifications({ openIDUri: openIDUri, openIDPresentationUri: openIDPresentationUri })
   const { agent } = useAppAgent()
-  const { services, reusedConnectionIds } = useConnectionServices()
-  const oobRecord = useOutOfBandById(oobRecordId ?? '')
-  const listedConnection = useConnectionByOutOfBandId(oobRecordId ?? '')
+  const services = useConnectionServices()
 
   const { t } = useTranslation()
   const [attestationLoading, setAttestationLoading] = useState(false)
-  const [state, dispatch] = useReducer(applyReport, { isStoppedByTimeout: false })
+  const [state, dispatch] = useReducer(applyReport, { hasReported: false, isStoppedByTimeout: false })
 
-  const report = state.report?.oobRecordId === oobRecordId ? state.report : undefined
-  // A report can name the connection an offer or request is on. History keeps to the invitation's own
-  // and the one it reused by handshake (#57).
-  const reusedId = reusedConnectionIds.current[oobRecordId ?? '']
-  const reusedConnection = useConnectionById(reusedId && report?.connectionId === reusedId ? reusedId : '')
-  const connection = listedConnection ?? reusedConnection
+  const logHistoryRecord = async (invitationId: string, info: ConnectionInfo) => {
+    if (!historyEventsLogger.logConnection) {
+      return
+    }
 
-  const logHistoryRecord = useCallback(() => {
+    if (!(agent && historyEnabled)) {
+      logger.trace(
+        '[Connection]:[logHistoryRecord] Skipping history log, either history function disabled or agent undefined!'
+      )
+      return
+    }
+
+    let connection
     try {
-      if (!(agent && historyEnabled)) {
-        logger.trace(
-          `[${CredentialOffer.name}]:[logHistoryRecord] Skipping history log, either history function disabled or agent undefined!`
-        )
-        return
-      }
+      connection = await findConnectionForHistory(agent, invitationId, info)
+    } catch (error: unknown) {
+      logger.warn('[Connection]:[logHistoryRecord] Failed to look up the connection or its invitation', {
+        errorName: errorName(error),
+      })
+    }
+
+    if (!connection) {
+      return
+    }
+
+    try {
       const historyManager = historyManagerCurried(agent)
 
-      if (!connection) {
-        logger.error(`[${CredentialOffer.name}]:[logHistoryRecord] Cannot save history, credential undefined!`)
-        return
-      }
-
-      /** Save history record for connection */
       const recordData: HistoryRecord = {
         type: HistoryCardType.Connection,
         message: HistoryCardType.Connection,
@@ -142,17 +152,23 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
     } catch (err: unknown) {
       logger.error(`[${CredentialOffer.name}]:[logHistoryRecord] Error saving history: ${err}`)
     }
-  }, [agent, historyEnabled, logger, historyManagerCurried, connection])
+  }
 
-  const oobRecordIdRef = useRef(oobRecordId)
-  oobRecordIdRef.current = oobRecordId
+  // Read through a ref, because a new `onTimedOut` would restart the loading timer.
+  const latest = useRef({ oobRecordId, logHistoryRecord })
+  latest.current = { oobRecordId, logHistoryRecord }
+  const invitationsWithHistoryDecided = useRef(new Set<string>())
 
-  const recordReport = useCallback(
-    ({ connectionId, goalCode }: ConnectionInfo, event?: Omit<ScreenEvent, 'report'>) => {
-      dispatch({ ...event, report: { connectionId, goalCode, oobRecordId: oobRecordIdRef.current } })
-    },
-    []
-  )
+  const recordReport = useCallback((info: ConnectionInfo, event: ScreenEvent = {}) => {
+    dispatch(event)
+
+    // The first action for an invitation decides its history, so a later one can't add a second entry.
+    const { oobRecordId: invitationId, logHistoryRecord: writeHistory } = latest.current
+    if (invitationId && !invitationsWithHistoryDecided.current.has(invitationId)) {
+      invitationsWithHistoryDecided.current.add(invitationId)
+      writeHistory(invitationId, info)
+    }
+  }, [])
 
   const goHome = useCallback(() => {
     navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
@@ -261,26 +277,6 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
       navigation.setOptions({ title: t('Screens.CredentialOffer') })
     }
   }, [proofId, credentialId, navigation, t])
-
-  const hasReported = Boolean(state.report)
-  // The logic's lookup can resolve before this screen's own, so the goal code it reported comes first (#57).
-  const historyGoalCode = report?.goalCode ?? oobRecord?.outOfBandInvitation?.goalCode
-
-  useEffect(() => {
-    if (!hasReported) {
-      return
-    }
-
-    if (historyEventsLogger.logConnection && historyGoalCode != GoalCodes.proofRequestVerifyOnce) {
-      logHistoryRecord()
-    }
-  }, [
-    hasReported,
-    historyEventsLogger.logConnectionRemoved,
-    logHistoryRecord,
-    historyEventsLogger.logConnection,
-    historyGoalCode,
-  ])
 
   const readyRecord = () => {
     if (state.readyProofId) {
