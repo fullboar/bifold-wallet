@@ -110,7 +110,7 @@ message.setThread({
 
 oobForProofNoConnection.outOfBandInvitation.addRequest(message)
 
-// An invitation carrying an attached offer. `threadId` is the offer's thread.
+// The offer's thread becomes an invitationRequestsThreadId, which matches the offer to the invitation.
 const oobWithOffer = (id: string, invitationId: string, threadId: string, goalCode?: string) => {
   const record = new DidCommOutOfBandRecord({
     id,
