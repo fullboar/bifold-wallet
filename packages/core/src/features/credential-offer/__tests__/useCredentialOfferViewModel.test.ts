@@ -1057,17 +1057,24 @@ describe('useCredentialOfferViewModel', () => {
     test.each([
       ['a new record object', () => (current = offer()), ['en', 'en']],
       ['a new language', () => (mockLanguage = 'fr'), ['en', 'fr']],
+      [
+        'a new bundle resolver',
+        () => (services = { ...services, resolveOcaBundle: jest.fn(services.resolveOcaBundle) }),
+        ['en', 'en'],
+      ],
     ])('ignores an older run that finishes after the one %s started', async (_, change, languages) => {
       const older = deferred<unknown>()
-      services.resolveOcaBundle.mockReturnValueOnce(older.promise).mockResolvedValueOnce(bundleWith('Newer'))
+      const { resolveOcaBundle } = services
+      resolveOcaBundle.mockReturnValueOnce(older.promise).mockResolvedValueOnce(bundleWith('Newer'))
       const hook = await mount()
-      expect(services.resolveOcaBundle).toHaveBeenCalledTimes(1)
+      expect(resolveOcaBundle).toHaveBeenCalledTimes(1)
       expect(hook.result.current.isLoading).toBe(true)
 
       change()
       await update(hook)
-      expect(services.resolveOcaBundle.mock.calls.map(([params]) => params.language)).toEqual(languages)
+      expect(resolveOcaBundle.mock.calls.map(([params]) => params.language)).toEqual(languages)
       expect(values(hook)).toEqual(['Newer'])
+      expect(hook.result.current.isLoading).toBe(false)
 
       await act(async () => older.resolve(bundleWith('Older')))
 
@@ -1110,6 +1117,29 @@ describe('useCredentialOfferViewModel', () => {
       expect(hook.result.current.isLoading).toBe(false)
       expect(onFailed).not.toHaveBeenCalled()
       expect(logger.error.mock.calls).toEqual([preparingFailed])
+    })
+
+    test('an older run that fails while the newest is pending leaves it to finish', async () => {
+      const older = deferred<unknown>()
+      const newer = deferred<unknown>()
+      services.resolveOcaBundle.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+      const hook = await mount()
+      current = offer()
+      await update(hook)
+      expect(services.resolveOcaBundle).toHaveBeenCalledTimes(2)
+
+      await act(async () => older.reject(new TypeError('private detail')))
+
+      expect(hook.result.current.isLoading).toBe(true)
+      expect(values(hook)).toEqual([])
+      expect(logger.error.mock.calls).toEqual([preparingFailed])
+
+      await act(async () => newer.resolve(bundleWith('Newer')))
+
+      expect(values(hook)).toEqual(['Newer'])
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(logger.error.mock.calls).toEqual([preparingFailed])
+      expect(onFailed).not.toHaveBeenCalled()
     })
 
     test('an older run that succeeds after the newest one failed changes nothing', async () => {
