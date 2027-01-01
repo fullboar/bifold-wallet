@@ -612,6 +612,30 @@ describe('useProofRequestViewModel', () => {
       expect(callbacks.onShared.mock.calls).toEqual([[{ ...result, format: 'presentationExchange' }]])
     })
 
+    test('after a choice, sends the chosen record for its descriptor in a presentation exchange request', async () => {
+      services.getRequestFormatData.mockResolvedValue({ request: { presentationExchange: {} } })
+      // The records are listed as in the case above, so only the choice changes what is sent.
+      services.getCredentialsForRequest.mockResolvedValue(w3cData())
+      const hook = await mount()
+      await run(hook, ask)
+
+      await run(hook, press.share)
+
+      expect(services.acceptRequest.mock.calls).toEqual([
+        [
+          'proof-id',
+          {
+            presentationExchange: {
+              credentials: {
+                colour: [{ claimFormat: 'jwt_vc', credentialRecord: { id: 'paint-old' } }],
+                shelf: [{ claimFormat: 'jwt_vc', credentialRecord: { id: 'library' } }],
+              },
+            },
+          },
+        ],
+      ])
+    })
+
     test('an older lookup that finishes last does not undo a choice', async () => {
       const hook = await mount()
       const older = deferred<CredentialDataForProof>()
