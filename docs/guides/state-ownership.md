@@ -157,7 +157,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 ### 8. Cached credential metadata
 
 - **Holds:** the schema and credential definition ids, and the schema name and credential definition tag looked up from them.
-- **Lives in:** the credential exchange record, under Credo's AnonCreds metadata key. `ensureCredentialMetadata` adds it and saves the record.
+- **Lives in:** the credential exchange record, under Credo's AnonCreds metadata key. `ensureCredentialMetadata` sets it on the record object it is given, and saves what changed to the stored record, read just before the save.
 - **Survives a restart:** yes.
 - **Fact or conclusion:** cached facts.
 - **Read by (pilot):** `CredentialOffer`, to resolve the OCA bundle and name the history record. `ProofRequest` and `ProofChangeCredential`, to match and name credentials. The credential card on all three. `CredentialOfferAccept`, through `ensureCredentialMetadata`, which reads what is cached before filling it.
@@ -171,7 +171,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 
 - **Holds:** the attribute values from the offer.
 - **Lives in:** `credential.credentialAttributes`, on the record object the provider holds. `CredentialOffer` assigns it, so other readers of that object see it.
-- **Survives a restart:** the field, only if the record is saved afterwards. The preview can still be rebuilt from the saved offer message with `getFormatData`, as `CredentialOffer` does on load.
+- **Survives a restart:** the field, only if that record object is saved afterwards, which nothing in this package does. The preview can still be rebuilt from the saved offer message with `getFormatData`, as `CredentialOffer` does on load.
 - **Fact or conclusion:** fact, copied from the offer.
 - **Read by (pilot):** `CredentialOffer`, to resolve the OCA bundle, and the credential card it shows. `ProofRequest` and `ProofChangeCredential`, through `addMissingDisplayAttributes` in `utils/helpers.ts`, which reads the provider's records for attributes that no stored credential satisfies. Only `ProofRequest` shows the result.
 - **Written by (pilot):** `CredentialOffer`.
