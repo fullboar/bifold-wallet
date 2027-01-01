@@ -1,6 +1,13 @@
 import type { AgentContext, AgentDependencies } from '@credo-ts/core'
 
-import { EventEmitter, MdocRecord, RepositoryEventTypes, SdJwtVcRecord, W3cCredentialRecord } from '@credo-ts/core'
+import {
+  EventEmitter,
+  GenericRecord,
+  MdocRecord,
+  RepositoryEventTypes,
+  SdJwtVcRecord,
+  W3cCredentialRecord,
+} from '@credo-ts/core'
 import { act, renderHook } from '@testing-library/react-native'
 import { EventEmitter as NodeEventEmitter } from 'events'
 import React, { PropsWithChildren } from 'react'
@@ -86,8 +93,9 @@ const fakeAgent = (without?: Kind) => {
     getAll,
     reads,
     // What a `Repository` emits from `save` and `deleteById`.
-    save: (record: AnyRecord) => emit(RepositoryEventTypes.RecordSaved, record.clone()),
-    removeById: (record: AnyRecord) => emit(RepositoryEventTypes.RecordDeleted, { id: record.id, type: record.type }),
+    save: (record: AnyRecord | GenericRecord) => emit(RepositoryEventTypes.RecordSaved, record.clone()),
+    removeById: (record: AnyRecord | GenericRecord) =>
+      emit(RepositoryEventTypes.RecordDeleted, { id: record.id, type: record.type }),
     listenerCount: () => {
       const { eventEmitter } = events as unknown as { eventEmitter: NodeEventEmitter }
       return eventEmitter.eventNames().reduce((count, name) => count + eventEmitter.listenerCount(name), 0)
@@ -208,6 +216,9 @@ describe.each(kinds)('%s records', (kind) => {
       const { fake, listed } = setup()
 
       await settle(() => fake.save(record('b')))
+      expect(listed()[kind]).toEqual([])
+      await loadOthers(fake)
+      expect(listed()[kind]).toEqual([])
       await settle(() => fake.reads[kind].resolve([record('a')]))
 
       expect(listed()[kind]).toEqual(['b', 'a'])
@@ -217,6 +228,7 @@ describe.each(kinds)('%s records', (kind) => {
       const { fake, listed } = setup()
 
       await settle(() => fake.removeById(record('a')))
+      expect(listed()[kind]).toEqual([])
       await settle(() => fake.reads[kind].resolve([record('a'), record('b')]))
 
       expect(listed()[kind]).toEqual(['b'])
@@ -226,6 +238,7 @@ describe.each(kinds)('%s records', (kind) => {
       const { fake, listed } = setup()
 
       await settle(() => fake.save(record('a')))
+      expect(listed()[kind]).toEqual([])
       await settle(() => fake.reads[kind].resolve([record('a')]))
 
       expect(listed()[kind]).toEqual(['a'])
@@ -236,6 +249,7 @@ describe.each(kinds)('%s records', (kind) => {
 
       await settle(() => fake.save(record('b')))
       await settle(() => fake.save(record('c')))
+      expect(listed()[kind]).toEqual([])
       await settle(() => fake.reads[kind].resolve([record('a')]))
 
       expect(listed()[kind]).toEqual(['c', 'b', 'a'])
@@ -246,6 +260,7 @@ describe.each(kinds)('%s records', (kind) => {
 
       await settle(() => fake.save(record('b')))
       await settle(() => fake.removeById(record('b')))
+      expect(listed()[kind]).toEqual([])
       await settle(() => fake.reads[kind].resolve([record('a')]))
 
       expect(listed()[kind]).toEqual(['a'])
@@ -256,6 +271,7 @@ describe.each(kinds)('%s records', (kind) => {
 
       await settle(() => fake.removeById(record('a')))
       await settle(() => fake.save(record('a')))
+      expect(listed()[kind]).toEqual([])
       await settle(() => fake.reads[kind].resolve([record('b'), record('a')]))
 
       expect(listed()[kind]).toEqual(['a', 'b'])
@@ -297,6 +313,7 @@ describe.each(kinds)('%s records', (kind) => {
         await new Promise(setImmediate)
         fake.save(record('b'))
       })
+      expect(listed()[kind]).toEqual([])
       await settle(() => fake.reads[kind].resolve([record('a')]))
 
       expect(listed()[kind]).toEqual(['b', 'a'])
@@ -309,6 +326,7 @@ describe.each(kinds)('%s records', (kind) => {
       await loadOthers(fake)
 
       await settle(() => fake.save(record('b')))
+      expect(listed()[kind]).toEqual([])
       await settle(() => fake.reads[kind].resolve([record('a')]))
 
       expect(listed()[kind]).toEqual(['b', 'a'])
@@ -319,6 +337,7 @@ describe.each(kinds)('%s records', (kind) => {
       await loadOthers(fake)
 
       await settle(() => fake.removeById(record('a')))
+      expect(listed()[kind]).toEqual([])
       await settle(() => fake.reads[kind].resolve([record('a'), record('b')]))
 
       expect(listed()[kind]).toEqual(['b'])
@@ -329,6 +348,7 @@ describe.each(kinds)('%s records', (kind) => {
       await loadOthers(fake)
 
       await settle(() => fake.save(record('b')))
+      expect(listed()[kind]).toEqual([])
       await settle(() => fake.reads[kind].resolve([record('a'), record('b')]))
 
       expect(listed()[kind]).toEqual(['a', 'b'])
@@ -386,6 +406,19 @@ describe.each(kinds)('%s records', (kind) => {
       expect(listed()[kind]).toEqual(['b'])
       expect(fake.listenerCount()).toBe(0)
     })
+
+    it('ignores its read when it has no observable', async () => {
+      const unobservable = fakeAgent()
+      Object.assign(unobservable.agent, { events: undefined })
+      const { setAgent, listed } = setup(unobservable)
+      const next = fakeAgent()
+      await settle(() => setAgent(next))
+
+      await settle(() => next.reads[kind].resolve([record('b')]))
+      await settle(() => unobservable.reads[kind].resolve([record('a')]))
+
+      expect(listed()[kind]).toEqual(['b'])
+    })
   })
 
   it.each(['while loading', 'after loading'])('leaves no listener when unmounted %s', async (when) => {
@@ -415,6 +448,48 @@ describe.each(kinds)('%s records', (kind) => {
     expect(loading()).toBe(false)
     expect(listed()).toEqual({ [first]: ['a'], [second]: ['b'], [kind]: ['c'] })
     expect(logError.mock.calls).toEqual([[readFailed, { errorName: 'StorageError' }]])
+  })
+
+  it.each(['its agent is replaced', 'the provider unmounts'])(
+    'does not log a read that fails after %s',
+    async (when) => {
+      const { fake, setAgent, view, logError } = setup()
+      if (when === 'its agent is replaced') await settle(() => setAgent(fakeAgent()))
+      else view.unmount()
+
+      await settle(() => fake.reads[kind].reject(new StorageError()))
+
+      expect(logError).not.toHaveBeenCalled()
+    }
+  )
+
+  it('shows what its read held even when the logger throws', async () => {
+    const fake = fakeAgent()
+    // A thenable for the read, so the test calls the failure handler itself and can catch what it throws.
+    let fail!: (error: unknown) => void
+    fake.getAll[kind].mockReturnValue({
+      then: (_: unknown, onFailed: (error: unknown) => void) => {
+        fail = onFailed
+      },
+    } as unknown as Promise<AnyRecord[]>)
+    const { listed, logError } = setup(fake)
+    logError.mockImplementation(() => {
+      throw new Error('logger failed')
+    })
+
+    await settle(() => fake.save(record('held')))
+    await settle(() => expect(() => fail(new StorageError())).toThrow('logger failed'))
+
+    expect(listed()[kind]).toEqual(['held'])
+  })
+
+  it('keeps a record with the same id in the other lists when one is removed', async () => {
+    const { fake, listed } = setup()
+    await settle(() => kinds.forEach((each) => fake.reads[each].resolve([make[each]('a')])))
+
+    await settle(() => fake.removeById(record('a')))
+
+    expect(listed()).toEqual({ w3c: ['a'], sdJwt: ['a'], mdoc: ['a'], [kind]: [] })
   })
 
   it('lists a later change when the agent has no module for it', async () => {
@@ -476,19 +551,17 @@ describe('the three lists together', () => {
 describe('other records', () => {
   it('ignores a W3C record that is not a JWT VC, and other record types', async () => {
     const { fake, listed } = setup()
-    await settle(() => {
-      fake.reads.w3c.resolve([])
-      fake.reads.sdJwt.resolve([])
-      fake.reads.mdoc.resolve([])
-    })
+    await settle(() => kinds.forEach((kind) => fake.reads[kind].resolve([make[kind]('a')])))
 
     const ldp = make.w3c('ldp')
     jest
       .spyOn(ldp, 'clone')
       .mockReturnValue(Object.assign(make.w3c('ldp'), { getTags: () => ({ claimFormat: 'ldp_vc' }) }))
     await settle(() => fake.save(ldp))
+    await settle(() => fake.save(new GenericRecord({ id: 'b', content: {} })))
+    await settle(() => fake.removeById(new GenericRecord({ id: 'a', content: {} })))
 
-    expect(listed()).toEqual(empty)
+    expect(listed()).toEqual({ w3c: ['a'], sdJwt: ['a'], mdoc: ['a'] })
   })
 })
 
