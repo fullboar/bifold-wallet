@@ -593,7 +593,7 @@ describe('Connection screen wiring', () => {
   })
 
   test.each([FailedHandleProof, FailedHandleOffer, FailedRequestCredential])(
-    '#71: %s raises one error and keeps loading',
+    '%s raises its error once and ends loading',
     async (event) => {
       const { errors, stop } = collectErrors()
       const error = new BifoldError('title', 'description', 'message', 1)
@@ -606,7 +606,7 @@ describe('Connection screen wiring', () => {
 
       expect(errors).toHaveLength(1)
       expect(errors[0]).toBe(error)
-      expect(onScreen(tree)).toBe('loading offer')
+      expect(onScreen(tree)).toBe('offer an-offer')
       expect(trace).toEqual(['title Screens.CredentialOffer'])
 
       tree.unmount()
@@ -630,6 +630,13 @@ describe('Connection screen wiring', () => {
         settle(ms)
     const arrive: Step = ({ list }) => list.set([offerFor(OFFER)])
     const offerReady = ['title Screens.CredentialOffer', 'history']
+    const failure = new BifoldError('title', 'description', 'message', 1)
+    const fail: Step = async () => {
+      const { errors, stop } = collectErrors()
+      await emit(FailedHandleProof, failure)
+      stop()
+      trace.push(errors.length === 1 && errors[0] === failure ? 'error' : `errors: ${errors.length}`)
+    }
 
     type Row = { name: string; oobRecordId: string; options?: Options; steps: Step[]; shows: string[] }
 
@@ -720,6 +727,95 @@ describe('Connection screen wiring', () => {
         options: { config: REDIRECT },
         steps: [wait(10_000), start, wait(10_000)],
         shows: ['home', 'history', 'blank', 'blank', 'blank'],
+      },
+      {
+        name: 'a failure while connecting raises its error, and the offer is drawn when it arrives',
+        oobRecordId: OFFER,
+        steps: [start, fail, arrive],
+        shows: ['loading connecting', 'error', 'loading connecting', ...offerReady, 'offer an-offer'],
+      },
+      {
+        name: 'after a failure, a completion changes nothing, a second failure raises its error and a new start loads',
+        oobRecordId: OFFER,
+        options: { items: [offerFor(OFFER)] },
+        steps: [start, fail, complete, fail, start, fail],
+        shows: [
+          ...offerReady,
+          'loading offer',
+          'error',
+          'offer an-offer',
+          'offer an-offer',
+          'error',
+          'offer an-offer',
+          'loading offer',
+          'error',
+          'offer an-offer',
+        ],
+      },
+      {
+        name: 'a failure after a cancel draws the proof request, as a completion does, and a new start blanks it',
+        oobRecordId: VERIFY,
+        options: { items: [proofFor(VERIFY)] },
+        steps: [wait(0), start, pressCancel, fail, complete, start],
+        shows: [
+          'title Screens.ProofRequest',
+          'history',
+          'proof a-proof',
+          'loading proof',
+          'home',
+          'blank',
+          'error',
+          'proof a-proof',
+          'proof a-proof',
+          'blank',
+        ],
+      },
+      {
+        name: 'a failure after a timeout redirect with a proof request ready draws it and goes nowhere',
+        oobRecordId: VERIFY,
+        options: { config: REDIRECT, items: [proofFor(VERIFY)] },
+        steps: [wait(0), start, wait(10_000), fail, wait(10_000)],
+        shows: [
+          'title Screens.ProofRequest',
+          'history',
+          'proof a-proof',
+          'loading proof',
+          'home',
+          'loading proof, slow',
+          'error',
+          'proof a-proof',
+          'proof a-proof',
+        ],
+      },
+      {
+        name: 'a failure after connecting raises its error and draws nothing',
+        oobRecordId: NO_GOAL,
+        options: { config: { ...REDIRECT, enableChat: false } },
+        steps: [start, fail, wait(10_000)],
+        shows: ['home', 'toast', 'history', 'blank', 'error', 'blank', 'blank'],
+      },
+      {
+        name: 'a failure after a timeout redirect while connecting raises its error and draws nothing',
+        oobRecordId: OFFER,
+        options: { config: REDIRECT },
+        steps: [start, wait(10_000), fail, arrive, wait(10_000)],
+        shows: ['loading connecting', 'home', 'history', 'blank', 'error', 'blank', 'blank', 'blank'],
+      },
+      {
+        name: 'a failure just before the timeout ends its timer',
+        oobRecordId: VERIFY,
+        options: { config: REDIRECT, items: [proofFor(VERIFY)] },
+        steps: [wait(0), start, wait(9999), fail, wait(10_000)],
+        shows: [
+          'title Screens.ProofRequest',
+          'history',
+          'proof a-proof',
+          'loading proof',
+          'loading proof',
+          'error',
+          'proof a-proof',
+          'proof a-proof',
+        ],
       },
     ])('$name', async ({ oobRecordId, options, steps, shows }) => {
       const opened = open({ oobRecordId }, { history: true, ...options })
