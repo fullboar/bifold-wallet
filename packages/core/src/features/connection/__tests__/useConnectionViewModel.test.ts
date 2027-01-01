@@ -1066,13 +1066,13 @@ describe('useConnectionViewModel', () => {
         withReused: [['onOfferReady', { connectionId: reused.id, goalCode: OFFER, credentialId: 'matched' }]],
         withCreated: [],
       },
-      {
-        outcome: 'an offer on a listed thread',
-        options: { goalCode: OFFER, threadIds: ['a-thread'] },
-        items: list(offer('matched', { ...onReused, threadId: 'a-thread' })),
-        withReused: [['onOfferReady', { connectionId: reused.id, goalCode: OFFER, credentialId: 'matched' }]],
+      ...[VERIFY, ONCE].map((goalCode) => ({
+        outcome: `a proof request for ${goalCode}`,
+        options: { goalCode },
+        items: list(proof('matched', onReused)),
+        withReused: [['onProofRequestReady', { connectionId: reused.id, goalCode, proofId: 'matched' }]],
         withCreated: [],
-      },
+      })),
     ])('$outcome', ({ options, items, withReused, withCreated }) => {
       test.each([
         ['answers with the reused one', () => answer.resolve([reused]), withReused],
@@ -1198,7 +1198,6 @@ describe('useConnectionViewModel', () => {
     async (_, respond) => {
       useListed(connectionWith('reused'))
       findOutOfBandRecord.mockResolvedValue(invitation({ goalCode: OFFER, reuseConnectionId: 'reused' }))
-      // Stops answering at some point, so that a loop fails the test instead of hanging it.
       listConnections.mockImplementation(() =>
         listConnections.mock.calls.length < 20 ? respond() : new Promise(() => {})
       )
