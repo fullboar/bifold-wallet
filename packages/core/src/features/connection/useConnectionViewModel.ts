@@ -71,13 +71,19 @@ export enum InvitationOutcome {
   OfferReady = 'OfferReady',
 }
 
-type InvitationFacts = { goalCode?: string; hasConnection: boolean; hasMatchedItem: boolean }
+type InvitationFacts = {
+  goalCode?: string
+  hasConnection: boolean
+  hasMatchedItem: boolean
+  isOfferMatchedByThread?: boolean
+}
 
 /** A missing goal code counts as one the wallet does not handle. */
 export const getInvitationOutcome = ({
   goalCode,
   hasConnection,
   hasMatchedItem,
+  isOfferMatchedByThread,
 }: InvitationFacts): InvitationOutcome => {
   if (hasConnection && !handledGoalCodes.includes(goalCode ?? '')) {
     return InvitationOutcome.Connected
@@ -87,9 +93,8 @@ export const getInvitationOutcome = ({
     return InvitationOutcome.Waiting
   }
 
-  // #83: any matched item without a connection counts as a proof request.
   if (!hasConnection) {
-    return InvitationOutcome.ProofRequestReady
+    return isOfferMatchedByThread ? InvitationOutcome.OfferReady : InvitationOutcome.ProofRequestReady
   }
 
   return goalCode === GoalCodes.credentialOffer ? InvitationOutcome.OfferReady : InvitationOutcome.ProofRequestReady
@@ -114,11 +119,17 @@ export const isForInvitation = (
       (oobConnectionId && item.connectionId === oobConnectionId)
   )
 
+type MatchedItem = { id: string; type?: string; threadId?: string }
+
+// #82 replaces this: without a connection, only a thread id the invitation lists makes a match an offer.
+const isOfferOnThread = ({ type, threadId }: MatchedItem, threadIds: (string | null)[] | undefined) =>
+  type === DidCommCredentialExchangeRecord.type && Boolean(threadId && threadIds?.includes(threadId))
+
 type State = {
   isConnecting: boolean
   isOfferReady: boolean
   isProofRequestReady: boolean
-  matchedItem?: { id: string }
+  matchedItem?: MatchedItem
   // Found by asking the agent, for a connection the hook doesn't list yet.
   queriedConnection?: DidCommConnectionRecord
 }
@@ -233,7 +244,10 @@ const reportOffer = (
   result: ConnectionInfo & { credentialId: string },
   { logger, dispatch, onOfferReady }: Reporters
 ) => {
-  logger.info(`Connection: Handling ${result.goalCode} goal code, navigate to CredentialOffer`)
+  if (result.connectionId) {
+    logger.info(`Connection: Handling ${result.goalCode} goal code, navigate to CredentialOffer`)
+  }
+
   dispatch({ isConnecting: false, isOfferReady: true })
   onOfferReady(result)
 }
@@ -278,6 +292,8 @@ const useInvitationDecision = (
       goalCode,
       hasConnection: Boolean(connectionId),
       hasMatchedItem: Boolean(matchedItem),
+      isOfferMatchedByThread:
+        matchedItem && isOfferOnThread(matchedItem, oobRecord.getTags()?.invitationRequestsThreadIds),
     })
 
     reportOutcome(

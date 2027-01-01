@@ -110,6 +110,38 @@ message.setThread({
 
 oobForProofNoConnection.outOfBandInvitation.addRequest(message)
 
+// An invitation carrying an attached offer. `threadId` is the offer's thread.
+const oobWithOffer = (id: string, invitationId: string, threadId: string, goalCode?: string) => {
+  const record = new DidCommOutOfBandRecord({
+    id,
+    createdAt: new Date('2024-09-07T18:50:27.350Z'),
+    autoAcceptConnection: true,
+    outOfBandInvitation: new DidCommOutOfBandInvitation({
+      id: invitationId,
+      goalCode,
+      label: 'BestBC College',
+      handshakeProtocols: [],
+      services: [],
+    }),
+    tags: {
+      invitationId,
+      recipientKeyFingerprints: [],
+      role: 'receiver',
+      state: 'prepare-response',
+      threadId: invitationId,
+    },
+    reusable: false,
+    role: DidCommOutOfBandRole.Receiver,
+    state: DidCommOutOfBandState.PrepareResponse,
+    updatedAt: new Date('2024-09-07T18:50:27.404Z'),
+  })
+  const offerMessage = new DidCommMessage()
+  offerMessage.setThread({ threadId })
+  record.outOfBandInvitation.addRequest(offerMessage)
+
+  return record
+}
+
 const mockOobRecords = [
   new DidCommOutOfBandRecord({
     id: 'b8aaa6fe-47c9-4ed8-8cb9-96299e4e0109',
@@ -182,6 +214,19 @@ const mockOobRecords = [
     updatedAt: new Date('2024-09-04T18:50:27.404Z'),
   }),
   oobForProofNoConnection,
+  // Offer attached to a new invitation from a contact already connected, so no connection is listed for it.
+  oobWithOffer(
+    '0f4f0b52-7c1a-4a6e-9a55-3a8f0d2c6b14',
+    'a1d4c0e7-2b39-4f58-8c61-5e9d7a30b2f4',
+    'e7b2a9d4-6c10-4d83-b5f7-91a0c3e84d25',
+    'aries.vc.issue'
+  ),
+  // Offer with no connection
+  oobWithOffer(
+    '5c8d2e91-4a37-4b0c-9f62-d13e7a58c0b9',
+    '3b9f7d20-8e15-47a4-a2c8-60d4f1b9e573',
+    'c4a61f08-d952-4e3b-87f0-2b5d9c41a6e8'
+  ),
   new DidCommOutOfBandRecord({
     id: '27cfe0f6-253d-4105-a87e-2d8b1b0234c3',
     createdAt: new Date('2024-09-01T21:12:12.014Z'),
@@ -406,8 +451,30 @@ credential.metadata.add('_anoncreds/credential', {
   credentialDefinitionId: 'QEquAHkM35w4XVT3Ku5yat:3:CL:834668:student_card',
 })
 
+const offerOnExistingConnection = new DidCommCredentialExchangeRecord({
+  id: '8a2e5c17-f3b4-49d0-9e76-1c0b84d3a25f',
+  state: DidCommCredentialState.OfferReceived,
+  role: DidCommCredentialRole.Holder,
+  threadId: 'e7b2a9d4-6c10-4d83-b5f7-91a0c3e84d25',
+  protocolVersion: 'v1',
+  // The connection of the invitation with no goal code.
+  connectionId: '3712d956-7731-428b-bcbb-127c0f6d615d',
+  credentials: [],
+  createdAt: new Date('2024-09-07T18:50:29.771Z'),
+})
+
+const offerWithNoConnection = new DidCommCredentialExchangeRecord({
+  id: '2d7f9b43-a068-4c5e-b31d-f4e9027a8c56',
+  state: DidCommCredentialState.OfferReceived,
+  role: DidCommCredentialRole.Holder,
+  threadId: 'c4a61f08-d952-4e3b-87f0-2b5d9c41a6e8',
+  protocolVersion: 'v1',
+  credentials: [],
+  createdAt: new Date('2024-09-07T18:50:29.771Z'),
+})
+
 const mockCredentialModule = {
-  credentials: [credential],
+  credentials: [credential, offerOnExistingConnection, offerWithNoConnection],
   acceptOffer: jest.fn(),
   declineOffer: jest.fn(),
   sendProblemReport: jest.fn(),

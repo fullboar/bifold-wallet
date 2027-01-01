@@ -3,15 +3,18 @@ import { useAgent, useConnections, useCredentialById, useProofById } from '@bifo
 import { CommonActions, useNavigation } from '@react-navigation/native'
 import { fireEvent, render, waitFor, act } from '@testing-library/react-native'
 import React from 'react'
+import { DeviceEventEmitter, EmitterSubscription } from 'react-native'
 import Toast from 'react-native-toast-message'
 import { container } from 'tsyringe'
 
 import { ToastType } from '../../src/components/toast/BaseToast'
+import { EventTypes } from '../../src/constants'
 import { TOKENS } from '../../src/container-api'
 import { MainContainer } from '../../src/container-impl'
 import ConnectionModal from '../../src/screens/Connection'
 import { Screens, Stacks, TabStacks } from '../../src/types/navigators'
 import { testIdWithKey } from '../../src/utils/testable'
+import networkContext from '../contexts/network'
 import timeTravel from '../helpers/timetravel'
 import { BasicAppContext, CustomBasicAppContext } from '../helpers/app'
 
@@ -303,6 +306,86 @@ describe('Connection Screen', () => {
       expectProofRequest(tree, '5658ee3f-04dc-487a-8524-3e070c820b8e')
       await later()
       expectProofRequest(tree, '5658ee3f-04dc-487a-8524-3e070c820b8e')
+    })
+
+    test('an offer on a reused connection is shown and goes nowhere', async () => {
+      const oobRecordId = '0f4f0b52-7c1a-4a6e-9a55-3a8f0d2c6b14'
+      const offerId = '8a2e5c17-f3b4-49d0-9e76-1c0b84d3a25f'
+      const oob = await agent!.modules.didcomm.oob.findById(oobRecordId)
+      const offer = useCredentialById(offerId)!
+      const invitations = (records: { outOfBandId?: string }[]) => records.map((record) => record.outOfBandId)
+      const earlier = listedConnections.records.find((record) => record.id === offer.connectionId)
+
+      expect(oob!.reuseConnectionId).toBeUndefined()
+      expect(oob!.getTags().invitationRequestsThreadIds).toEqual([offer.threadId])
+      expect(earlier?.outOfBandId).toBe('d1036d48-4b88-4f63-9d7e-b4b0476f8108')
+      expect(invitations(useConnections().records)).not.toContain(oobRecordId)
+      expect(invitations(await agent!.modules.didcomm.connections.getAll())).not.toContain(oobRecordId)
+
+      const tree = await connect(oobRecordId)
+
+      expectOffer(tree, offerId)
+      await later()
+      expectOffer(tree, offerId)
+    })
+
+    describe('an offer with no connection', () => {
+      const oobRecordId = '5c8d2e91-4a37-4b0c-9f62-d13e7a58c0b9'
+      const offerId = '2d7f9b43-a068-4c5e-b31d-f4e9027a8c56'
+      const { acceptOffer, declineOffer, sendProblemReport } = agent!.modules.didcomm.credentials
+      const findContact = jest.mocked(agent!.modules.didcomm.connections.findById)
+      const errors = jest.fn()
+      let errorSubscription: EmitterSubscription
+
+      beforeEach(() => {
+        errorSubscription = DeviceEventEmitter.addListener(EventTypes.ERROR_ADDED, errors)
+      })
+
+      afterEach(() => {
+        errorSubscription.remove()
+      })
+
+      const press = async (tree: ReturnType<typeof render>, key: string) => {
+        await act(async () => {
+          fireEvent.press(tree.getByTestId(testIdWithKey(key)))
+        })
+      }
+
+      test('is shown, and accepting it works', async () => {
+        jest.mocked(networkContext.assertNetworkConnected).mockReturnValueOnce(true)
+        const tree = await connect(oobRecordId)
+        expectOffer(tree, offerId)
+
+        await press(tree, 'AcceptCredentialOffer')
+        await later()
+
+        expect(acceptOffer).toHaveBeenCalledTimes(1)
+        expect(acceptOffer).toHaveBeenCalledWith({ credentialExchangeRecordId: offerId })
+        expect(tree.getByTestId(testIdWithKey('CredentialOnTheWay'))).toBeTruthy()
+        expect(declineOffer).not.toHaveBeenCalled()
+        expect(sendProblemReport).not.toHaveBeenCalled()
+        expect(errors).not.toHaveBeenCalled()
+        expectNoNavigation()
+      })
+
+      test('can be declined, without telling an issuer', async () => {
+        const tree = await connect(oobRecordId)
+
+        await press(tree, 'DeclineCredentialOffer')
+        await press(tree, 'ConfirmDeclineButton')
+        await later()
+
+        expect(declineOffer).toHaveBeenCalledTimes(1)
+        expect(declineOffer).toHaveBeenCalledWith({ credentialExchangeRecordId: offerId })
+        // The offer screen asks once with an empty id, which names no contact.
+        expect(findContact.mock.calls).toEqual([['']])
+        expect(sendProblemReport).not.toHaveBeenCalled()
+        expect(acceptOffer).not.toHaveBeenCalled()
+        expect(errors).not.toHaveBeenCalled()
+        expect(parent.navigate).toHaveBeenCalledTimes(1)
+        expect(parent.navigate).toHaveBeenCalledWith(TabStacks.HomeStack, { screen: Screens.Home })
+        expectNoNavigation(parent.navigate)
+      })
     })
   })
 })

@@ -1,5 +1,11 @@
 import { useConnections } from '@bifold/react-hooks'
-import { DidCommConnectionRecord, DidCommOutOfBandRecord } from '@credo-ts/didcomm'
+import {
+  DidCommConnectionRecord,
+  DidCommCredentialExchangeRecord,
+  DidCommCredentialRole,
+  DidCommCredentialState,
+  DidCommOutOfBandRecord,
+} from '@credo-ts/didcomm'
 import { act, renderHook } from '@testing-library/react-native'
 import { inspect } from 'util'
 
@@ -55,9 +61,39 @@ describe('getInvitationOutcome', () => {
     { goalCode: VERIFY, hasConnection: true, hasMatchedItem: true, expected: ProofRequestReady },
     { goalCode: ONCE, hasConnection: true, hasMatchedItem: true, expected: ProofRequestReady },
     { goalCode: undefined, hasConnection: false, hasMatchedItem: true, expected: ProofRequestReady },
-    { goalCode: OFFER, hasConnection: false, hasMatchedItem: true, expected: ProofRequestReady },
+    {
+      goalCode: OFFER,
+      hasConnection: false,
+      hasMatchedItem: true,
+      isOfferMatchedByThread: true,
+      expected: OfferReady,
+    },
   ])('$expected for goal code $goalCode, connection $hasConnection, item $hasMatchedItem', ({ expected, ...facts }) => {
     expect(getInvitationOutcome(facts)).toBe(expected)
+  })
+
+  const goalCodes = [OFFER, VERIFY, ONCE, 'another.goal', undefined]
+
+  test.each(goalCodes)('without a connection, goal code %s changes nothing', (goalCode) => {
+    const facts = { goalCode, hasConnection: false, hasMatchedItem: true }
+
+    expect(getInvitationOutcome({ ...facts, isOfferMatchedByThread: true })).toBe(OfferReady)
+    expect(getInvitationOutcome({ ...facts, isOfferMatchedByThread: false })).toBe(ProofRequestReady)
+    expect(getInvitationOutcome(facts)).toBe(ProofRequestReady)
+    expect(getInvitationOutcome({ ...facts, hasMatchedItem: false })).toBe(Waiting)
+  })
+
+  test.each([
+    [OFFER, OfferReady],
+    [VERIFY, ProofRequestReady],
+    [ONCE, ProofRequestReady],
+    ['another.goal', Connected],
+    [undefined, Connected],
+  ])('with a connection, goal code %s decides, whatever was matched by thread', (goalCode, expected) => {
+    const facts = { goalCode, hasConnection: true, hasMatchedItem: true }
+
+    expect(getInvitationOutcome({ ...facts, isOfferMatchedByThread: true })).toBe(expected)
+    expect(getInvitationOutcome({ ...facts, isOfferMatchedByThread: false })).toBe(expected)
   })
 })
 
@@ -176,11 +212,105 @@ describe('useConnectionViewModel', () => {
     useListed()
     listConnections.mockResolvedValue([])
     findOutOfBandRecord.mockResolvedValue(invitation({ threadIds: ['a-thread'] }))
-    await open({ notifications: list(item('matched', { connectionId: undefined, threadId: 'a-thread' })) })
+    const proof = { type: 'ProofRecord', connectionId: undefined, threadId: 'a-thread' }
+    await open({ notifications: list(item('matched', proof)) })
 
     expect(reported()).toEqual([
       ['onProofRequestReady', { connectionId: undefined, goalCode: undefined, proofId: 'matched' }],
     ])
+  })
+
+  describe('without a connection', () => {
+    const goalCodes = [OFFER, VERIFY, ONCE, 'another.goal', undefined]
+    const offer = new DidCommCredentialExchangeRecord({
+      id: 'matched',
+      threadId: 'a-thread',
+      state: DidCommCredentialState.OfferReceived,
+      role: DidCommCredentialRole.Holder,
+      protocolVersion: 'v2',
+    })
+
+    const openWith = async (goalCode: string | undefined, matched: object) => {
+      useListed()
+      findOutOfBandRecord.mockResolvedValue(
+        invitation({ goalCode, threadIds: ['a-thread'], reuseConnectionId: 'not-listed' })
+      )
+
+      return open({ notifications: list(matched) })
+    }
+
+    describe.each([
+      ['the record', offer],
+      ['a copy of the record', { ...offer }],
+    ])('an offer matched by thread, as %s', (_, record) => {
+      test.each(goalCodes)('is reported as an offer for goal code %s', async (goalCode) => {
+        listConnections.mockResolvedValue([])
+        const { result, rerender } = await openWith(goalCode, record)
+
+        rerender(args({ notifications: list({ ...record }) }))
+        await settle()
+
+        expect(reported()).toEqual([['onOfferReady', { goalCode, credentialId: 'matched' }]])
+        expect(actions.onOfferReady.mock.calls[0][0].connectionId).toBeUndefined()
+        expect(result.current).toMatchObject({ isLoading: false, isOfferReady: true, isProofRequestReady: false })
+      })
+    })
+
+    test('an offer is still reported when asking the agent for connections fails', async () => {
+      listConnections.mockRejectedValue(new Error('no agent'))
+      await openWith(OFFER, offer)
+
+      expect(reported()).toEqual([['onOfferReady', { goalCode: OFFER, credentialId: 'matched' }]])
+    })
+
+    // The items that are not on a listed thread are matched by the reused connection instead.
+    const notOffers = {
+      'an offer on another thread': { ...offer, threadId: 'another', connectionId: 'not-listed' },
+      'an offer with no thread id': { ...offer, threadId: undefined, connectionId: 'not-listed' },
+      'a proof request on the thread': item('matched', {
+        type: 'ProofRecord',
+        connectionId: undefined,
+        threadId: 'a-thread',
+      }),
+      'an unknown type on the thread': item('matched', {
+        type: 'another',
+        connectionId: undefined,
+        threadId: 'a-thread',
+      }),
+      'a missing type on the thread': item('matched', {
+        type: undefined,
+        connectionId: undefined,
+        threadId: 'a-thread',
+      }),
+    }
+
+    describe.each(Object.entries(notOffers))('%s', (_, matched) => {
+      test.each(goalCodes)('is reported as a proof request for goal code %s', async (goalCode) => {
+        listConnections.mockResolvedValue([])
+        await openWith(goalCode, matched)
+
+        expect(reported()).toEqual([['onProofRequestReady', { goalCode, proofId: 'matched' }]])
+      })
+    })
+
+    test.each(goalCodes)('waits when nothing matches, for goal code %s', async (goalCode) => {
+      listConnections.mockResolvedValue([])
+      const { result } = await openWith(goalCode, { ...offer, threadId: 'another' })
+
+      expect(reported()).toEqual([])
+      expect(result.current.isLoading).toBe(true)
+    })
+
+    test.each([
+      ['an offer', offer],
+      ['a proof request', notOffers['a proof request on the thread']],
+    ])('%s never puts the goal code in the log', async (_, matched) => {
+      listConnections.mockResolvedValue([])
+      await openWith('private-marker-goal', matched)
+
+      expect(reported()).toHaveLength(1)
+      expect(logged()).not.toContain('private-marker-goal')
+    })
   })
 
   test('uses a connection the hook has not listed yet', async () => {
@@ -340,7 +470,7 @@ describe('useConnectionViewModel', () => {
       useListed()
       listConnections.mockRejectedValue(new LookupError())
       findOutOfBandRecord.mockResolvedValue(invitation({ goalCode: VERIFY, ...options }))
-      await open({ notifications: list(item('matched', over)) })
+      await open({ notifications: list(item('matched', { type: 'ProofRecord', ...over })) })
 
       expect(actions.onProofRequestReady).toHaveBeenCalledWith(expect.objectContaining({ proofId: 'matched' }))
     })
