@@ -87,6 +87,7 @@ export type ProofRequestServices = {
 }
 
 export type ProofRequestViewModelArgs = {
+  /** One mounting handles one proof request. For another id, mount again: the default view does this with a key. */
   proofId: string
   services: ProofRequestServices
   /** The user's own names for contacts, by connection id. */

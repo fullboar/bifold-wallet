@@ -10,6 +10,7 @@ export type ProofRequestAcceptActions = {
 }
 
 export type ProofRequestAcceptViewModelArgs = {
+  /** One mounting handles one proof request. For another id, mount again: the default view does this with a key. */
   proofId: string
   confirmationOnly?: boolean
 } & ProofRequestAcceptActions

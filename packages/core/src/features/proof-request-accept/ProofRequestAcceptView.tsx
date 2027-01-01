@@ -17,7 +17,7 @@ export type ProofRequestAcceptViewProps = ProofRequestAcceptViewModelArgs & {
   animations: Pick<AnimatedComponents, 'SendingProof' | 'SentProof'>
 }
 
-const ProofRequestAcceptView: React.FC<ProofRequestAcceptViewProps> = ({ visible, animations, ...args }) => {
+const ProofRequestAcceptContent: React.FC<ProofRequestAcceptViewProps> = ({ visible, animations, ...args }) => {
   const { t } = useTranslation()
   const { isSent, handleClose } = useProofRequestAcceptViewModel(args)
   const { TextTheme } = useTheme()
@@ -80,5 +80,10 @@ const ProofRequestAcceptView: React.FC<ProofRequestAcceptViewProps> = ({ visible
     </SafeAreaModal>
   )
 }
+
+// One mounting handles one proof request, so another `proofId` starts with a fresh screen.
+const ProofRequestAcceptView: React.FC<ProofRequestAcceptViewProps> = (props) => (
+  <ProofRequestAcceptContent key={props.proofId} {...props} />
+)
 
 export default ProofRequestAcceptView
