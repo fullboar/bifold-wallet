@@ -238,4 +238,38 @@ describe('a proof request in the delivery stack', () => {
     expect(has(tree, 'HomeButton')).toBe(false)
     expect(codes()).toEqual([1028])
   })
+
+  test.each([
+    {
+      name: 'decline',
+      fail: async (tree: RenderAPI) => {
+        await press(tree, 'Decline')
+        await press(tree, 'ConfirmDeclineButton')
+      },
+    },
+    {
+      name: 'cancel',
+      fail: async (tree: RenderAPI) => {
+        jest
+          .mocked(proofs.getCredentialsForRequest)
+          .mockImplementation(async () => credentialsAnswer(unanswerable) as never)
+        await act(async () => records.set(proofRecord()))
+        await settle(1_000)
+        await press(tree, 'Cancel')
+      },
+    },
+  ])('a request the verifier ends after a failed $name leaves for Home once', async ({ fail }) => {
+    declineRequest.mockRejectedValue(new Error('failed'))
+    const tree = await mount()
+    const actions = navigations()
+    await fail(tree)
+    expect(where()).toEqual([Stacks.TabStack, Stacks.ConnectionStack])
+
+    await act(async () => records.set(proofRecord(DidCommProofState.Abandoned)))
+    await waitForLateCalls()
+
+    expectHome(tree)
+    expect(actions).toEqual(['NAVIGATE'])
+    expect(codes()).toEqual([1028])
+  })
 })

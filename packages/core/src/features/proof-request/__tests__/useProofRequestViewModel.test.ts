@@ -379,6 +379,222 @@ describe('useProofRequestViewModel', () => {
     )
   })
 
+  const failureCodes = () =>
+    callbacks.onFailed.mock.calls.map(([{ operation: failed, error }]) => `${failed} ${error.code}`)
+  const ends = () => callbacks.onEndedElsewhere.mock.calls.map(([report]) => report)
+  const ended = (state: DidCommProofState) => [{ ...result, state }]
+  // The order of every report, across the callbacks.
+  const reports = () =>
+    [
+      ...callbacks.onFailed.mock.invocationCallOrder.map((order, call) => ({ order, name: failureCodes()[call] })),
+      ...callbacks.onEndedElsewhere.mock.invocationCallOrder.map((order) => ({ order, name: 'ended' })),
+      ...callbacks.onDeclined.mock.invocationCallOrder.map((order) => ({ order, name: 'declined' })),
+      ...callbacks.onCancelled.mock.invocationCallOrder.map((order) => ({ order, name: 'cancelled' })),
+    ]
+      .sort((one, two) => one.order - two.order)
+      .map(({ name }) => name)
+
+  describe.each(['decline', 'cancel'] as const)('a request that ends around its own %s', (operation) => {
+    const other = operation === 'decline' ? 'cancel' : 'decline'
+    const outcome = () => (operation === 'decline' ? callbacks.onDeclined : callbacks.onCancelled)
+
+    const recordGoes = async (hook: Hook) => {
+      proof = undefined
+      await rerender(hook)
+    }
+
+    // Pressed, and waiting for `declineRequest`.
+    const pressAndHold = async (hook: Hook, pressed: 'decline' | 'cancel' = operation) => {
+      const held = deferred()
+      services.declineRequest.mockReturnValueOnce(held.promise)
+      const pending = await start(hook, press[pressed])
+      await settle()
+      return { held, pending }
+    }
+
+    const fail = async (hook: Hook, pressed: 'decline' | 'cancel' = operation) => {
+      services.declineRequest.mockRejectedValueOnce(new Error('no route'))
+      await run(hook, press[pressed])
+    }
+
+    test.each([Declined, Abandoned] as const)('is reported once when it is %s after the failure', async (state) => {
+      const hook = await mount()
+      await fail(hook)
+      expect(reports()).toEqual([`${operation} 1028`])
+
+      await moveTo(hook, state)
+      await moveTo(hook, Abandoned)
+      await rerender(hook)
+
+      expect(reports()).toEqual([`${operation} 1028`, 'ended'])
+      expect(ends()).toEqual(ended(state))
+    })
+
+    test('is reported once, after the failure, when it ended while the call was running', async () => {
+      const hook = await mount()
+      const { held, pending } = await pressAndHold(hook)
+      await moveTo(hook, Abandoned)
+      expect(reports()).toEqual([])
+
+      held.reject(new Error('not waiting for an answer'))
+      await pending.settled()
+      await rerender(hook)
+
+      expect(reports()).toEqual([`${operation} 1028`, 'ended'])
+      expect(ends()).toEqual(ended(Abandoned))
+    })
+
+    test('is reported after a failure whose onFailed threw', async () => {
+      callbacks.onFailed.mockImplementationOnce(() => {
+        throw new Error('the app threw')
+      })
+      const hook = await mount()
+      const held = deferred()
+      services.declineRequest.mockReturnValueOnce(held.promise)
+      const pending = await start(hook, (model) => press[operation](model).catch(() => {}))
+      await settle()
+      await moveTo(hook, Abandoned)
+
+      held.reject(new Error('not waiting for an answer'))
+      await pending.settled()
+      await rerender(hook)
+
+      expect(reports()).toEqual([`${operation} 1028`, 'ended'])
+    })
+
+    test.each(['before', 'with', 'after'])(
+      'is not reported when the record is declined %s the call succeeds, or abandoned later',
+      async (when) => {
+        const hook = await mount()
+        const { held, pending } = await pressAndHold(hook)
+
+        if (when === 'before') {
+          await moveTo(hook, Declined)
+        }
+        await act(async () => {
+          held.resolve()
+          if (when === 'with') {
+            proof = proofRecord(Declined)
+            hook.rerender({})
+          }
+        })
+        await pending.settled()
+        if (when === 'after') {
+          await moveTo(hook, Declined)
+        }
+        await moveTo(hook, Abandoned)
+        await rerender(hook)
+
+        expect(reports()).toEqual([operation === 'decline' ? 'declined' : 'cancelled'])
+      }
+    )
+
+    test(`is not reported when a ${other} fails while it runs, and it then succeeds`, async () => {
+      const hook = await mount()
+      const { held, pending } = await pressAndHold(hook)
+      await fail(hook, other)
+      expect(reports()).toEqual([`${other} 1028`])
+
+      await moveTo(hook, Declined)
+      held.resolve()
+      await pending.settled()
+      await rerender(hook)
+
+      expect(reports()).toEqual([`${other} 1028`, operation === 'decline' ? 'declined' : 'cancelled'])
+    })
+
+    test(`is reported once, after the second failure, when it and a ${other} both fail`, async () => {
+      const hook = await mount()
+      const first = await pressAndHold(hook)
+      const second = await pressAndHold(hook, other)
+      await moveTo(hook, Abandoned)
+
+      first.held.reject(new Error('not waiting for an answer'))
+      await first.pending.settled()
+      await rerender(hook)
+      expect(reports()).toEqual([`${operation} 1028`])
+
+      second.held.reject(new Error('not waiting for an answer'))
+      await second.pending.settled()
+      await rerender(hook)
+      expect(reports()).toEqual([`${operation} 1028`, `${other} 1028`, 'ended'])
+    })
+
+    test('a second try after a failure that succeeds is not reported as ended elsewhere', async () => {
+      const hook = await mount()
+      await fail(hook)
+
+      await run(hook, press[operation])
+      await moveTo(hook, Declined)
+      await moveTo(hook, Abandoned)
+
+      expect(reports()).toEqual([`${operation} 1028`, operation === 'decline' ? 'declined' : 'cancelled'])
+      expect(outcome().mock.calls).toEqual([[result]])
+    })
+
+    test('is reported once when a second try fails too', async () => {
+      const hook = await mount()
+      await fail(hook)
+      const { held, pending } = await pressAndHold(hook)
+      await moveTo(hook, Abandoned)
+      expect(reports()).toEqual([`${operation} 1028`])
+
+      held.reject(new Error('not waiting for an answer'))
+      await pending.settled()
+      await rerender(hook)
+
+      expect(reports()).toEqual([`${operation} 1028`, `${operation} 1028`, 'ended'])
+    })
+
+    test('is reported, and a record that then goes is not', async () => {
+      const hook = await mount()
+      await fail(hook)
+      await moveTo(hook, Abandoned)
+
+      await recordGoes(hook)
+      await rerender(hook)
+
+      expect(reports()).toEqual([`${operation} 1028`, 'ended'])
+    })
+
+    test('is not reported when the record has gone by the time the call fails: 1034 follows instead', async () => {
+      const hook = await mount()
+      const { held, pending } = await pressAndHold(hook)
+      await moveTo(hook, Abandoned)
+      await recordGoes(hook)
+
+      held.reject(new Error('not waiting for an answer'))
+      await pending.settled()
+      await rerender(hook)
+
+      expect(reports()).toEqual([`${operation} 1028`, 'load 1034'])
+    })
+  })
+
+  test('a request that ends while cancel’s report is still being sent is reported after the cancel fails', async () => {
+    const report = deferred()
+    const decline = deferred()
+    services.sendProblemReport.mockReturnValueOnce(report.promise)
+    services.declineRequest.mockReturnValueOnce(decline.promise)
+    const hook = await mount()
+    const pending = await start(hook, press.cancel)
+    await moveTo(hook, Abandoned)
+    expect(services.declineRequest).not.toHaveBeenCalled()
+    expect(reports()).toEqual([])
+
+    await act(async () => report.resolve())
+    await rerender(hook)
+    expect(services.declineRequest.mock.calls).toEqual([['proof-id']])
+    expect(reports()).toEqual([])
+
+    decline.reject(new Error('not waiting for an answer'))
+    await pending.settled()
+    await rerender(hook)
+
+    expect(reports()).toEqual(['cancel 1028', 'ended'])
+    expect(ends()).toEqual(ended(Abandoned))
+  })
+
   describe('what is shown', () => {
     test('the loading view follows the lookup or the workflow, and isLoading the lookup alone', async () => {
       const lookup = deferred<CredentialDataForProof>()
