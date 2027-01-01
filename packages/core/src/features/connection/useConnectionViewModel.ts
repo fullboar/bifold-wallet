@@ -140,27 +140,31 @@ const useOutOfBandRecord = (
       return
     }
 
-    findOutOfBandRecord(oobRecordId)
-      .then((found) => setRecord(found ?? undefined))
-      .catch((error) => {
+    // `await` inside `try` also catches a service that throws before it returns a promise.
+    const lookUp = async () => {
+      try {
+        setRecord((await findOutOfBandRecord(oobRecordId)) ?? undefined)
+      } catch (error) {
         logger.warn('Failed to look up the invitation', { errorName: errorName(error) })
         setRecord(undefined)
-      })
+      }
+    }
+
+    lookUp()
   }, [oobRecordId, findOutOfBandRecord, logger])
 
   return record
 }
 
-// The rule `useConnectionByOutOfBandId` uses, over the record this feature looked up.
+// A failed reuse creates a new connection but leaves `reuseConnectionId` on the record, so the
+// invitation's own connection comes first.
 const useInvitationConnection = (oobRecordId: string | undefined, reuseConnectionId: string | undefined) => {
   const { records: connections } = useConnections()
 
   return useMemo(
     () =>
-      connections.find(
-        (connection: DidCommConnectionRecord) =>
-          connection.outOfBandId === (oobRecordId ?? '') || (reuseConnectionId && connection.id === reuseConnectionId)
-      ),
+      connections.find((connection: DidCommConnectionRecord) => connection.outOfBandId === (oobRecordId ?? '')) ??
+      connections.find((connection: DidCommConnectionRecord) => connection.id === reuseConnectionId),
     [connections, oobRecordId, reuseConnectionId]
   )
 }

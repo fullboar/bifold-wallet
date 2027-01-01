@@ -1,6 +1,7 @@
 import { useConnections } from '@bifold/react-hooks'
 import { DidCommConnectionRecord, DidCommOutOfBandRecord } from '@credo-ts/didcomm'
 import { act, renderHook } from '@testing-library/react-native'
+import { inspect } from 'util'
 
 import { TOKENS, useServices } from '../../../container-api'
 import type { NotificationReturnType } from '../../../hooks/notifications'
@@ -115,9 +116,13 @@ describe('useConnectionViewModel', () => {
   const reported = () =>
     Object.entries(actions).flatMap(([name, action]) => action.mock.calls.map(([result]) => [name, result]))
 
+  // `JSON.stringify` prints an Error as `{}`, which would hide one passed to the logger.
   const logged = () =>
-    JSON.stringify(
-      (['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const).map((level) => logger[level].mock.calls)
+    inspect(
+      (['test', 'trace', 'debug', 'info', 'warn', 'error', 'fatal', 'report'] as const).map(
+        (level) => logger[level].mock.calls
+      ),
+      { depth: null, maxArrayLength: null }
     )
 
   beforeEach(() => {
@@ -194,6 +199,18 @@ describe('useConnectionViewModel', () => {
     await open()
 
     expect(reported()).toEqual([['onConnected', { connectionId: reused.id, goalCode: undefined }]])
+  })
+
+  test.each([
+    ['before', (own: DidCommConnectionRecord, reused: DidCommConnectionRecord) => [own, reused]],
+    ['after', (own: DidCommConnectionRecord, reused: DidCommConnectionRecord) => [reused, own]],
+  ])("prefers the invitation's own connection, listed %s the reused one", async (_, order) => {
+    const reused = { id: 'reused', outOfBandId: 'an-earlier-invitation' } as DidCommConnectionRecord
+    useListed(...order(connection, reused))
+    findOutOfBandRecord.mockResolvedValue(invitation({ reuseConnectionId: reused.id }))
+    await open()
+
+    expect(reported()).toEqual([['onConnected', { connectionId: connection.id, goalCode: undefined }]])
   })
 
   test('matches only the list passed in, and asks the container only for the logger', async () => {
@@ -298,6 +315,18 @@ describe('useConnectionViewModel', () => {
 
     test('of the invitation is logged once, without the message, and loading continues', async () => {
       findOutOfBandRecord.mockRejectedValue(new LookupError())
+      const { result } = await open({ notifications: list(item('unmatched')) })
+
+      expect(logger.warn.mock.calls).toEqual([['Failed to look up the invitation', { errorName: 'LookupError' }]])
+      expect(reported()).toEqual([])
+      expect(result.current.isLoading).toBe(true)
+      expect(logged()).not.toContain(marker)
+    })
+
+    test('of the invitation that throws instead of rejecting is logged the same way', async () => {
+      findOutOfBandRecord.mockImplementation(() => {
+        throw new LookupError()
+      })
       const { result } = await open({ notifications: list(item('unmatched')) })
 
       expect(logger.warn.mock.calls).toEqual([['Failed to look up the invitation', { errorName: 'LookupError' }]])
