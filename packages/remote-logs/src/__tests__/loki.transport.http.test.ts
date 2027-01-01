@@ -1,3 +1,4 @@
+import axios from 'axios'
 import http from 'http'
 import { AddressInfo } from 'net'
 
@@ -67,9 +68,13 @@ describe('lokiTransport over HTTP', () => {
   })
 
   it('posts the log line as JSON with basic auth and no credentials in the URL', async () => {
+    const post = jest.spyOn(axios, 'post')
+
     lokiTransport(props())
 
     const request = await within(received, 'the request')
+    // The server sees only the path, and axios's fetch adapter strips URL credentials itself.
+    expect(post.mock.calls[0][0]).toEqual(`http://127.0.0.1:${port}/loki/api/v1/push`)
     expect(request.method).toEqual('POST')
     expect(request.url).toEqual('/loki/api/v1/push')
     expect(request.headers['content-type']).toEqual('application/json')

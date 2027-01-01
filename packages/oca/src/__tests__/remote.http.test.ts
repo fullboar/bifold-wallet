@@ -1,4 +1,3 @@
-import fs from 'fs'
 import http from 'http'
 import { AddressInfo } from 'net'
 
@@ -20,16 +19,16 @@ jest.mock('react-native-fs', () => ({
   }),
 }))
 
-type Route = { status: number; body?: string; headers?: http.OutgoingHttpHeaders }
+type Route = { status: number; body?: string; headers?: http.OutgoingHttpHeaders; drop?: boolean }
 
-const bundle = fs.readFileSync(`${__dirname}/fixtures/bundle.json`, 'utf8')
+const bundleA = [{ bundle: 'a' }]
+const bundleB = [{ bundle: 'b' }]
 const index = {
   'cred-def-a': { path: 'OCABundles/schema/a/OCABundle.json', sha256: 'sha-a' },
   'schema-a': { path: 'OCABundles/schema/a/OCABundle.json', sha256: 'sha-a' },
   'cred-def-b': { path: 'OCABundles/schema/b/OCABundle.json', sha256: 'sha-b' },
 }
 const indexRoute: Route = { status: 200, body: JSON.stringify(index), headers: { ETag: 'W/"index-v1"' } }
-const bundleRoute: Route = { status: 200, body: bundle }
 
 const proxyVariable = /^(npm_config_)?(http|https|all|no)_proxy$/i
 
@@ -62,12 +61,16 @@ describe('RemoteOCABundleResolver over HTTP', () => {
     requested = []
     routes = {
       '/bundles/ocabundles.json': indexRoute,
-      '/bundles/OCABundles/schema/a/OCABundle.json': bundleRoute,
-      '/bundles/OCABundles/schema/b/OCABundle.json': bundleRoute,
+      '/bundles/OCABundles/schema/a/OCABundle.json': { status: 200, body: JSON.stringify(bundleA) },
+      '/bundles/OCABundles/schema/b/OCABundle.json': { status: 200, body: JSON.stringify(bundleB) },
     }
     server = http.createServer((req, res) => {
       requested.push(`${req.method} ${req.url}`)
       const route = routes[req.url ?? ''] ?? { status: 404 }
+      if (route.drop) {
+        req.socket.destroy()
+        return
+      }
       res.writeHead(route.status, { 'Content-Type': 'application/json', ...route.headers })
       res.end(route.body)
     })
@@ -80,9 +83,9 @@ describe('RemoteOCABundleResolver over HTTP', () => {
     proxies.forEach(([name, value]) => (process.env[name] = value))
   })
 
-  const createResolver = (url: string) => {
+  const createResolver = () => {
     const errors: string[] = []
-    const resolver = new RemoteOCABundleResolver(url)
+    const resolver = new RemoteOCABundleResolver(baseUrl)
     resolver.log = {
       info: () => undefined,
       warn: () => undefined,
@@ -92,7 +95,7 @@ describe('RemoteOCABundleResolver over HTTP', () => {
   }
 
   it('downloads the index and each bundle it lists', async () => {
-    const { resolver, errors } = createResolver(baseUrl)
+    const { resolver, errors } = createResolver()
 
     await resolver.checkForUpdates()
 
@@ -107,8 +110,8 @@ describe('RemoteOCABundleResolver over HTTP', () => {
       '/caches/oca/sha-a',
       '/caches/oca/sha-b',
     ])
-    expect(JSON.parse(mockFiles.get('/caches/oca/sha-a')!)).toEqual(JSON.parse(bundle))
-    expect(JSON.parse(mockFiles.get('/caches/oca/sha-b')!)).toEqual(JSON.parse(bundle))
+    expect(JSON.parse(mockFiles.get('/caches/oca/sha-a')!)).toEqual(bundleA)
+    expect(JSON.parse(mockFiles.get('/caches/oca/sha-b')!)).toEqual(bundleB)
     expect(JSON.parse(mockFiles.get('/caches/oca/ocabundles.json')!)).toEqual(index)
     expect(JSON.parse(mockFiles.get('/caches/oca/oca.json')!).indexFileEtag).toEqual('W/"index-v1"')
     expect(resolver.indexFileEtag).toEqual('W/"index-v1"')
@@ -116,18 +119,17 @@ describe('RemoteOCABundleResolver over HTTP', () => {
   })
 
   it('does not download the bundles again while the ETag is unchanged', async () => {
-    const { resolver } = createResolver(baseUrl)
-    await resolver.checkForUpdates()
+    await createResolver().resolver.checkForUpdates()
     requested = []
 
-    await resolver.checkForUpdates()
+    await createResolver().resolver.checkForUpdates()
 
     expect(requested).toEqual(['GET /bundles/ocabundles.json'])
   })
 
   it('keeps the bundles it could download when one is missing', async () => {
     delete routes['/bundles/OCABundles/schema/b/OCABundle.json']
-    const { resolver } = createResolver(baseUrl)
+    const { resolver } = createResolver()
 
     await resolver.checkForUpdates()
 
@@ -137,7 +139,7 @@ describe('RemoteOCABundleResolver over HTTP', () => {
 
   it('saves nothing when the index is missing', async () => {
     delete routes['/bundles/ocabundles.json']
-    const { resolver } = createResolver(baseUrl)
+    const { resolver } = createResolver()
 
     await expect(resolver.checkForUpdates()).resolves.toBeUndefined()
 
@@ -145,14 +147,13 @@ describe('RemoteOCABundleResolver over HTTP', () => {
     expect(savedFiles()).toEqual([])
   })
 
-  it('saves nothing when the server cannot be reached', async () => {
-    const closed = http.createServer()
-    const closedUrl = await listen(closed)
-    await close(closed)
-    const { resolver, errors } = createResolver(closedUrl)
+  it('saves nothing when the connection is dropped without an answer', async () => {
+    routes['/bundles/ocabundles.json'] = { ...indexRoute, drop: true }
+    const { resolver, errors } = createResolver()
 
     await expect(resolver.checkForUpdates()).resolves.toBeUndefined()
 
+    expect(requested).toEqual(['GET /bundles/ocabundles.json'])
     expect(errors).toEqual(['Failed to fetch OCA index ocabundles.json'])
     expect(savedFiles()).toEqual([])
   })
