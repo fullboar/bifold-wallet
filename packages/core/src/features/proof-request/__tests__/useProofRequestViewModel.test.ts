@@ -1125,8 +1125,11 @@ describe('useProofRequestViewModel', () => {
       await run(hook, press.cancel)
 
       expect(hook.result.current.isCancelledViewVisible).toBe(true)
+      expect(services.sendProblemReport.mock.calls).toEqual(Array(2).fill(['proof-id', 'ProofRequest.Declined']))
       expect(services.declineRequest.mock.calls).toEqual([['proof-id'], ['proof-id']])
-      expect(services.sendProblemReport).toHaveBeenCalledTimes(2)
+      expect(services.sendProblemReport.mock.invocationCallOrder[1]).toBeLessThan(
+        services.declineRequest.mock.invocationCallOrder[1]
+      )
       expect(callbacks.onCancelled.mock.calls).toEqual([[result]])
       expect(callbacks.onFailed).toHaveBeenCalledTimes(1)
     })
@@ -1857,14 +1860,16 @@ describe('useProofRequestViewModel', () => {
 
     test('a cancel whose report and decline both fail releases only its own hold', async () => {
       const decline = deferred()
-      services.declineRequest.mockReturnValueOnce(decline.promise).mockRejectedValueOnce(new Error('no route'))
-      services.sendProblemReport.mockRejectedValueOnce(new Error('no route'))
+      services.declineRequest.mockReturnValueOnce(decline.promise).mockRejectedValueOnce(new Error('cancel failed'))
+      services.sendProblemReport.mockRejectedValueOnce(new Error('report failed'))
       const hook = await mount()
       const declining = await start(hook, press.decline)
       await start(hook, press.cancel)
       await settle()
       await recordGoes(hook)
+      expect(services.declineRequest.mock.calls).toEqual([['proof-id'], ['proof-id']])
       expect(codes()).toEqual(['cancel 1028'])
+      expect(failure().error.message).toBe('cancel failed')
 
       decline.reject(new Error('no route'))
       await declining.settled()
