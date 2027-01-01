@@ -2,7 +2,7 @@
 import { useAgent, useConnections } from '@bifold/react-hooks'
 import { CommonActions } from '@react-navigation/native'
 import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
-import React, { useEffect, useSyncExternalStore } from 'react'
+import React, { useEffect, useLayoutEffect, useSyncExternalStore } from 'react'
 import { BackHandler, DeviceEventEmitter, Text } from 'react-native'
 import Toast from 'react-native-toast-message'
 import { isDeepStrictEqual } from 'util'
@@ -1055,6 +1055,34 @@ describe('Connection screen wiring', () => {
     await emit(Started)
 
     expect(trace).toEqual([...first, 'title Screens.CredentialOffer', 'home'])
+    expect(onScreen(tree)).toBe('blank')
+  })
+
+  test('a cancel made just as the connection arrives goes home and not on to chat', async () => {
+    const connections = observable({ records: [] } as unknown as typeof listed)
+    let press = () => {}
+    // A layout effect runs after the render that has the connection, and before that render's effects.
+    const useListThenPress = () => {
+      const value = connections.useValue()
+      useLayoutEffect(() => {
+        if (value.records.length) {
+          press()
+        }
+      }, [value])
+
+      return value
+    }
+    jest.mocked(useConnections).mockImplementation(useListThenPress)
+    getAll.mockResolvedValue([])
+    const { tree } = open({ oobRecordId: NO_GOAL })
+    await settle()
+    const button = tree.getByTestId(testIdWithKey('Cancel'))
+    press = () => fireEvent.press(button)
+
+    await connections.set(listed)
+    await settle()
+
+    expect(trace).toEqual(['home'])
     expect(onScreen(tree)).toBe('blank')
   })
 

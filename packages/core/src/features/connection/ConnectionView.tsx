@@ -9,7 +9,7 @@ import { ConnectionViewModelArgs, useConnectionViewModel } from './useConnection
 export type ConnectionViewProps = ConnectionViewModelArgs & {
   /** How long the loading view waits before it says it is slow and times out. 0 turns the timer off. */
   timeoutMs?: number
-  /** Such as the offer or proof request. Drawn when not loading, unless finished while a workflow runs. */
+  /** Such as the offer or proof request. */
   children?: React.ReactNode
 }
 

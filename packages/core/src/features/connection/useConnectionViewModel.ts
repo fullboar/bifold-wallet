@@ -52,7 +52,10 @@ export type ConnectionViewModelArgs = {
 
 export type ConnectionViewModel = {
   isLoading: boolean
-  /** Finished while a workflow runs: the view draws nothing, not even its children. */
+  /**
+   * The view draws nothing, not even its children: a second fast Cancel could land on the proof request's own, which
+   * declines.
+   */
   isBlank: boolean
   /** With `isProofRequestReady`, only for choosing the loading label. The proof request wins. */
   isOfferReady: boolean
@@ -210,7 +213,7 @@ type State = {
   isConnecting: boolean
   isOfferReady: boolean
   isProofRequestReady: boolean
-  // After `onConnected` or `onCancelled`. A `proofId` or `credentialId` given later opens the feature again.
+  // After `onConnected` or `onCancelled`, not after a "ready" or a timeout.
   isFinished: boolean
 }
 
@@ -218,7 +221,7 @@ const initialState: State = { isConnecting: true, isOfferReady: false, isProofRe
 
 const merge = (current: State, next: Partial<State>): State => ({ ...current, ...next })
 
-// A cancel or a timeout can be called before the next render, so `isFinished` is also kept where it is read at once.
+// The ref is for a call made before the next render, when `state` is still the old one.
 const useFeatureState = () => {
   const [state, update] = useReducer(merge, initialState)
   const isFinished = useRef(false)
@@ -230,6 +233,8 @@ const useFeatureState = () => {
 
   return { state, dispatch, isFinished }
 }
+
+type FinishControls = Pick<ReturnType<typeof useFeatureState>, 'dispatch' | 'isFinished'>
 
 const getDisplay = ({ isConnecting, isFinished }: State, workflowInProgress: boolean) => ({
   isLoading: isConnecting || (workflowInProgress && !isFinished),
@@ -490,7 +495,7 @@ const useInvitationDecision = (
     onOfferReady,
     onProofRequestReady,
   }: DecisionArgs,
-  dispatch: Dispatch<Partial<State>>
+  { dispatch, isFinished }: FinishControls
 ) => {
   // The item is worked out on every render, so the effect depends on what it holds.
   const { id: itemId, kind: itemKind, connectionId: itemConnectionId } = item ?? {}
@@ -498,6 +503,11 @@ const useInvitationDecision = (
   useEffect(() => {
     // A route's id is reported instead, and `isConnecting` is still true in the commit that does it.
     if (!oobRecord || !isConnecting || isOpenedWithId) {
+      return
+    }
+
+    // A cancel made since this render has finished the feature, though `isConnecting` is still true here.
+    if (isFinished.current) {
       return
     }
 
@@ -523,6 +533,7 @@ const useInvitationDecision = (
     onOfferReady,
     onProofRequestReady,
     dispatch,
+    isFinished,
   ])
 }
 
@@ -621,7 +632,7 @@ const findScannedItem = ({
 const useLoadingHandlers = (
   info: ConnectionInfo,
   { onCancelled, onTimedOut }: Pick<ConnectionActions, 'onCancelled' | 'onTimedOut'>,
-  { dispatch, isFinished }: Pick<ReturnType<typeof useFeatureState>, 'dispatch' | 'isFinished'>
+  { dispatch, isFinished }: FinishControls
 ) => {
   const infoRef = useRef(info)
   infoRef.current = info
@@ -688,7 +699,7 @@ export const useConnectionViewModel = ({
       onOfferReady,
       onProofRequestReady,
     },
-    dispatch
+    { dispatch, isFinished }
   )
   useAgentQuery(
     { isConnecting, oobRecordId, oobRecord, isCreatedConnection, notifications, listConnections, logger },

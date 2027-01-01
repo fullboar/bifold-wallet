@@ -8,6 +8,7 @@ import {
   DidCommOutOfBandRecord,
 } from '@credo-ts/didcomm'
 import { act, renderHook } from '@testing-library/react-native'
+import { useLayoutEffect } from 'react'
 import { inspect } from 'util'
 
 import { TOKENS, useServices } from '../../../container-api'
@@ -462,6 +463,39 @@ describe('useConnectionViewModel', () => {
     await settle()
 
     expect(reported()).toEqual([['onConnected', { connectionId: connection.id, goalCode: undefined }]])
+  })
+
+  test.each([
+    ['the connection', undefined],
+    ['the offer', OFFER],
+  ])('a cancel made once %s is rendered, and before its effects run, is the only action', async (_, goalCode) => {
+    findOutOfBandRecord.mockResolvedValue(invitation({ goalCode }))
+    listConnections.mockResolvedValue([])
+    useListed()
+    const { result, rerender } = renderHook(
+      ({ isPressed, ...props }: ConnectionViewModelArgs & { isPressed?: boolean }) => {
+        const viewModel = useConnectionViewModel(props)
+        const { handleCancel } = viewModel
+        useLayoutEffect(() => {
+          if (isPressed) {
+            handleCancel()
+          }
+        }, [isPressed, handleCancel])
+
+        return viewModel
+      },
+      { initialProps: args() }
+    )
+    await settle()
+
+    expect(reported()).toEqual([])
+
+    useListed(connection)
+    rerender({ ...args({ notifications: list(offer('matched')) }), isPressed: true })
+    await settle()
+
+    expect(reported()).toEqual([['onCancelled', { connectionId: connection.id, goalCode }]])
+    expect(result.current).toMatchObject({ isLoading: false, isOfferReady: false })
   })
 
   test('after a ready, each timeout is reported until the cancel', async () => {
