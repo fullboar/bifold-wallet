@@ -408,6 +408,25 @@ const useInvitationMatching = (
   ])
 }
 
+// The handlers read the ids through a ref, so that their identity doesn't change when the ids do.
+const useLoadingHandlers = (
+  info: ConnectionInfo,
+  { onCancelled, onTimedOut }: Pick<ConnectionActions, 'onCancelled' | 'onTimedOut'>,
+  dispatch: Dispatch<Partial<State>>
+) => {
+  const infoRef = useRef(info)
+  infoRef.current = info
+
+  const handleCancel = useCallback(() => {
+    dispatch({ isConnecting: false })
+    onCancelled(infoRef.current)
+  }, [onCancelled, dispatch])
+
+  const handleTimedOut = useMemo(() => onTimedOut && (() => onTimedOut(infoRef.current)), [onTimedOut])
+
+  return { handleCancel, handleTimedOut }
+}
+
 export const useConnectionViewModel = ({
   oobRecordId,
   credentialId,
@@ -434,25 +453,19 @@ export const useConnectionViewModel = ({
   )
   useInvitationMatching({ oobRecordId, oobRecord, connection, notifications, listConnections, logger }, state, dispatch)
 
-  // The handlers read the ids here, so that their identity doesn't change when the ids do.
-  const infoRef = useRef<ConnectionInfo>({})
-  infoRef.current = {
-    connectionId: (connection || state.queriedConnection)?.id,
-    goalCode: oobRecord?.outOfBandInvitation?.goalCode,
-  }
-
-  const handleCancel = useCallback(() => {
-    dispatch({ isConnecting: false })
-    onCancelled(infoRef.current)
-  }, [onCancelled])
-
-  const handleTimedOut = useMemo(() => onTimedOut && (() => onTimedOut(infoRef.current)), [onTimedOut])
+  const handlers = useLoadingHandlers(
+    {
+      connectionId: (connection || state.queriedConnection)?.id,
+      goalCode: oobRecord?.outOfBandInvitation?.goalCode,
+    },
+    { onCancelled, onTimedOut },
+    dispatch
+  )
 
   return {
     isLoading: state.isConnecting || workflowInProgress,
     isOfferReady: state.isOfferReady,
     isProofRequestReady: state.isProofRequestReady,
-    handleCancel,
-    handleTimedOut,
+    ...handlers,
   }
 }
