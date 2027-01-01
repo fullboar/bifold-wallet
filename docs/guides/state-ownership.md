@@ -4,7 +4,7 @@ Read before reworking a pilot screen, or passing a feature state it used to read
 
 A reworked feature is given the app's state. It doesn't read it from Bifold's store. This lists the saved and shared state the pilot screens use, who reads and writes each piece, and who owns it.
 
-**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `a4bca648`, plus the change that reworked the connection screen ([#95](https://github.com/fullboar/bifold-wallet/issues/95)).
+**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `a4bca648`, plus the changes that reworked the connection screen ([#95](https://github.com/fullboar/bifold-wallet/issues/95)) and the proof request ([#97](https://github.com/fullboar/bifold-wallet/issues/97)).
 
 To rework a screen, find it under [By screen](#by-screen), then read the entries it names and the [owner decisions](#owner-decisions).
 
@@ -40,7 +40,7 @@ The pilot screens are `Connection`, `CredentialOffer`, `ProofRequest`, `Credenti
 
 ## What is covered
 
-The six screens are in `packages/core/src/screens`. `Connection` renders `CredentialOffer` and `ProofRequest`, and those render the two accept screens. The logic and views of `Connection`, `CredentialOffer` and the accept screens are in `packages/core/src/features/`, and the screens are their wrappers.
+The six screens are in `packages/core/src/screens`. `Connection` renders `CredentialOffer` and `ProofRequest`, and those render the two accept screens. The logic and views of `Connection`, `CredentialOffer`, `ProofRequest` and the accept screens are in `packages/core/src/features/`, and the screens are their wrappers.
 
 The five screens in `modules/openid/screens` are left out. They are separate flows with their own state. The pilot screens don't write it directly, but when `openIDUri` is passed, `Connection`'s default notification hook runs the OpenID module's offer flow. [Entry 11](#11-openid-touch-points) records where the two meet. Add the rest when those screens are reworked.
 
@@ -145,9 +145,9 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Read by (pilot):**
   - Connection record: `Connection`, `CredentialOffer`, `ProofRequest`, and the credential card those two and `ProofChangeCredential` show.
   - Out-of-band record: `Connection`, `CredentialOffer`, `ProofRequest`.
-  - Credential exchange record: `CredentialOffer` and `CredentialOfferAccept` read one. `ProofRequest` and `ProofChangeCredential` read all of them, through `useAllCredentialsForProof`. `Connection` reads offers through the notification list.
+  - Credential exchange record: `CredentialOffer` and `CredentialOfferAccept` read one. `ProofRequest` and `ProofChangeCredential` read all of them. `Connection` reads offers through the notification list.
   - Proof exchange record: `ProofRequest`, `ProofRequestAccept`, `ProofChangeCredential`, and `Connection` through the notification list.
-  - Stored credential record: `ProofRequest` and `ProofChangeCredential`, through `useAllCredentialsForProof`, to match the request. `ProofRequest` submits the chosen ones.
+  - Stored credential record: `ProofRequest`, through `useFindCredentialsForProof`, and `ProofChangeCredential`, through `useAllCredentialsForProof`, to match the request. `ProofRequest` submits the chosen ones.
 - **Written by (pilot):** `CredentialOffer` accepts or declines the offer. `ProofRequest` accepts or declines the request, and deletes the connection when the goal code ends in `verify.once`. Declining can also send a problem report. No pilot screen writes a stored credential record itself. [Entry 8](#8-cached-credential-metadata) covers metadata.
 - **Read and written elsewhere:** throughout the package and by apps. This list doesn't follow these records beyond the pilot screens.
 - **Owner and reason:** Credo. This is the protocol layer.
@@ -187,7 +187,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Survives a restart:** no.
 - **Fact or conclusion:** the ids and the choice are facts. The JSON text is computed from the proof record and the retrieved credentials.
 - **Read by (pilot):** `Connection` reads its ids. `ProofChangeCredential` reads the proof id, the current choice and the alternatives. `ProofRequest` reads the choice.
-- **Written by (pilot):** `ProofRequest` sends the picker its params, including a setter, `onCredChange`. `ProofChangeCredential` calls it, so the picker writes `ProofRequest`'s state. `ProofRequest` also sends `jsonBlob` to the JSON view.
+- **Written by (pilot):** `ProofRequest` sends the picker its params, including a setter, `onCredChange`. `ProofChangeCredential` calls it, which answers the question `ProofRequest` asked. `ProofRequest` also sends `jsonBlob` to the JSON view.
 - **Read and written elsewhere:** `Connection`'s ids are sent by `QRScanner`, `connectFromScanOrDeepLink`, `NotificationListItem` and `useChatMessagesByConnection`. `ContactDetails` and `CredentialDetails` also send `jsonBlob`, and `JSONDetails` reads it.
 - **Owner and reason:** the app owns the ids, because it chooses the route. The package owns the choice, which is part of answering one proof request, and the JSON content.
 - **A reworked screen receives:** its ids as arguments. The picker takes the proof id, the current choice and the alternatives.

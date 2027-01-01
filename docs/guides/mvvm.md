@@ -2,7 +2,7 @@
 
 Read before building a new screen or feature in a package. New work uses MVVM. When editing existing code, follow the pattern in the file you're in; migrate to MVVM only when the issue asks for it.
 
-Reference implementation: [`features/credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/), with [`screens/CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx) as its old-screen wrapper. For a full flow, with services and outcomes, see [`features/credential-offer/`](../../packages/core/src/features/credential-offer/) and [`screens/CredentialOffer.tsx`](../../packages/core/src/screens/CredentialOffer.tsx).
+Reference implementation: [`features/credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/), with [`screens/CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx) as its old-screen wrapper. For a full flow, with services and outcomes, see [`features/credential-offer/`](../../packages/core/src/features/credential-offer/) and [`screens/CredentialOffer.tsx`](../../packages/core/src/screens/CredentialOffer.tsx). The proof request is another: [`features/proof-request/`](../../packages/core/src/features/proof-request/), with [`screens/ProofRequest.tsx`](../../packages/core/src/screens/ProofRequest.tsx).
 
 ## Layout
 
