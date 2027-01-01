@@ -2,14 +2,15 @@ import { useConnections } from '@bifold/react-hooks'
 import {
   DidCommConnectionRecord,
   DidCommCredentialExchangeRecord,
+  DidCommCredentialState,
   DidCommOutOfBandRecord,
   DidCommProofExchangeRecord,
+  DidCommProofState,
 } from '@credo-ts/didcomm'
 import { Dispatch, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 
 import { TOKENS, useServices } from '../../container-api'
 import type { NotificationReturnType } from '../../hooks/notifications'
-import { isOpenIDCredentialRecord, isOpenIdProofRequestRecord } from '../../modules/openid/credentialRecord'
 import { BifoldLogger } from '../../services/logger'
 import { errorName } from '../failure'
 
@@ -29,9 +30,9 @@ export type ConnectionActions = {
 }
 
 export type ConnectionServices = {
-  /** Resolves with nothing when there is none. Called again when it changes identity, so keep it stable. */
+  /** Resolves with nothing when there is none. A new one each render keeps asking without end, so keep it stable. */
   findOutOfBandRecord: (outOfBandId: string) => Promise<DidCommOutOfBandRecord | null | undefined>
-  /** Notifications are checked again when it changes identity, so keep it stable. */
+  /** A new one each render keeps asking the agent without end, so keep it stable. */
   listConnections: () => Promise<DidCommConnectionRecord[]>
 }
 
@@ -62,8 +63,6 @@ export const GoalCodes = {
   credentialOffer: 'aries.vc.issue',
 } as const
 
-const handledGoalCodes: string[] = Object.values(GoalCodes)
-
 export enum InvitationOutcome {
   Waiting = 'Waiting',
   Connected = 'Connected',
@@ -71,67 +70,141 @@ export enum InvitationOutcome {
   OfferReady = 'OfferReady',
 }
 
+export enum ItemKind {
+  Offer = 'Offer',
+  ProofRequest = 'ProofRequest',
+}
+
+type InvitationMatchFacts = {
+  goalCode?: string
+  threadIds: string[]
+  receivedAt?: number // the invitation record's `createdAt`
+  connectionId?: string // the created connection, or else the one reused by handshake
+  isCreatedConnection: boolean
+  // Saved with the invitation's first DID. Read only while no created connection is known.
+  sameDidConnectionIds: string[]
+}
+
+type PendingItem = { id: string; kind: ItemKind; connectionId?: string; threadId?: string; createdAt?: number }
+
+// The only states in which the offer and proof request screens can accept or decline.
+const pendingTypes = new Map<unknown, { kind: ItemKind; state: string }>([
+  [DidCommCredentialExchangeRecord.type, { kind: ItemKind.Offer, state: DidCommCredentialState.OfferReceived }],
+  [DidCommProofExchangeRecord.type, { kind: ItemKind.ProofRequest, state: DidCommProofState.RequestReceived }],
+])
+
+const goalKinds = new Map<string | undefined, ItemKind>([
+  [GoalCodes.credentialOffer, ItemKind.Offer],
+  [GoalCodes.proofRequestVerify, ItemKind.ProofRequest],
+  [GoalCodes.proofRequestVerifyOnce, ItemKind.ProofRequest],
+])
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
+
+const isOptionalText = (value: unknown): value is string | undefined => value === undefined || isText(value)
+
+const toTime = (value: unknown): number | undefined => {
+  if (value instanceof Date || typeof value === 'string' || typeof value === 'number') {
+    const time = new Date(value).getTime()
+    return Number.isNaN(time) ? undefined : time
+  }
+}
+
+// The app supplies the list, so an item can be anything. One that can't be read is skipped.
+const readPendingItem = (item: unknown): PendingItem | undefined => {
+  try {
+    const { type, state, id, connectionId, threadId, createdAt } = item as Record<string, unknown>
+    const pending = pendingTypes.get(type)
+
+    if (!pending || state !== pending.state) {
+      return undefined
+    }
+
+    if (isText(id) && isOptionalText(connectionId) && isOptionalText(threadId)) {
+      return { id, kind: pending.kind, connectionId, threadId, createdAt: toTime(createdAt) }
+    }
+  } catch {
+    return undefined
+  }
+}
+
+const fitsInvitation = (item: PendingItem, facts: InvitationMatchFacts): boolean => {
+  const { goalCode, threadIds, receivedAt, connectionId, isCreatedConnection, sameDidConnectionIds } = facts
+
+  if (threadIds.length > 0) {
+    const isOnConnection =
+      !item.connectionId ||
+      item.connectionId === connectionId ||
+      (!isCreatedConnection && sameDidConnectionIds.includes(item.connectionId))
+
+    return isOnConnection && threadIds.includes(item.threadId ?? '')
+  }
+
+  if (!connectionId || item.connectionId !== connectionId || item.kind !== goalKinds.get(goalCode)) {
+    return false
+  }
+
+  // A reused connection also holds what was pending before this invitation.
+  return (
+    isCreatedConnection || (receivedAt !== undefined && item.createdAt !== undefined && item.createdAt >= receivedAt)
+  )
+}
+
+// Undated items sort last, and the id settles a tie, so that list order never does.
+const isEarlier = (item: PendingItem, other: PendingItem): boolean => {
+  const time = item.createdAt ?? Infinity
+  const otherTime = other.createdAt ?? Infinity
+
+  return time === otherTime ? item.id < other.id : time < otherTime
+}
+
+export const findInvitationItem = (
+  items: readonly unknown[],
+  facts: InvitationMatchFacts
+): { id: string; kind: ItemKind; connectionId?: string } | undefined => {
+  let found: PendingItem | undefined
+
+  for (const value of Array.isArray(items) ? items : []) {
+    const item = readPendingItem(value)
+    if (item && fitsInvitation(item, facts) && (!found || isEarlier(item, found))) {
+      found = item
+    }
+  }
+
+  return found && { id: found.id, kind: found.kind, connectionId: found.connectionId }
+}
+
 type InvitationFacts = {
   goalCode?: string
   hasConnection: boolean
-  hasMatchedItem: boolean
-  isOfferMatchedByThread?: boolean
+  itemKind?: ItemKind
 }
 
 /** A missing goal code counts as one the wallet does not handle. */
-export const getInvitationOutcome = ({
-  goalCode,
-  hasConnection,
-  hasMatchedItem,
-  isOfferMatchedByThread,
-}: InvitationFacts): InvitationOutcome => {
-  if (hasConnection && !handledGoalCodes.includes(goalCode ?? '')) {
+export const getInvitationOutcome = ({ goalCode, hasConnection, itemKind }: InvitationFacts): InvitationOutcome => {
+  if (hasConnection && !goalKinds.has(goalCode)) {
     return InvitationOutcome.Connected
   }
 
-  if (!hasMatchedItem) {
+  if (!itemKind) {
     return InvitationOutcome.Waiting
   }
 
-  if (!hasConnection) {
-    return isOfferMatchedByThread ? InvitationOutcome.OfferReady : InvitationOutcome.ProofRequestReady
-  }
-
-  return goalCode === GoalCodes.credentialOffer ? InvitationOutcome.OfferReady : InvitationOutcome.ProofRequestReady
+  return itemKind === ItemKind.Offer ? InvitationOutcome.OfferReady : InvitationOutcome.ProofRequestReady
 }
 
-type MatchFacts = {
-  connectionId?: string
-  threadIds?: (string | null)[]
-  reuseConnectionId?: string
-  oobConnectionId?: string
+type AgentAnswer = {
+  oobRecordId: string
+  listConnections: ConnectionServices['listConnections']
+  connections: DidCommConnectionRecord[]
+  // The connection ids, as nothing matching reads changes once a connection is created. Absent for a failure.
+  key?: string
 }
-
-// #82: type and state are not checked.
-export const isForInvitation = (
-  item: { connectionId?: string; threadId?: string },
-  { connectionId, threadIds, reuseConnectionId, oobConnectionId }: MatchFacts
-): boolean =>
-  Boolean(
-    (connectionId && item.connectionId === connectionId) ||
-      threadIds?.includes(item.threadId ?? '') ||
-      (reuseConnectionId && item.connectionId === reuseConnectionId) ||
-      (oobConnectionId && item.connectionId === oobConnectionId)
-  )
-
-type MatchedItem = { id: string; type?: string; threadId?: string }
-
-// #82 replaces this: without a connection, only a thread id the invitation lists makes a match an offer.
-const isOfferOnThread = ({ type, threadId }: MatchedItem, threadIds: (string | null)[] | undefined) =>
-  type === DidCommCredentialExchangeRecord.type && Boolean(threadId && threadIds?.includes(threadId))
 
 type State = {
   isConnecting: boolean
   isOfferReady: boolean
   isProofRequestReady: boolean
-  matchedItem?: MatchedItem
-  // Found by asking the agent, for a connection the hook doesn't list yet.
-  queriedConnection?: DidCommConnectionRecord
 }
 
 const initialState: State = { isConnecting: true, isOfferReady: false, isProofRequestReady: false }
@@ -143,48 +216,141 @@ const useOutOfBandRecord = (
   findOutOfBandRecord: ConnectionServices['findOutOfBandRecord'],
   logger: BifoldLogger
 ) => {
-  const [record, setRecord] = useState<DidCommOutOfBandRecord>()
+  const [found, setFound] = useState<{
+    oobRecordId: string
+    findOutOfBandRecord: ConnectionServices['findOutOfBandRecord']
+    record?: DidCommOutOfBandRecord
+  }>()
 
   useEffect(() => {
     if (!oobRecordId) {
-      setRecord(undefined)
       return
     }
+
+    let isReplaced = false
 
     // `await` inside `try` also catches a service that throws before it returns a promise.
     const lookUp = async () => {
       try {
-        setRecord((await findOutOfBandRecord(oobRecordId)) ?? undefined)
+        const record = (await findOutOfBandRecord(oobRecordId)) ?? undefined
+        if (!isReplaced) {
+          setFound({ oobRecordId, findOutOfBandRecord, record })
+        }
       } catch (error) {
-        logger.warn('Failed to look up the invitation', { errorName: errorName(error) })
-        setRecord(undefined)
+        if (!isReplaced) {
+          logger.warn('Failed to look up the invitation', { errorName: errorName(error) })
+        }
       }
     }
 
     lookUp()
+
+    return () => {
+      isReplaced = true
+    }
   }, [oobRecordId, findOutOfBandRecord, logger])
 
-  return record
+  const isCurrent = found?.oobRecordId === oobRecordId && found?.findOutOfBandRecord === findOutOfBandRecord
+
+  return isCurrent ? found?.record : undefined
+}
+
+type InvitationDetails = {
+  // Absent when they can't be read, which is not the same as listing none.
+  threadIds?: string[]
+  firstDid?: string
+  failure?: string
+}
+
+// `getTags()` and the DID getter can both throw.
+const readInvitation = (oobRecord: DidCommOutOfBandRecord): InvitationDetails => {
+  let threadIds: string[] | undefined
+
+  try {
+    const listed: unknown = oobRecord.getTags().invitationRequestsThreadIds
+    const values = listed === undefined ? [] : listed
+
+    if (!Array.isArray(values) || !values.every(isText)) {
+      throw new TypeError('Invalid thread ids')
+    }
+
+    threadIds = values
+
+    return { threadIds, firstDid: threadIds.length ? oobRecord.outOfBandInvitation.invitationDids[0] : undefined }
+  } catch (error) {
+    return { threadIds, failure: errorName(error) }
+  }
+}
+
+// Credo records nothing on an invitation with a request attached when it reuses a connection, so
+// this follows its `findExistingConnection`: a connection saved with the invitation's first DID.
+export const getSameDidConnectionIds = (connections: DidCommConnectionRecord[], firstDid?: string): string[] =>
+  firstDid ? connections.filter((connection) => connection.invitationDid === firstDid).map(({ id }) => id) : []
+
+const useInvitationDetails = (oobRecord: DidCommOutOfBandRecord | undefined, logger: BifoldLogger) => {
+  const details = useMemo(() => oobRecord && readInvitation(oobRecord), [oobRecord])
+
+  useEffect(() => {
+    if (details?.failure) {
+      logger.warn('Failed to read the invitation', { errorName: details.failure })
+    }
+  }, [details, logger])
+
+  return details
+}
+
+const noConnections: DidCommConnectionRecord[] = []
+
+const useAgentAnswer = (oobRecordId: string | undefined, listConnections: ConnectionServices['listConnections']) => {
+  const [answer, setAnswer] = useState<AgentAnswer>()
+  const isCurrent = answer?.oobRecordId === oobRecordId && answer?.listConnections === listConnections
+  const askedFor = useRef({ oobRecordId, listConnections })
+  askedFor.current = { oobRecordId, listConnections }
+
+  const storeAnswer = useCallback((next: AgentAnswer) => {
+    // A late one for an earlier invitation or agent must not replace what is held for this one.
+    const { oobRecordId, listConnections } = askedFor.current
+    if (next.oobRecordId !== oobRecordId || next.listConnections !== listConnections) {
+      return
+    }
+
+    setAnswer((previous) => {
+      const isSameSource =
+        previous?.oobRecordId === next.oobRecordId && previous.listConnections === next.listConnections
+
+      // A failure replaces nothing. Keeping an unchanged answer stops a list that is new on every
+      // render from asking forever.
+      return isSameSource && (next.key === undefined || next.key === previous.key) ? previous : next
+    })
+  }, [])
+
+  return {
+    agentConnections: answer && isCurrent ? answer.connections : noConnections,
+    isAgentSettled: isCurrent,
+    storeAnswer,
+  }
 }
 
 // A failed reuse creates a new connection but leaves `reuseConnectionId` on the record, so the
-// invitation's own connection, listed or queried, comes first. A queried one can be for an earlier id.
+// invitation's own connection, listed or queried, comes first.
 const useInvitationConnection = (
   oobRecordId: string | undefined,
   reuseConnectionId: string | undefined,
-  queriedConnection: DidCommConnectionRecord | undefined
+  agentConnections: DidCommConnectionRecord[]
 ) => {
   const { records: connections } = useConnections()
 
   return useMemo(() => {
     const isOwn = (connection: DidCommConnectionRecord) => connection.outOfBandId === (oobRecordId ?? '')
+    const isReused = (connection: DidCommConnectionRecord) => connection.id === reuseConnectionId
+    const created = connections.find(isOwn) ?? agentConnections.find(isOwn)
 
-    return (
-      connections.find(isOwn) ??
-      (queriedConnection && isOwn(queriedConnection) ? queriedConnection : undefined) ??
-      connections.find((connection: DidCommConnectionRecord) => connection.id === reuseConnectionId)
-    )
-  }, [connections, oobRecordId, reuseConnectionId, queriedConnection])
+    return {
+      connection: created ?? connections.find(isReused) ?? agentConnections.find(isReused),
+      isCreatedConnection: Boolean(created),
+      knownConnections: [...connections, ...agentConnections],
+    }
+  }, [connections, oobRecordId, reuseConnectionId, agentConnections])
 }
 
 const useOpenedWithId = (
@@ -230,9 +396,10 @@ const reportConnected = (
 
 const reportProofRequest = (
   result: ConnectionInfo & { proofId: string },
+  hasConnection: boolean,
   { logger, dispatch, onProofRequestReady }: Reporters
 ) => {
-  if (result.connectionId) {
+  if (hasConnection) {
     logger.info(`Connection: Handling ${result.goalCode} goal code, navigate to ProofRequest`)
   }
 
@@ -242,9 +409,10 @@ const reportProofRequest = (
 
 const reportOffer = (
   result: ConnectionInfo & { credentialId: string },
+  hasConnection: boolean,
   { logger, dispatch, onOfferReady }: Reporters
 ) => {
-  if (result.connectionId) {
+  if (hasConnection) {
     logger.info(`Connection: Handling ${result.goalCode} goal code, navigate to CredentialOffer`)
   }
 
@@ -252,60 +420,79 @@ const reportOffer = (
   onOfferReady(result)
 }
 
-type Found = ConnectionInfo & { matchedItem?: { id: string } }
+type Found = {
+  goalCode?: string
+  connectionId?: string
+  itemId?: string
+  itemConnectionId?: string
+}
 
 // Reports nothing while the outcome is `Waiting`.
 const reportOutcome = (
   outcome: InvitationOutcome,
-  { connectionId, goalCode, matchedItem }: Found,
+  { goalCode, connectionId, itemId, itemConnectionId }: Found,
   reporters: Reporters
 ) => {
+  const hasConnection = Boolean(connectionId)
+  const info = { connectionId: connectionId ?? itemConnectionId, goalCode }
+
   if (connectionId && outcome === InvitationOutcome.Connected) {
     reportConnected({ connectionId, goalCode }, reporters)
-  } else if (matchedItem && outcome === InvitationOutcome.ProofRequestReady) {
-    reportProofRequest({ connectionId, goalCode, proofId: matchedItem.id }, reporters)
-  } else if (matchedItem && outcome === InvitationOutcome.OfferReady) {
-    reportOffer({ connectionId, goalCode, credentialId: matchedItem.id }, reporters)
+  } else if (itemId && outcome === InvitationOutcome.ProofRequestReady) {
+    reportProofRequest({ ...info, proofId: itemId }, hasConnection, reporters)
+  } else if (itemId && outcome === InvitationOutcome.OfferReady) {
+    reportOffer({ ...info, credentialId: itemId }, hasConnection, reporters)
   }
 }
 
 type DecisionArgs = Omit<Reporters, 'dispatch'> & {
   oobRecord?: DidCommOutOfBandRecord
   connection?: DidCommConnectionRecord
-  state: State
+  item: ReturnType<typeof findInvitationItem>
+  isConnecting: boolean
+  isOpenedWithId: boolean
 }
 
 const useInvitationDecision = (
-  { oobRecord, connection, state, logger, onConnected, onOfferReady, onProofRequestReady }: DecisionArgs,
+  {
+    oobRecord,
+    connection,
+    item,
+    isConnecting,
+    isOpenedWithId,
+    logger,
+    onConnected,
+    onOfferReady,
+    onProofRequestReady,
+  }: DecisionArgs,
   dispatch: Dispatch<Partial<State>>
 ) => {
-  const { isConnecting, matchedItem } = state
+  // The item is worked out on every render, so the effect depends on what it holds.
+  const { id: itemId, kind: itemKind, connectionId: itemConnectionId } = item ?? {}
 
   useEffect(() => {
-    if (!oobRecord || !isConnecting) {
+    // A route's id is reported instead, and `isConnecting` is still true in the commit that does it.
+    if (!oobRecord || !isConnecting || isOpenedWithId) {
       return
     }
 
     const connectionId = connection?.id
     const { goalCode } = oobRecord.outOfBandInvitation
-    const outcome = getInvitationOutcome({
-      goalCode,
-      hasConnection: Boolean(connectionId),
-      hasMatchedItem: Boolean(matchedItem),
-      isOfferMatchedByThread:
-        matchedItem && isOfferOnThread(matchedItem, oobRecord.getTags()?.invitationRequestsThreadIds),
-    })
+    const outcome = getInvitationOutcome({ goalCode, hasConnection: Boolean(connectionId), itemKind })
 
     reportOutcome(
       outcome,
-      { connectionId, goalCode, matchedItem },
+      { goalCode, connectionId, itemId, itemConnectionId },
       { logger, dispatch, onConnected, onOfferReady, onProofRequestReady }
     )
   }, [
     oobRecord,
     isConnecting,
+    isOpenedWithId,
     connection,
-    matchedItem,
+    itemId,
+    itemKind,
+    itemConnectionId,
     logger,
     onConnected,
     onOfferReady,
@@ -314,115 +501,89 @@ const useInvitationDecision = (
   ])
 }
 
-const assertNotOpenIdRecord = (record: unknown) => {
-  if (isOpenIDCredentialRecord(record) || isOpenIdProofRequestRecord(record)) {
-    throw new Error('OpenID records must be handled by OpenIDConnection, not Connection.')
-  }
-}
-
-type Search = Pick<ConnectionViewModelArgs, 'oobRecordId' | 'notifications'> & {
+type AgentQuery = Pick<ConnectionViewModelArgs, 'oobRecordId' | 'notifications'> & {
+  isConnecting: boolean
   oobRecord?: DidCommOutOfBandRecord
   connection?: DidCommConnectionRecord
   listConnections: ConnectionServices['listConnections']
   logger: BifoldLogger
 }
 
-const queryConnection = async (
-  { oobRecordId, listConnections, logger }: Search,
-  failureMessage: string
-): Promise<DidCommConnectionRecord | undefined> => {
-  try {
-    const connections = await listConnections()
-    return connections.find((connection) => connection.outOfBandId === oobRecordId)
-  } catch (error) {
-    logger.debug(failureMessage, { errorName: errorName(error) })
-  }
-}
-
 // The hook may not list a new connection yet, so the agent is asked too.
-const resolveConnection = async (search: Search, dispatch: Dispatch<Partial<State>>) => {
-  if (search.connection || !search.oobRecordId) {
-    return search.connection
-  }
-
-  const queriedConnection = await queryConnection(search, '[Connection] Failed to query connections, continuing')
-  if (queriedConnection) {
-    dispatch({ queriedConnection })
-  }
-
-  return queriedConnection
-}
-
-type MatchableItem = DidCommCredentialExchangeRecord | DidCommProofExchangeRecord
-
-// Asks again for each item, because the connection can be created while the items are being checked.
-const findOobConnectionId = async (search: Search, item: MatchableItem) => {
-  if (!search.oobRecordId || !item.connectionId) {
-    return undefined
-  }
-
-  const message = '[Connection] Failed to query connections for OOB match, continuing'
-  return (await queryConnection(search, message))?.id
-}
-
-const findMatchingItem = async (search: Search, connectionId: string | undefined) => {
-  const { oobRecord, notifications } = search
-
-  for (const notification of notifications) {
-    if (notification.type === 'BasicMessageRecord') {
-      continue
-    }
-
-    assertNotOpenIdRecord(notification)
-
-    const item = notification as MatchableItem
-    const oobConnectionId = connectionId ? undefined : await findOobConnectionId(search, item)
-    const matches = isForInvitation(item, {
-      connectionId,
-      threadIds: oobRecord?.getTags()?.invitationRequestsThreadIds,
-      reuseConnectionId: oobRecord?.reuseConnectionId,
-      oobConnectionId,
-    })
-
-    if (matches) {
-      return item
-    }
-  }
-}
-
-const checkNotifications = async (search: Search, dispatch: Dispatch<Partial<State>>) => {
-  const connection = await resolveConnection(search, dispatch)
-  const matchedItem = await findMatchingItem(search, connection?.id)
-
-  if (matchedItem) {
-    dispatch({ matchedItem })
-  }
-}
-
-const useInvitationMatching = (
-  { oobRecordId, oobRecord, connection, notifications, listConnections, logger }: Search,
-  { isConnecting, matchedItem, queriedConnection }: State,
-  dispatch: Dispatch<Partial<State>>
+const useAgentQuery = (
+  { isConnecting, oobRecordId, oobRecord, connection, notifications, listConnections, logger }: AgentQuery,
+  storeAnswer: (answer: AgentAnswer) => void
 ) => {
+  const asked = useRef(0)
+  const answered = useRef(0)
+
   useEffect(() => {
-    if (!isConnecting || matchedItem) {
+    if (!isConnecting || !oobRecordId || connection) {
       return
     }
 
-    checkNotifications({ oobRecordId, oobRecord, connection, notifications, listConnections, logger }, dispatch)
-  }, [
-    isConnecting,
-    matchedItem,
-    // A newly queried connection starts another check, even when `connection` stays the same.
-    queriedConnection,
-    notifications,
-    logger,
-    connection,
-    oobRecord,
-    oobRecordId,
-    listConnections,
-    dispatch,
-  ])
+    const ask = ++asked.current
+
+    // An answer is still used when the effect has run again, unless a later ask was answered first.
+    const query = async () => {
+      try {
+        const connections = await listConnections()
+        const key = connections
+          .map(({ id }) => id)
+          .sort()
+          .join()
+
+        if (ask > answered.current) {
+          answered.current = ask
+          storeAnswer({ oobRecordId, listConnections, connections, key })
+        }
+      } catch (error) {
+        logger.debug('[Connection] Failed to query connections, continuing', { errorName: errorName(error) })
+
+        // A failure settles the wait, but doesn't stop an earlier ask's answer from being used.
+        if (ask > answered.current) {
+          storeAnswer({ oobRecordId, listConnections, connections: noConnections })
+        }
+      }
+    }
+
+    query()
+    // A change to the list or the invitation is a reason to ask again.
+  }, [isConnecting, oobRecordId, oobRecord, connection, notifications, listConnections, logger, storeAnswer])
+}
+
+type MatchSources = {
+  oobRecord?: DidCommOutOfBandRecord
+  invitation?: InvitationDetails
+  notifications: NotificationReturnType
+  isAgentSettled: boolean
+} & ReturnType<typeof useInvitationConnection>
+
+// Nothing is stored, so an item that arrives later is still found.
+const findScannedItem = ({
+  oobRecord,
+  invitation,
+  notifications,
+  connection,
+  isCreatedConnection,
+  knownConnections,
+  isAgentSettled,
+}: MatchSources) => {
+  // With no connection known, an agent that hasn't answered may still have one.
+  if (!oobRecord || !invitation?.threadIds || !(connection || isAgentSettled)) {
+    return undefined
+  }
+
+  const { threadIds, firstDid } = invitation
+
+  return findInvitationItem(notifications, {
+    goalCode: oobRecord.outOfBandInvitation.goalCode,
+    threadIds,
+    receivedAt: toTime(oobRecord.createdAt),
+    connectionId: connection?.id,
+    isCreatedConnection,
+    sameDidConnectionIds: getSameDidConnectionIds(knownConnections, firstDid),
+  })
 }
 
 // The handlers read the ids through a ref, so that their identity doesn't change when the ids do.
@@ -460,15 +621,34 @@ export const useConnectionViewModel = ({
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const { findOutOfBandRecord, listConnections } = services
   const oobRecord = useOutOfBandRecord(oobRecordId, findOutOfBandRecord, logger)
+  const invitation = useInvitationDetails(oobRecord, logger)
   const [state, dispatch] = useReducer(merge, initialState)
-  const connection = useInvitationConnection(oobRecordId, oobRecord?.reuseConnectionId, state.queriedConnection)
+  const { agentConnections, isAgentSettled, storeAnswer } = useAgentAnswer(oobRecordId, listConnections)
+  const known = useInvitationConnection(oobRecordId, oobRecord?.reuseConnectionId, agentConnections)
+  const { connection } = known
+  const item = findScannedItem({ oobRecord, invitation, notifications, isAgentSettled, ...known })
+  const { isConnecting } = state
 
   useOpenedWithId({ proofId, credentialId, onProofRequestReady, onOfferReady }, dispatch)
+  const isOpenedWithId = Boolean(proofId || credentialId)
   useInvitationDecision(
-    { oobRecord, connection, state, logger, onConnected, onOfferReady, onProofRequestReady },
+    {
+      oobRecord,
+      connection,
+      item,
+      isConnecting,
+      isOpenedWithId,
+      logger,
+      onConnected,
+      onOfferReady,
+      onProofRequestReady,
+    },
     dispatch
   )
-  useInvitationMatching({ oobRecordId, oobRecord, connection, notifications, listConnections, logger }, state, dispatch)
+  useAgentQuery(
+    { isConnecting, oobRecordId, oobRecord, connection, notifications, listConnections, logger },
+    storeAnswer
+  )
 
   const handlers = useLoadingHandlers(
     {

@@ -1,9 +1,27 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useAgent, useConnections, useCredentialById, useProofById } from '@bifold/react-hooks'
-import { DidCommCredentialExchangeRecord, DidCommCredentialRole, DidCommCredentialState } from '@credo-ts/didcomm'
+import {
+  useAgent,
+  useConnections,
+  useCredentialById,
+  useCredentialByState,
+  useProofById,
+  useProofByState,
+} from '@bifold/react-hooks'
+import {
+  DidCommCredentialExchangeRecord,
+  DidCommCredentialRole,
+  DidCommCredentialState,
+  DidCommOutOfBandInvitation,
+  DidCommOutOfBandRecord,
+  DidCommOutOfBandRole,
+  DidCommOutOfBandState,
+  DidCommProofExchangeRecord,
+  DidCommProofRole,
+  DidCommProofState,
+} from '@credo-ts/didcomm'
 import { CommonActions, useNavigation } from '@react-navigation/native'
 import { fireEvent, render, waitFor, act } from '@testing-library/react-native'
-import React from 'react'
+import React, { useMemo, useSyncExternalStore } from 'react'
 import { DeviceEventEmitter, EmitterSubscription } from 'react-native'
 import Toast from 'react-native-toast-message'
 import { ReactTestInstance } from 'react-test-renderer'
@@ -341,6 +359,8 @@ describe('Connection Screen', () => {
       const earlier = listedConnections.records.find((record) => record.id === offer.connectionId)
 
       expect(oob!.reuseConnectionId).toBeUndefined()
+      expect(earlier?.invitationDid).toBeDefined()
+      expect(oob!.outOfBandInvitation.invitationDids[0]).toBe(earlier?.invitationDid)
       expect(oob!.getTags().invitationRequestsThreadIds).toEqual([offer.threadId])
       expect(earlier?.outOfBandId).toBe('d1036d48-4b88-4f63-9d7e-b4b0476f8108')
       expect(invitations(useConnections().records)).not.toContain(oobRecordId)
@@ -351,6 +371,222 @@ describe('Connection Screen', () => {
       expectOffer(tree, offerId)
       await later()
       expectOffer(tree, offerId)
+    })
+
+    describe('the record that was scanned', () => {
+      // The connection of the invitation with no goal code.
+      const contactId = '3712d956-7731-428b-bcbb-127c0f6d615d'
+      const oobRecordId = '7e1c9a40-3b6d-4f2a-9c85-d04a6b1e2f37'
+      const olderId = 'b5d0f6a2-8e41-4c97-a3f8-2c7e9d105b64'
+      const scannedId = 'f2a87c13-5d90-4b6e-8a24-91c3e7d4a058'
+      const { acceptOffer } = agent!.modules.didcomm.credentials
+      const { acceptRequest } = agent!.modules.didcomm.proofs
+
+      // The shared mock's record hooks never change. These read a store, so that a record can arrive later.
+      type Exchange = DidCommCredentialExchangeRecord | DidCommProofExchangeRecord
+      let records: Exchange[] = []
+      const listeners = new Set<() => void>()
+      const subscribe = (listener: () => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      }
+      const useRecords = () => useSyncExternalStore(subscribe, () => records)
+      const byState = (type: string) => (state: string | string[]) => {
+        const all = useRecords()
+        return useMemo(
+          () => all.filter((record) => record.type === type && [state].flat().includes(record.state)),
+          [all, state]
+        )
+      }
+      const byId = (type: string) => (id: string) =>
+        useRecords().find((record) => record.type === type && record.id === id)
+
+      const hooks = [useCredentialByState, useProofByState, useCredentialById, useProofById] as unknown as jest.Mock[]
+      const originals = hooks.map((hook) => hook.getMockImplementation()!)
+      const findOriginal = findOob.getMockImplementation()!
+
+      // What the notifications hook last returned, without the basic messages.
+      let listed: string[] = []
+
+      beforeEach(() => {
+        records = []
+        listed = []
+        const { type: offers } = DidCommCredentialExchangeRecord
+        const { type: proofs } = DidCommProofExchangeRecord
+        const doubles = [byState(offers), byState(proofs), byId(offers), byId(proofs)]
+        hooks.forEach((hook, index) => hook.mockImplementation(doubles[index]))
+      })
+
+      afterEach(() => {
+        hooks.forEach((hook, index) => hook.mockImplementation(originals[index]))
+        findOob.mockImplementation(findOriginal)
+      })
+
+      const recordingNotifications = () => {
+        const context = new MainContainer(container.createChildContainer()).init()
+        const { useNotifications } = context.resolve(TOKENS.NOTIFICATIONS)
+        context.container.registerInstance(TOKENS.NOTIFICATIONS, {
+          useNotifications: (props: Parameters<typeof useNotifications>[0]) => {
+            const items = useNotifications(props)
+            listed = items.filter((item) => item.type !== 'BasicMessageRecord').map((item) => (item as Exchange).id)
+            return items
+          },
+        })
+        return context
+      }
+
+      const offer = (id: string, createdAt: string, over: object = {}) =>
+        new DidCommCredentialExchangeRecord({
+          id,
+          threadId: `thread-${id}`,
+          connectionId: contactId,
+          state: DidCommCredentialState.OfferReceived,
+          role: DidCommCredentialRole.Holder,
+          protocolVersion: 'v2',
+          createdAt: new Date(createdAt),
+          ...over,
+        })
+
+      const proof = (id: string, createdAt: string) =>
+        new DidCommProofExchangeRecord({
+          id,
+          threadId: `thread-${id}`,
+          connectionId: contactId,
+          state: DidCommProofState.RequestReceived,
+          role: DidCommProofRole.Prover,
+          protocolVersion: 'v2',
+          createdAt: new Date(createdAt),
+        })
+
+      const revoked = (id: string, createdAt: string) => {
+        const record = offer(id, createdAt, { state: DidCommCredentialState.Done })
+        record.revocationNotification = { revocationDate: new Date(createdAt) }
+        return record
+      }
+
+      const EARLIER = '2024-09-09T00:00:00.000Z'
+      const LATER = '2024-09-10T00:00:05.000Z'
+
+      // A new invitation with nothing attached, from a contact already connected, so the connection is reused.
+      const scan = async (goalCode: string, ...pending: Exchange[]) => {
+        records = pending
+        const invitation = new DidCommOutOfBandRecord({
+          id: oobRecordId,
+          createdAt: new Date('2024-09-10T00:00:00.000Z'),
+          reuseConnectionId: contactId,
+          role: DidCommOutOfBandRole.Receiver,
+          state: DidCommOutOfBandState.PrepareResponse,
+          outOfBandInvitation: new DidCommOutOfBandInvitation({
+            goalCode,
+            label: 'BestBC College',
+            handshakeProtocols: ['https://didcomm.org/didexchange/1.x'],
+            services: ['did:example:bestbc-college'],
+          }),
+        })
+        findOob.mockImplementation((id: string) =>
+          id === oobRecordId ? Promise.resolve(invitation) : findOriginal(id)
+        )
+
+        const older = pending[pending.length - 1]
+        const found = await agent!.modules.didcomm.oob.findById(oobRecordId)
+        expect(older.connectionId).toBe(contactId)
+        expect(found!.reuseConnectionId).toBe(contactId)
+        expect(older.createdAt.getTime()).toBeLessThan(found!.createdAt.getTime())
+
+        return connect(oobRecordId, recordingNotifications())
+      }
+
+      const arrive = async (record: Exchange) => {
+        await act(async () => {
+          records = [record, ...records]
+          listeners.forEach((listener) => listener())
+        })
+        await later()
+      }
+
+      // Every record id a screen asked for.
+      const drawnIds = () => [useCredentialById, useProofById].flatMap((hook) => jest.mocked(hook).mock.calls.flat())
+
+      const expectStillLoading = async (tree: ReturnType<typeof render>) => {
+        await later()
+        expect(drawnIds()).toEqual([])
+        expect(tree.getByTestId(testIdWithKey('ConnectionLoading'))).toBeTruthy()
+        expect(own.setOptions).not.toHaveBeenCalled()
+        expectNoNavigation()
+      }
+
+      const press = async (button: ReactTestInstance) => {
+        jest.mocked(networkContext.assertNetworkConnected).mockReturnValueOnce(true)
+        await act(async () => {
+          fireEvent.press(button)
+        })
+        await later()
+      }
+
+      test('a new proof request is shown and shared, and the older one is never asked for', async () => {
+        answerProofLookups(scannedId)
+        const older = proof(olderId, EARLIER)
+        expect(older.state).toBe(DidCommProofState.RequestReceived)
+        const tree = await scan('aries.vc.verify', older)
+
+        await expectStillLoading(tree)
+        expect(listed).toEqual([olderId])
+
+        await arrive(proof(scannedId, LATER))
+
+        expect(listed).toEqual([scannedId, olderId])
+        expectProofRequest(tree, scannedId)
+
+        await press(tree.getByTestId(testIdWithKey('Share')))
+
+        expect(acceptRequest).toHaveBeenCalledTimes(1)
+        expect(acceptRequest).toHaveBeenCalledWith(expect.objectContaining({ proofExchangeRecordId: scannedId }))
+        expectOnlyAskedFor(getFormatData, scannedId)
+      })
+
+      test('a new offer is shown and accepted, and the older one is never asked for', async () => {
+        const older = offer(olderId, EARLIER)
+        expect(older.state).toBe(DidCommCredentialState.OfferReceived)
+        const tree = await scan('aries.vc.issue', older)
+
+        await expectStillLoading(tree)
+        expect(listed).toEqual([olderId])
+
+        await arrive(offer(scannedId, LATER))
+
+        expect(listed).toEqual([scannedId, olderId])
+        expectOffer(tree, scannedId)
+
+        await press(tree.getByTestId(testIdWithKey('AcceptCredentialOffer')))
+
+        expect(acceptOffer).toHaveBeenCalledTimes(1)
+        expect(acceptOffer).toHaveBeenCalledWith({ credentialExchangeRecordId: scannedId })
+      })
+
+      const { RequestReceived } = DidCommProofState
+      const { OfferReceived, Done } = DidCommCredentialState
+
+      test.each([
+        ['an offer invitation, an older proof request', 'aries.vc.issue', proof(olderId, EARLIER), RequestReceived],
+        ['a proof invitation, an older offer', 'aries.vc.verify', offer(olderId, EARLIER), OfferReceived],
+        ['a proof invitation, a revoked credential', 'aries.vc.verify', revoked(olderId, EARLIER), Done],
+        ['an offer invitation, a revoked credential', 'aries.vc.issue', revoked(olderId, EARLIER), Done],
+      ])('%s keeps loading', async (_, goalCode, older, state) => {
+        expect(older.state).toBe(state)
+        const tree = await scan(goalCode, older)
+
+        await expectStillLoading(tree)
+        expect(listed).toEqual([olderId])
+      })
+
+      test('the new one opens when it is already listed beside the older one', async () => {
+        const tree = await scan('aries.vc.issue', offer(scannedId, LATER), offer(olderId, EARLIER))
+
+        await later()
+
+        expect(listed).toEqual([scannedId, olderId])
+        expectOffer(tree, scannedId)
+      })
     })
 
     describe('an offer with no connection', () => {
