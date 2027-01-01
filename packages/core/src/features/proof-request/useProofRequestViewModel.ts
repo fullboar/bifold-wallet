@@ -44,7 +44,10 @@ export type ChooseCredentialReply = { status: 'chosen'; credentialId: string } |
 export type ProofRequestOutcomeActions = {
   /** `acceptRequest` has resolved. Deleting a one-time connection has started. Can fire after the feature is removed. */
   onShared: (result: ProofRequestResult & { format: 'anoncreds' | 'indy' | 'presentationExchange' }) => void
-  /** `declineRequest` has resolved. Final. Can fire after the feature is removed. */
+  /**
+   * `declineRequest` has resolved. Final. Telling the verifier and deleting a one-time connection follow and are not
+   * awaited, so don't shut the agent down here. Can fire after the feature is removed.
+   */
   onDeclined: (result: ProofRequestResult) => void
   /** `declineRequest` has resolved, for a request the user gave up on. Final. Can fire after the feature is removed. */
   onCancelled: (result: ProofRequestResult) => void
@@ -52,7 +55,7 @@ export type ProofRequestOutcomeActions = {
   onEndedElsewhere: (result: ProofRequestResult & { state: 'declined' | 'abandoned' }) => void
   /**
    * Can fire more than once, and after the feature is removed. A missing record (1034) is reported at most once, and
-   * can follow a failed `share`, `decline` or `cancel`.
+   * can follow a failed `share`, `decline` or `cancel`. A `decline` or `cancel` fails only when `declineRequest` rejects.
    */
   onFailed: (failure: Failure<'load' | 'share' | 'decline' | 'cancel'>) => void
   /** Without it, no card offers a change. */
@@ -75,8 +78,12 @@ export type ProofRequestServices = {
   getRequestFormatData: (proofId: string) => Promise<RequestFormatData>
   acceptRequest: (proofId: string, proofFormats: ShareFormats) => Promise<unknown>
   declineRequest: (proofId: string) => Promise<unknown>
+  /** Best effort. A failure is logged and changes no outcome. */
   sendProblemReport: (proofId: string, description: string) => Promise<unknown>
-  /** Resolves with nothing when there is none. Called with `''` for a request without a connection. */
+  /**
+   * Resolves with nothing when there is none. Called with `''` for a request without a connection. A decline calls it
+   * after `declineRequest` has resolved, and a failure is logged and changes no outcome.
+   */
   findConnection: (connectionId: string) => Promise<unknown>
   /** Best effort and not awaited. A failure is logged and changes no outcome. */
   deleteConnection: (connectionId: string) => Promise<unknown>
@@ -109,9 +116,9 @@ export type ProofRequestViewModel = {
   /** False while the record is missing. The view then draws none of the request's controls. */
   hasRecord: boolean
   connectionId: string | undefined
-  /** Reading the request's credentials or, without a record, the proof list. The footer also needs `hasRecord`. */
+  /** Reading the request's credentials or, without a record, the proof list. */
   isLoading: boolean
-  /** `isLoading` or `workflowInProgress`: the loading view replaces the header and the cards. */
+  /** `isLoading` or `workflowInProgress`: the loading view replaces the header, the cards and the buttons. */
   isLoadingViewVisible: boolean
   /** The contact name, then the invitation's label, then "a contact". */
   headerContactName: string

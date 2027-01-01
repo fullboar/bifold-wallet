@@ -482,6 +482,8 @@ const useDeclineOffer = (
       await declineOffer(credential.id)
     } catch (thrown) {
       setUnrejectedDeclines((count) => count - 1)
+      // Closed before the failure is reported: iOS shows no second modal over one that is open.
+      setDeclineConfirmationVisible(false)
       const error = toBifoldError(thrown, t('Error.Title1025'), t('Error.Message1025'), 1025)
       onFailed({ operation: 'decline', error })
       return

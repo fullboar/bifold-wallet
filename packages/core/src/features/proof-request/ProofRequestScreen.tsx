@@ -191,9 +191,9 @@ const ResponseButtons: React.FC<{ viewModel: ProofRequestViewModel }> = ({ viewM
 const FooterActions: React.FC<{ viewModel: ProofRequestViewModel }> = ({ viewModel }) => {
   const { t } = useTranslation()
   const styles = useStyles()
-  const { isLoading, isShareBlocked, handleCancel } = viewModel
+  const { isLoadingViewVisible, isShareBlocked, handleCancel } = viewModel
 
-  if (isLoading) {
+  if (isLoadingViewVisible) {
     return null
   }
 
