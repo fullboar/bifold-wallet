@@ -100,7 +100,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Survives a restart:** yes.
 - **Fact or conclusion:** fact.
 - **Read by (pilot):** none.
-- **Written by (pilot):** `Connection`, `CredentialOffer` and `ProofRequest`. `TOKENS.HISTORY_ENABLED` (`false` by default) turns history on, and `TOKENS.HISTORY_EVENTS_LOGGER` says which events are recorded. `Connection` also skips `aries.vc.verify.once` invitations.
+- **Written by (pilot):** `Connection`, `CredentialOffer` and `ProofRequest`. `TOKENS.HISTORY_ENABLED` (`false` by default) turns history on, and `TOKENS.HISTORY_EVENTS_LOGGER` says which events are recorded. `Connection` writes only for a connection its invitation created, reads that record from the agent, and skips `aries.vc.verify.once` invitations.
 - **Read and written elsewhere:** written by `ContactDetails`, `CredentialDetails`, `PINChange` and `ToggleBiometry`. Read by `HistoryPage`. `HistorySettings` reads and writes the user's setting.
 - **Owner and reason:** the app. Which events are kept is an app decision, and an app can already replace the manager through `TOKENS.FN_LOAD_HISTORY`.
 - **A reworked screen receives:** nothing.
