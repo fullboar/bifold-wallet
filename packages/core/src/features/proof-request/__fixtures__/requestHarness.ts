@@ -126,8 +126,10 @@ export const anoncredsLookup = (request: Request, holdings: () => Holdings, grou
 }
 
 export type Descriptor = {
-  /** In the order the descriptor's records are listed. Each answers every field of the descriptor. */
+  /** In the order the descriptor's records are listed. Each answers every field, except as `lacking` says. */
   answeredBy: string[]
+  /** By referent, the records that don't answer it. */
+  lacking?: Record<string, string[]>
   attributes?: number
   predicates?: number
 }
@@ -182,11 +184,13 @@ export const exchangeLookup = (
       Object.fromEntries(
         Object.entries(items).map(([referent, { descriptorId }]) => [
           referent,
-          heldBy(descriptorId!).map((credentialId) => ({
-            credentialId,
-            revealed: true,
-            credentialInfo: { credentialId, attributes: Object.fromEntries(names.map((name) => [name, '9'])) },
-          })),
+          heldBy(descriptorId!)
+            .filter((credentialId) => !descriptors[descriptorId!].lacking?.[referent]?.includes(credentialId))
+            .map((credentialId) => ({
+              credentialId,
+              revealed: true,
+              credentialInfo: { credentialId, attributes: Object.fromEntries(names.map((name) => [name, '9'])) },
+            })),
         ])
       )
     const retrievedCredentials = {

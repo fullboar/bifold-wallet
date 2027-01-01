@@ -191,7 +191,8 @@ const useShareBlock = (
 
   const blockers = getShareBlockers({
     hasMatchForEveryItem:
-      hasMatchForEveryItem(retrievedCredentials) && hasRecordForEveryDescriptor(descriptorMetadata, activeCredentials),
+      hasMatchForEveryItem(retrievedCredentials) &&
+      hasRecordForEveryDescriptor(descriptorMetadata, activeCredentials, retrievedCredentials),
     arePredicatesSatisfied: arePredicatesSatisfied(activeCredentials, getCredentialFields(retrievedCredentials)),
     hasRevocationOffense,
     proofState,

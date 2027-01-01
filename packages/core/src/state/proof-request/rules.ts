@@ -161,8 +161,13 @@ const assignUnit = (
   const { descriptorId } = first
   const recordIds =
     descriptorId === undefined ? undefined : descriptorMetadata?.[descriptorId].map(({ record }) => record.id)
-  // Share takes a descriptor's records in their own order, not in the order of the matches.
-  const pick = chosen ?? (recordIds && (recordIds.find((id) => defaultIds.includes(id)) ?? candidates[0]))
+  // Records keep their own order. A default that answers every item comes first, then any record that does.
+  const defaultRecordId =
+    recordIds &&
+    (recordIds.find((id) => defaultIds.includes(id) && candidates.includes(id)) ??
+      candidates[0] ??
+      recordIds.find((id) => defaultIds.includes(id)))
+  const pick = chosen ?? defaultRecordId
   const getDefault = (matches: RequestMatches) =>
     matches.find((match) => defaultIds.includes(match.credentialId))?.credentialId ?? getSortedIds(matches)[0]
 
@@ -278,14 +283,25 @@ export const getAssignedRecords = (
   )
 }
 
-// Share fails unless each descriptor has a record on a card, including one with no requested item.
+// Share sends each descriptor's first record that is on a card. There has to be one, even for a descriptor with no
+// requested item, and it has to answer every item that is shown as answered.
 export const hasRecordForEveryDescriptor = (
   descriptorMetadata: DescriptorMetadata | undefined,
-  activeCredentials: ProofCredentialItems[]
-): boolean =>
-  Object.values(descriptorMetadata ?? {}).every((records) =>
-    records.some(({ record }) => activeCredentials.some((item) => item.credId === record.id))
-  )
+  activeCredentials: ProofCredentialItems[],
+  retrievedCredentials: AnonCredsCredentialsForProofRequest | undefined
+): boolean => {
+  const items = groupRequestItems({ groupedProof: activeCredentials, retrievedCredentials, descriptorMetadata }).flat()
+
+  return Object.entries(descriptorMetadata ?? {}).every(([descriptorId, records]) => {
+    const sent = records.find(({ record }) => activeCredentials.some((item) => item.credId === record.id))
+    return (
+      !!sent &&
+      items
+        .filter((item) => item.descriptorId === descriptorId && item.matches.length > 0)
+        .every((item) => hasMatch(item.matches, sent.record.id))
+    )
+  })
+}
 
 /** What a reply chooses: the items asked about that `credentialId` can answer now. */
 export const getReplyChoices = (

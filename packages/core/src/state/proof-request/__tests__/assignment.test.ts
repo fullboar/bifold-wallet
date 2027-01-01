@@ -154,8 +154,20 @@ describe('the credential each requested item is sent from', () => {
       record: 'B',
     },
     {
-      name: 'the default record, and an item it does not match keeps its own',
-      data: { ...descriptor, predicates: { d_0: ['A'] } },
+      name: 'a default that matches every item, before another record that does',
+      data: { ...descriptor, attributes: { d: ['C', 'A', 'B'] }, predicates: { d_0: ['C', 'A'] } },
+      items: both('A'),
+      record: 'A',
+    },
+    {
+      name: 'a record that matches every item, when no default does',
+      data: { ...descriptor, groupedProof: defaults('B'), predicates: { d_0: ['C'] } },
+      items: both('C'),
+      record: 'C',
+    },
+    {
+      name: 'the default record while none matches every item',
+      data: { ...descriptor, attributes: { d: ['B', 'C'] }, predicates: { d_0: ['A'] } },
       items: { 'attributes:d': 'B', 'predicates:d_0': 'A' },
       record: 'B',
     },
@@ -240,26 +252,16 @@ describe('a card', () => {
     })
   })
 
-  // `C` is the only credential that matches every item of the descriptor.
-  const descriptor: Data = {
-    groupedProof: defaults('B'),
-    attributes: { d: ['B', 'C'] },
-    predicates: { d_0: ['A', 'C'] },
-    descriptorMetadata: records({ d: ['B', 'A', 'C'] }),
-  }
+  test('offers only its own credential when no record matches every item of a descriptor', () => {
+    const data: Data = {
+      groupedProof: defaults('B'),
+      attributes: { d: ['B', 'C'] },
+      predicates: { d_0: ['A'] },
+      descriptorMetadata: records({ d: ['B', 'A', 'C'] }),
+    }
+    const assignment = assignCredentials(requestOf(data), {})
 
-  test('offers its own credential among the choices, when that one matches only some of a descriptor', () => {
-    const assigned = getAssignedCard(card('A', ['A']), assignCredentials(requestOf(descriptor), {}))
-
-    expect(assigned.altCredentials).toEqual(['C', 'A'])
-  })
-
-  test('offers a change for a descriptor record that matches none of its items', () => {
-    const data = { ...descriptor, attributes: { d: ['C'] }, predicates: {} }
-
-    const assigned = getAssignedCard(card('B', ['B']), assignCredentials(requestOf(data), {}))
-
-    expect(assigned.altCredentials).toEqual(['C', 'B'])
+    expect(['A', 'B'].map((id) => getAssignedCard(card(id, ['X']), assignment).altCredentials)).toEqual([['A'], ['B']])
   })
 
   test('lists everything when it has no request keys', () => {

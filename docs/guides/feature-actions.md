@@ -223,6 +223,8 @@ The app implements `onChooseCredential`, so the app settles the promise. The fea
 
 A choice is kept for each item: while the chosen credential doesn't match an item, the item is sent as it would be with no choice, and the choice applies again once it matches.
 
+A `presentationExchange` descriptor's items are sent from one credential, and Share isn't offered when no single credential answers them all.
+
 **A question is open from the call until the first of these:** the app replies; the user starts Share, Decline or Cancel; a newer question is asked; the feature ends or is removed. Starting an operation abandons the question and fixes the selection. A failed operation does not reopen it; the user asks again. A reply to a question that is no longer open is ignored: no change, no report, no error. So is a reply that arrives when the request's record exists and is no longer `request-received`, whether the question was asked before or after it moved on. With no record, the reply is kept.
 
 | Case                                                                  | Who settles the promise                                           | Exact outcome                                                                                                                                                      |

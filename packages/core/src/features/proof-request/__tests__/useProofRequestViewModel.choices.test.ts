@@ -1,3 +1,5 @@
+import { act } from '@testing-library/react-native'
+
 import { useServices } from '../../../container-api'
 import { MockLogger } from '../../../testing/MockLogger'
 import { CredentialErrors } from '../../../types/credentials'
@@ -243,6 +245,70 @@ describe('a match without a card', () => {
     expect(await request.share()).toEqual({
       anoncreds: { attributes: { first: undefined }, predicates: {}, selfAttestedAttributes: {} },
     })
+  })
+})
+
+// Each descriptor here asks for one attribute and one predicate.
+describe("a presentation exchange descriptor's items are sent from one credential", () => {
+  const mountDescriptor = async (answeredBy: string[], lacking: Record<string, string[]>, held = ['A', 'B']) => {
+    const holdings: Holdings = { held }
+    const descriptors = { d: { attributes: 1, predicates: 1, answeredBy, lacking } }
+    const lookup = exchangeLookup(descriptors, () => holdings)
+    const request = await mountRequest({ lookup, holdings, format: 'presentationExchange' })
+    return { ...request, holdings }
+  }
+  const on = (id: string) => ({ 'attributes:d': [id], 'predicates:d_0': [id] })
+  const record = (id: string) => [{ claimFormat: 'jwt_vc', credentialRecord: { id } }]
+  const split = { 'attributes:d': ['A'], 'predicates:d_0': ['B'] }
+  const neitherAnswersBoth = { d: ['B'], d_0: ['A'] }
+
+  test('and it is one that answers them all', async () => {
+    const request = await mountDescriptor(['B', 'A'], { d_0: ['B'] })
+
+    expect(request.listed()).toEqual(on('A'))
+    expect(request.model().isShareBlocked).toBe(false)
+    expect((await request.share())?.presentationExchange.credentials.d).toEqual(record('A'))
+  })
+
+  test('and another that answers them all can be chosen', async () => {
+    const request = await mountDescriptor(['B', 'A', 'C'], { d_0: ['B'] }, ['A', 'B', 'C'])
+
+    await request.choose('A', 'C')
+
+    expect(request.listed()).toEqual(on('C'))
+    expect(request.model().isShareBlocked).toBe(false)
+    expect((await request.share())?.presentationExchange.credentials.d).toEqual(record('C'))
+  })
+
+  test('so Share is not offered when no single credential answers them all', async () => {
+    const request = await mountDescriptor(['B', 'A'], neitherAnswersBoth)
+
+    expect(request.listed()).toEqual(split)
+    expect(request.cards().map((card) => card.handleChooseCredential)).toEqual([undefined, undefined])
+    expect(request.model().isShareBlocked).toBe(true)
+  })
+
+  test.each([
+    { response: 'cancelled', report: 'onCancelled', respond: 'handleCancel' },
+    { response: 'declined', report: 'onDeclined', respond: 'handleConfirmDecline' },
+  ] as const)('and when Share is not offered the request can be $response', async ({ report, respond }) => {
+    const request = await mountDescriptor(['B', 'A'], neitherAnswersBoth)
+
+    await act(async () => request.model()[respond]())
+
+    expect(request.callbacks[report]).toHaveBeenCalledTimes(1)
+  })
+
+  test('and Share is offered once a credential that answers them all arrives', async () => {
+    const request = await mountDescriptor(['B', 'A', 'C'], neitherAnswersBoth)
+    expect(request.model().isShareBlocked).toBe(true)
+
+    request.holdings.held = ['A', 'B', 'C']
+    await request.reload()
+
+    expect(request.listed()).toEqual(on('C'))
+    expect(request.model().isShareBlocked).toBe(false)
+    expect((await request.share())?.presentationExchange.credentials.d).toEqual(record('C'))
   })
 })
 
