@@ -1,0 +1,695 @@
+import { useAgent, useConnectionById, useCredentials, useProofById } from '@bifold/react-hooks'
+import { getCredentialsForAnonCredsProofRequest } from '@credo-ts/anoncreds'
+import {
+  DidCommConnectionRecord,
+  DidCommCredentialExchangeRecord,
+  DidCommCredentialRole,
+  DidCommCredentialState,
+  DidCommDidExchangeRole,
+  DidCommDidExchangeState,
+  DidCommProofExchangeRecord,
+  DidCommProofRole,
+  DidCommProofState,
+} from '@credo-ts/didcomm'
+import { useNavigation } from '@react-navigation/native'
+import { act, fireEvent, render, RenderAPI, within } from '@testing-library/react-native'
+import lodash from 'lodash'
+import React from 'react'
+import { DeviceEventEmitter, Text, View } from 'react-native'
+
+import { animatedComponents } from '../../src/animated-components'
+import { TOKENS } from '../../src/container-api'
+import { MainContainer } from '../../src/container-impl'
+import { AnimatedComponentsProvider } from '../../src/contexts/animated-components'
+import { StoreContext } from '../../src/contexts/store'
+import { HistoryCardType } from '../../src/modules/history/types'
+import ProofRequest from '../../src/screens/ProofRequest'
+import { AttestationEventTypes } from '../../src/types/attestation'
+import { CredentialProvisioningEventTypes } from '../../src/types/auto-credential'
+import { BifoldError } from '../../src/types/error'
+import { Screens, TabStacks } from '../../src/types/navigators'
+import { State } from '../../src/types/state'
+import { testIdWithKey } from '../../src/utils/testable'
+import networkContext from '../contexts/network'
+import { testDefaultState } from '../contexts/store'
+import { CustomBasicAppContext } from '../helpers/app'
+import { collectErrors, idsAskedFor, navigationDoubles, settle } from '../helpers/screen'
+import { wiringContainer } from '../helpers/wiring'
+import {
+  anonCredsCredentialsForProofRequest,
+  difPexCredentialsForRequest,
+  testPresentationDefinition1,
+} from './fixtures/w3c-proof-request'
+
+// Only a presentation exchange request reaches this.
+jest.mock('@credo-ts/anoncreds', () => ({
+  ...jest.requireActual('@credo-ts/anoncreds'),
+  getCredentialsForAnonCredsProofRequest: jest.fn(),
+}))
+
+const proofId = 'proof-on-screen'
+const createdAt = new Date('2023-04-05T06:07:08.000Z')
+const comment = 'Renew your library card'
+
+const library = {
+  credentialId: 'library-credential',
+  schemaId: 'MadeUpIssuer111111111:2:library:1.0',
+  credentialDefinitionId: 'MadeUpIssuer111111111:3:CL:1:library',
+}
+const parcelDefinitionId = 'MadeUpIssuer111111111:3:CL:1:parcel'
+
+const levelRequest = { name: 'reading_level', restrictions: [{ cred_def_id: library.credentialDefinitionId }] }
+const levelMatch = {
+  credentialId: library.credentialId,
+  revealed: true,
+  credentialInfo: { ...library, attributes: { reading_level: 'shelf-nine' } },
+}
+const answerable = { attributes: { level: [levelMatch] }, predicates: {} }
+const unanswerable = { attributes: { level: [] }, predicates: {} }
+
+const libraryCard = () => {
+  const record = new DidCommCredentialExchangeRecord({
+    role: DidCommCredentialRole.Holder,
+    threadId: 'library-thread',
+    state: DidCommCredentialState.Done,
+    protocolVersion: 'v2',
+    credentials: [{ credentialRecordType: 'anoncreds', credentialRecordId: library.credentialId }],
+  })
+  record.metadata.add('_anoncreds/credential', {
+    schemaId: library.schemaId,
+    credentialDefinitionId: library.credentialDefinitionId,
+  })
+
+  return record
+}
+
+const connection = new DidCommConnectionRecord({
+  id: 'the-connection',
+  theirLabel: 'Corner Library',
+  outOfBandId: 'the-invitation',
+  role: DidCommDidExchangeRole.Requester,
+  state: DidCommDidExchangeState.Completed,
+})
+
+const proofRecord = (overrides: Partial<DidCommProofExchangeRecord> = {}) =>
+  new DidCommProofExchangeRecord({
+    id: proofId,
+    createdAt,
+    connectionId: connection.id,
+    threadId: 'proof-thread',
+    role: DidCommProofRole.Prover,
+    state: DidCommProofState.RequestReceived,
+    protocolVersion: 'v2',
+    ...overrides,
+  })
+
+const stub = (testID: string) => {
+  const Stub = () => <View testID={testID} />
+  return Stub
+}
+
+const animations = { ...animatedComponents, SendingProof: stub('sending-stub'), SentProof: stub('sent-stub') }
+
+const ConnectionAlert = ({ connectionLabel }: { connectionLabel?: string }) => (
+  <Text testID="alert-stub">{connectionLabel}</Text>
+)
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+
+  return { promise, resolve }
+}
+
+const press = async (tree: RenderAPI, key: string) => {
+  fireEvent.press(tree.getByTestId(testIdWithKey(key)))
+  await settle()
+}
+
+const confirmDecline = async (tree: RenderAPI) => {
+  await press(tree, 'Decline')
+  await press(tree, 'ConfirmDeclineButton')
+}
+
+const emit = async (event: string, payload?: BifoldError) => {
+  await act(async () => {
+    DeviceEventEmitter.emit(event, payload)
+  })
+}
+
+const has = (tree: RenderAPI, key: string) => tree.queryByTestId(testIdWithKey(key)) !== null
+
+const inHeader = (tree: RenderAPI) => within(tree.getByTestId(testIdWithKey('HeaderText')))
+
+describe('what the proof request screen is wired to', () => {
+  const { agent } = useAgent()
+  const { proofs, connections, oob } = agent!.modules.didcomm
+  const getFormatData = jest.mocked(proofs.getFormatData)
+  const getCredentialsForRequest = jest.mocked(proofs.getCredentialsForRequest)
+  const findRequestMessage = jest.mocked(proofs.findRequestMessage)
+  const acceptRequest = jest.mocked(proofs.acceptRequest)
+  const declineRequest = jest.mocked(proofs.declineRequest)
+  const sendProblemReport = jest.mocked(proofs.sendProblemReport)
+  const findConnection = jest.mocked(connections.findById)
+  const findInvitation = jest.mocked(oob.findById)
+  const findReceivedInvitation = jest.mocked(oob.findByReceivedInvitationId)
+
+  let doubles: ReturnType<typeof navigationDoubles>
+  let errors: ReturnType<typeof collectErrors>
+  let current: DidCommProofExchangeRecord | undefined
+  let state: State
+  let goalCode: string
+  let context: MainContainer
+  let saveHistory: jest.Mock
+  let hookNavigate: jest.Mock
+  let hookParentNavigate: jest.Mock
+  const dispatch = jest.fn()
+
+  const propParentNavigate = () => jest.mocked(doubles.navigation.getParent().navigate)
+  const home = [TabStacks.HomeStack, { screen: Screens.Home }]
+
+  const setUp = (overrides?: Parameters<typeof wiringContainer>[0]) => {
+    const wiring = wiringContainer({ ConnectionAlert, ...overrides })
+    context = wiring.context
+    saveHistory = wiring.saveHistory
+  }
+
+  const holding = (records: DidCommCredentialExchangeRecord[]) =>
+    jest.mocked(useCredentials).mockReturnValue({ records } as never)
+
+  const request = (matches: object, format = 'indy', requested: object = { level: levelRequest }) => {
+    getFormatData.mockResolvedValue({
+      request: { [format]: { requested_attributes: requested, requested_predicates: {} } },
+    } as never)
+    // A copy for each call, so that a change made in place cannot also change what the tests expect.
+    getCredentialsForRequest.mockImplementation(
+      async () => ({ proofFormats: { [format]: lodash.cloneDeep(matches) } }) as never
+    )
+  }
+
+  const element = () => (
+    <CustomBasicAppContext container={context}>
+      <StoreContext.Provider value={[state, dispatch]}>
+        <AnimatedComponentsProvider value={animations}>
+          <ProofRequest proofId={proofId} navigation={doubles.navigation} />
+        </AnimatedComponentsProvider>
+      </StoreContext.Provider>
+    </CustomBasicAppContext>
+  )
+
+  const mount = async () => {
+    const tree = render(element())
+    await settle()
+    return tree
+  }
+
+  const showRecord = async (tree: RenderAPI, record: DidCommProofExchangeRecord) => {
+    current = record
+    tree.rerender(element())
+    await settle()
+  }
+
+  // The helper swaps this while rendering, so it is only the screen's afterwards.
+  const resolver = () => context.resolve(TOKENS.UTIL_OCA_RESOLVER)
+
+  // The cards look up bundles too, with more than the identifiers.
+  const sensitiveChecks = () =>
+    jest
+      .mocked(resolver().resolveAllBundles)
+      .mock.calls.filter(([params]) => Object.keys(params).join() === 'identifiers')
+
+  const historyRecord = (type: HistoryCardType, correspondenceName = 'Corner Library') => ({
+    type,
+    message: comment,
+    createdAt,
+    correspondenceId: proofId,
+    correspondenceName,
+  })
+
+  const expectWentHome = (through: 'prop' | 'hook') => {
+    const [used, unused] =
+      through === 'prop' ? [propParentNavigate(), hookParentNavigate] : [hookParentNavigate, propParentNavigate()]
+
+    expect(used.mock.calls).toEqual([home])
+    expect(unused).not.toHaveBeenCalled()
+    expect(doubles.navigation.navigate).not.toHaveBeenCalled()
+    expect(hookNavigate).not.toHaveBeenCalled()
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.useFakeTimers()
+    doubles = navigationDoubles(useNavigation())
+    const hook = useNavigation()
+    const { navigate } = hook.getParent()!
+    hookNavigate = hook.navigate as jest.Mock
+    hookParentNavigate = navigate as jest.Mock
+    errors = collectErrors()
+    current = proofRecord()
+    state = testDefaultState
+    goalCode = 'aries.vc.verify'
+
+    jest
+      .mocked(useProofById)
+      .mockImplementation((id) =>
+        id === proofId ? current! : proofRecord({ id: 'another-proof', connectionId: 'another-connection' })
+      )
+    jest.mocked(useConnectionById).mockImplementation((id) => (id === connection.id ? connection : undefined))
+    jest.mocked(networkContext.assertNetworkConnected).mockReturnValue(true)
+    holding([libraryCard()])
+    request(answerable)
+    findRequestMessage.mockResolvedValue({ comment } as never)
+    findConnection.mockImplementation(async (id: string) => (id === connection.id ? connection : null))
+    findInvitation.mockImplementation(
+      async (id: string) => (id === 'the-invitation' ? { outOfBandInvitation: { goalCode } } : null) as never
+    )
+    findReceivedInvitation.mockResolvedValue(null as never)
+    acceptRequest.mockReset()
+    declineRequest.mockReset()
+    sendProblemReport.mockReset()
+    setUp()
+  })
+
+  afterEach(() => {
+    errors.stop()
+    doubles.restore()
+    jest.useRealTimers()
+  })
+
+  test('works on the record with the id it was given', async () => {
+    const tree = await mount()
+
+    await press(tree, 'Share')
+
+    expect(idsAskedFor(useProofById)).toEqual([proofId])
+    expect(acceptRequest.mock.calls).toEqual([[expect.objectContaining({ proofExchangeRecordId: proofId })]])
+  })
+
+  test.each([
+    { groupByReferent: false, count: '1' },
+    { groupByReferent: true, count: '2' },
+  ])(
+    'with group-by-referent $groupByReferent, two missing items count as $count',
+    async ({ groupByReferent, count }) => {
+      context.container.registerInstance(TOKENS.GROUP_BY_REFERENT, groupByReferent)
+      holding([])
+      request({ attributes: { level: [], shelf: [] }, predicates: {} }, 'indy', {
+        level: levelRequest,
+        shelf: { ...levelRequest, name: 'shelf_code' },
+      })
+
+      const tree = await mount()
+
+      expect(inHeader(tree).getByText(count)).toBeTruthy()
+    }
+  )
+
+  test('a failed credential lookup emits one error', async () => {
+    getCredentialsForRequest.mockRejectedValue(new Error('lookup failed'))
+
+    await mount()
+
+    expect(errors.errors).toEqual([expect.objectContaining({ code: 1043, message: 'lookup failed' })])
+  })
+
+  test('reads the format by the proof id alone, and shares an AnonCreds request as anoncreds', async () => {
+    request(answerable, 'anoncreds')
+    const tree = await mount()
+    getFormatData.mockClear()
+
+    await press(tree, 'Share')
+
+    expect(getFormatData.mock.calls).toStrictEqual([[proofId]])
+    expect(acceptRequest.mock.calls).toEqual([
+      [
+        {
+          proofExchangeRecordId: proofId,
+          proofFormats: {
+            anoncreds: { attributes: { level: levelMatch }, predicates: {}, selfAttestedAttributes: {} },
+          },
+        },
+      ],
+    ])
+  })
+
+  test('shows the registered alert with the contact name to a verifier', async () => {
+    const tree = await mount()
+
+    expect(tree.getByTestId('alert-stub')).toHaveTextContent('Corner Library')
+  })
+
+  test('shows no alert for a one-time verification', async () => {
+    goalCode = 'aries.vc.verify.once'
+
+    const tree = await mount()
+
+    expect(findInvitation).toHaveBeenCalledWith('the-invitation')
+    expect(has(tree, 'Share')).toBe(true)
+    expect(tree.queryByTestId('alert-stub')).toBeNull()
+  })
+
+  test('names a request without a connection after its invitation', async () => {
+    current = proofRecord({ connectionId: undefined, parentThreadId: 'invitation-thread' })
+    findReceivedInvitation.mockResolvedValue({ outOfBandInvitation: { label: 'Corner Bakery' } } as never)
+
+    const tree = await mount()
+
+    expect(idsAskedFor(findReceivedInvitation)).toEqual(['invitation-thread'])
+    expect(inHeader(tree).getByText('Corner Bakery')).toBeTruthy()
+  })
+
+  test("the user's own name for a contact is in the header, the alert and history", async () => {
+    state = {
+      ...testDefaultState,
+      preferences: { ...testDefaultState.preferences, alternateContactNames: { [connection.id]: 'My library' } },
+    }
+    const tree = await mount()
+
+    expect(inHeader(tree).getByText('My library')).toBeTruthy()
+    expect(tree.getByTestId('alert-stub')).toHaveTextContent('My library')
+
+    await press(tree, 'Share')
+
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationSent, 'My library')]])
+  })
+
+  test.each([
+    {
+      workflow: 'attestation',
+      started: AttestationEventTypes.Started,
+      completed: AttestationEventTypes.Completed,
+    },
+    {
+      workflow: 'credential provisioning',
+      started: CredentialProvisioningEventTypes.Started,
+      completed: CredentialProvisioningEventTypes.Completed,
+    },
+  ])('$workflow in progress hides the cards until it completes', async ({ started, completed }) => {
+    const tree = await mount()
+    expect(tree.getByText('shelf-nine')).toBeTruthy()
+
+    await emit(started)
+
+    expect(has(tree, 'ProofRequestLoading')).toBe(true)
+    expect(has(tree, 'HeaderText')).toBe(false)
+    expect(tree.queryByText('shelf-nine')).toBeNull()
+
+    await emit(completed)
+
+    expect(has(tree, 'ProofRequestLoading')).toBe(false)
+    expect(has(tree, 'HeaderText')).toBe(true)
+    expect(tree.getByText('shelf-nine')).toBeTruthy()
+  })
+
+  test.each([
+    AttestationEventTypes.FailedHandleOffer,
+    AttestationEventTypes.FailedHandleProof,
+    AttestationEventTypes.FailedRequestCredential,
+  ])('%s emits its error once', async (failed) => {
+    const failure = new BifoldError('title', 'description', 'attestation failed', 2000)
+    await mount()
+
+    await emit(failed, failure)
+
+    expect(errors.errors).toHaveLength(1)
+    expect(errors.errors[0]).toBe(failure)
+  })
+
+  test.each([
+    CredentialProvisioningEventTypes.FailedHandleOffer,
+    CredentialProvisioningEventTypes.FailedHandleProof,
+    CredentialProvisioningEventTypes.FailedRequestCredential,
+  ])('%s emits its error once and brings the cards back', async (failed) => {
+    const failure = new BifoldError('title', 'description', 'provisioning failed', 2000)
+    const tree = await mount()
+    await emit(CredentialProvisioningEventTypes.Started)
+
+    await emit(failed, failure)
+
+    expect(errors.errors).toHaveLength(1)
+    expect(errors.errors[0]).toBe(failure)
+    expect(has(tree, 'ProofRequestLoading')).toBe(false)
+    expect(tree.getByText('shelf-nine')).toBeTruthy()
+  })
+
+  test('Share does nothing when the network check says no', async () => {
+    jest.mocked(networkContext.assertNetworkConnected).mockReturnValue(false)
+    const tree = await mount()
+    getFormatData.mockClear()
+
+    await press(tree, 'Share')
+
+    expect(networkContext.assertNetworkConnected).toHaveBeenCalledTimes(1)
+    expect(getFormatData).not.toHaveBeenCalled()
+    expect(acceptRequest).not.toHaveBeenCalled()
+    expect(saveHistory).not.toHaveBeenCalled()
+    expect(has(tree, 'SendingProofRequest')).toBe(false)
+    expect(errors.errors).toHaveLength(0)
+    doubles.expectWentNowhere()
+  })
+
+  test('offers no View JSON button without developer mode', async () => {
+    const tree = await mount()
+
+    expect(has(tree, 'Share')).toBe(true)
+    expect(has(tree, 'JSONDetails')).toBe(false)
+  })
+
+  test('draws the registered animations, while sending and once sent', async () => {
+    const tree = await mount()
+
+    await press(tree, 'Share')
+    expect(tree.getByTestId('sending-stub')).toBeTruthy()
+
+    await showRecord(tree, proofRecord({ state: DidCommProofState.PresentationSent }))
+    expect(tree.getByTestId('sent-stub')).toBeTruthy()
+    expect(tree.queryByTestId('sending-stub')).toBeNull()
+  })
+
+  test('sharing writes "information sent" history and navigates nowhere', async () => {
+    const tree = await mount()
+
+    await press(tree, 'Share')
+
+    const { agent: screenAgent } = jest.mocked(useAgent).mock.results[0].value
+    expect(context.resolve(TOKENS.FN_LOAD_HISTORY)).toHaveBeenCalledWith(screenAgent)
+    expect(findRequestMessage.mock.calls).toEqual([[proofId]])
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationSent)]])
+    expect(errors.errors).toHaveLength(0)
+    doubles.expectWentNowhere()
+  })
+
+  test.each([
+    { name: 'that event off', turnOff: () => setUp({ history: { logInformationSent: false } }) },
+    { name: 'history off', turnOff: () => context.container.registerInstance(TOKENS.HISTORY_ENABLED, false) },
+  ])('sharing with $name writes no history', async ({ turnOff }) => {
+    turnOff()
+    const tree = await mount()
+
+    await press(tree, 'Share')
+
+    expect(acceptRequest).toHaveBeenCalledTimes(1)
+    expect(saveHistory).not.toHaveBeenCalled()
+    expect(errors.errors).toHaveLength(0)
+  })
+
+  // Pins #44.
+  test('a presentation exchange share writes no history', async () => {
+    getFormatData.mockResolvedValue({
+      request: { presentationExchange: { presentation_definition: testPresentationDefinition1 } },
+    } as never)
+    getCredentialsForRequest.mockResolvedValue({
+      proofFormats: { presentationExchange: difPexCredentialsForRequest },
+    } as never)
+    jest
+      .mocked(getCredentialsForAnonCredsProofRequest)
+      .mockImplementation(async () => lodash.cloneDeep(anonCredsCredentialsForProofRequest))
+    const tree = await mount()
+
+    await press(tree, 'Share')
+
+    expect(acceptRequest.mock.calls).toEqual([
+      [{ proofExchangeRecordId: proofId, proofFormats: { presentationExchange: expect.anything() } }],
+    ])
+    expect(saveHistory).not.toHaveBeenCalled()
+    expect(errors.errors).toHaveLength(0)
+  })
+
+  // Pins #40 and #44.
+  test.each([
+    { outcome: 'succeeds', failure: undefined, codes: [] },
+    { outcome: 'fails', failure: new Error('decline failed'), codes: [1028] },
+  ])('a decline that $outcome goes home, then writes "information not sent" history', async ({ failure, codes }) => {
+    if (failure) {
+      declineRequest.mockRejectedValue(failure)
+    }
+    const message = deferred<never>()
+    findRequestMessage.mockReturnValue(message.promise)
+    const tree = await mount()
+
+    await confirmDecline(tree)
+
+    expect(findRequestMessage.mock.calls).toEqual([[proofId]])
+    expectWentHome('prop')
+    expect(saveHistory).not.toHaveBeenCalled()
+
+    message.resolve({ comment } as never)
+    await settle()
+
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationNotSent)]])
+    expectWentHome('prop')
+    expect(errors.errors.map(({ code }) => code)).toEqual(codes)
+  })
+
+  test('declining with that event off goes home and writes nothing', async () => {
+    setUp({ history: { logInformationNotSent: false } })
+    const tree = await mount()
+
+    await confirmDecline(tree)
+
+    expectWentHome('prop')
+    expect(saveHistory).not.toHaveBeenCalled()
+  })
+
+  // Pins #44.
+  test.each([
+    { outcome: 'succeeds', failure: undefined, codes: [] },
+    { outcome: 'fails', failure: new Error('cancel failed'), codes: [1028] },
+  ])('a cancel that $outcome writes no history, and only Done goes home', async ({ failure, codes }) => {
+    if (failure) {
+      declineRequest.mockRejectedValue(failure)
+    }
+    request(unanswerable)
+    const tree = await mount()
+
+    await press(tree, 'Cancel')
+
+    expect(declineRequest.mock.calls).toEqual([[{ proofExchangeRecordId: proofId }]])
+    expect(errors.errors.map(({ code }) => code)).toEqual(codes)
+    doubles.expectWentNowhere()
+
+    await press(tree, 'Done')
+
+    expectWentHome('prop')
+    expect(saveHistory).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    { change: 'declined', ended: DidCommProofState.Declined },
+    { change: 'abandoned', ended: DidCommProofState.Abandoned },
+  ])('a request $change elsewhere while open goes home', async ({ ended }) => {
+    const tree = await mount()
+    doubles.expectWentNowhere()
+
+    await showRecord(tree, proofRecord({ state: ended }))
+
+    expectWentHome('prop')
+    expect(declineRequest).not.toHaveBeenCalled()
+    expect(saveHistory).not.toHaveBeenCalled()
+    expect(errors.errors).toHaveLength(0)
+  })
+
+  test.each([
+    { change: 'declined', ended: DidCommProofState.Declined },
+    { change: 'abandoned', ended: DidCommProofState.Abandoned },
+  ])('opening a request already $change goes home', async ({ ended }) => {
+    current = proofRecord({ state: ended })
+
+    await mount()
+
+    expectWentHome('prop')
+    expect(saveHistory).not.toHaveBeenCalled()
+    expect(errors.errors).toHaveLength(0)
+  })
+
+  test('"Back to home" before the share is sent leaves through the parent of the navigation hook', async () => {
+    const tree = await mount()
+    await press(tree, 'Share')
+
+    await doubles.expectPressGoesTo(tree, 'BackToHome', ...home)
+  })
+
+  test('"Back to home" after the share is sent leaves through the parent of the navigation hook', async () => {
+    const tree = await mount()
+    await press(tree, 'Share')
+    await showRecord(tree, proofRecord({ state: DidCommProofState.PresentationSent }))
+
+    await doubles.expectPressGoesTo(tree, 'BackToHome', ...home)
+  })
+
+  test('a share that settles after the screen is gone is still written to history', async () => {
+    const accept = deferred<never>()
+    acceptRequest.mockReturnValue(accept.promise)
+    const tree = await mount()
+    await press(tree, 'Share')
+    tree.unmount()
+    expect(saveHistory).not.toHaveBeenCalled()
+
+    accept.resolve(undefined as never)
+    await settle()
+
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationSent)]])
+    doubles.expectWentNowhere()
+  })
+
+  test('a decline that settles after the screen is gone is still written to history', async () => {
+    const decline = deferred<never>()
+    declineRequest.mockReturnValue(decline.promise)
+    const tree = await mount()
+    await confirmDecline(tree)
+    tree.unmount()
+    expect(saveHistory).not.toHaveBeenCalled()
+
+    decline.resolve(undefined as never)
+    await settle()
+
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationNotSent)]])
+    expectWentHome('prop')
+  })
+
+  test('a store change with the same record starts no new credential lookup or check', async () => {
+    const tree = await mount()
+    const check = [
+      {
+        identifiers: { credentialDefinitionId: library.credentialDefinitionId, schemaId: library.schemaId },
+      },
+    ]
+    // One lookup asks twice: with and without the revocation filter.
+    expect(getCredentialsForRequest).toHaveBeenCalledTimes(2)
+    expect(sensitiveChecks()).toEqual([check])
+
+    state = { ...state }
+    tree.rerender(element())
+    await settle()
+
+    expect(getCredentialsForRequest).toHaveBeenCalledTimes(2)
+    expect(sensitiveChecks()).toEqual([check])
+  })
+
+  test('warns about a sensitive attribute on a shown credential the wallet does not hold', async () => {
+    // The shared test resolver flags `email`.
+    request({ attributes: { level: [levelMatch], mail: [] }, predicates: {} }, 'indy', {
+      level: levelRequest,
+      mail: { name: 'email', restrictions: [{ cred_def_id: parcelDefinitionId }] },
+    })
+
+    const tree = await mount()
+
+    expect(tree.getByText('ProofRequest.MissingCredentials')).toBeTruthy()
+    expect(tree.getByText('ProofRequest.FromYourWallet')).toBeTruthy()
+    expect(tree.getByText('ProofRequest.SensitiveInformation')).toBeTruthy()
+  })
+
+  // Pins #43.
+  test('a missing record throws while drawing, and no error is emitted', () => {
+    current = undefined
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(() => render(element())).toThrow('Unable to fetch proof from Credo')
+
+    expect(errors.errors).toHaveLength(0)
+    consoleError.mockRestore()
+  })
+})
