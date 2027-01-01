@@ -834,7 +834,8 @@ export const processProofPredicates = async (
   return processedPredicates
 }
 
-export const retrieveCredentialsForProof = async (
+/** Rejects with a `BifoldError` when the credentials can't be read, and emits nothing. */
+export const findCredentialsForProof = async (
   agent: BifoldAgent,
   proof: DidCommProofExchangeRecord,
   fullCredentials: DidCommCredentialExchangeRecord[],
@@ -1022,7 +1023,16 @@ export const retrieveCredentialsForProof = async (
 
     return { groupedProof, retrievedCredentials: proofFormat, fullCredentials }
   } catch (err: unknown) {
-    const error = new BifoldError(t('Error.Title1043'), t('Error.Message1043'), (err as Error)?.message ?? err, 1043)
+    throw new BifoldError(t('Error.Title1043'), t('Error.Message1043'), (err as Error)?.message ?? err, 1043)
+  }
+}
+
+export const retrieveCredentialsForProof = async (
+  ...args: Parameters<typeof findCredentialsForProof>
+): Promise<CredentialDataForProof | undefined> => {
+  try {
+    return await findCredentialsForProof(...args)
+  } catch (error) {
     DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
   }
 }

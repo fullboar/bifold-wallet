@@ -17,7 +17,7 @@ import {
 import { useCredentialConnectionLabel } from '../../utils/helpers'
 import { buildFieldsFromAnonCredsCredential } from '../../utils/oca'
 import { CredentialOfferAcceptActions } from '../credential-offer-accept/useCredentialOfferAcceptViewModel'
-import { errorName, Failure } from '../failure'
+import { errorName, Failure, toBifoldError } from '../failure'
 import { FindGoalCode, useGoalCode } from '../useGoalCode'
 
 export type CredentialOfferResult = { credentialId: string; credentialName: string; contactName?: string }
@@ -98,11 +98,6 @@ type Overlay = CredentialOverlay<BrandingOverlay> & { presentationFields: Field[
 
 const showsConnectionAlert = (contactName: string, goalCode?: string) =>
   Boolean(contactName) && goalCode === 'aries.vc.issue'
-
-const toBifoldError = (thrown: unknown, title: string, description: string, code: number) =>
-  thrown instanceof BifoldError
-    ? thrown
-    : new BifoldError(title, description, (thrown as Error)?.message ?? thrown, code)
 
 // Cached metadata that isn't a string makes the name function throw, which must not lose the outcome.
 const readCredentialName = (
