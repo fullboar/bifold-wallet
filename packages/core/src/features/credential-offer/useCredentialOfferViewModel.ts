@@ -57,7 +57,10 @@ export type CredentialOfferServices = {
    * A run that a newer one replaces still makes its calls; only its result is dropped.
    */
   getOfferFormatData: (credentialId: string) => Promise<OfferFormatData>
-  /** Sets metadata on the record it is given and saves it. */
+  /**
+   * Sets metadata on the record object it is given. It saves by reading the stored record again and changing only that
+   * metadata, never by saving the object it was given.
+   */
   fillCredentialMetadata: (credential: DidCommCredentialExchangeRecord, offerIds?: OfferIds) => Promise<unknown>
   /** Puts the offer's values where the credential card reads them. Called before the bundle is resolved. */
   setOfferAttributes: (
