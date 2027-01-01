@@ -2,7 +2,7 @@
 import { useAgent, useConnections } from '@bifold/react-hooks'
 import { CommonActions } from '@react-navigation/native'
 import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
-import React, { useEffect, useLayoutEffect, useSyncExternalStore } from 'react'
+import React, { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { BackHandler, DeviceEventEmitter, Text } from 'react-native'
 import Toast from 'react-native-toast-message'
 import { isDeepStrictEqual } from 'util'
@@ -28,12 +28,14 @@ const settle = (ms = 0) =>
   })
 
 const mockDrawn = jest.fn()
+const mockMounted = jest.fn()
 
 // Stand-ins, so these tests don't depend on how an offer or a proof request is drawn.
 const MockRecordScreen = ({ kind, id, navigation }: { kind: string; id: string; navigation: unknown }) => {
   useEffect(() => {
     mockDrawn({ kind, id, navigation })
   }, [kind, id, navigation])
+  useState(() => mockMounted(`${kind} ${id}`))
   return <Text testID="RecordScreen">{`${kind} ${id}`}</Text>
 }
 
@@ -859,17 +861,17 @@ describe('Connection screen wiring', () => {
   })
 
   test.each([
-    [{ proofId: 'a-proof' }, { oobRecordId: UNKNOWN }],
-    [{ credentialId: 'an-offer' }, { oobRecordId: UNKNOWN }],
-    [{ proofId: 'a-proof' }, { credentialId: 'an-offer' }],
-  ])('#132: replacing the route params does not throw (%#)', async (params, next) => {
+    [{ proofId: 'a-proof' }, { oobRecordId: UNKNOWN }, 'loading connecting'],
+    [{ credentialId: 'an-offer' }, { oobRecordId: UNKNOWN }, 'loading connecting'],
+    [{ proofId: 'a-proof' }, { credentialId: 'an-offer' }, 'offer an-offer'],
+  ])('#132: replacing the route params does not throw (%#)', async (params, next, shown) => {
     const { tree, setParams } = open(params)
     await settle()
 
     expect(() => setParams(next)).not.toThrow()
     await settle()
 
-    expect(tree.queryByTestId('RecordScreen')).not.toBeNull()
+    expect(onScreen(tree)).toBe(shown)
   })
 
   test('reports ready once and keeps the offer it first showed', async () => {
@@ -1372,5 +1374,153 @@ describe('Connection screen wiring', () => {
     expect(findOob).not.toHaveBeenCalled()
     expect(onScreen(tree)).toBe(shown)
     expect(mockDrawn).toHaveBeenCalledTimes(1)
+  })
+
+  describe('every new invitation starts with a fresh screen', () => {
+    const both = [offerFor(OFFER), proofFor(VERIFY)]
+    const offer = { oobRecordId: OFFER, title: 'title Screens.CredentialOffer', shown: 'offer an-offer' }
+    const proof = { oobRecordId: VERIFY, title: 'title Screens.ProofRequest', shown: 'proof a-proof' }
+
+    test.each([
+      [offer, proof],
+      [proof, offer],
+    ])('draws its record and writes its history (%#)', async (first, next) => {
+      const { tree, setParams } = open({ oobRecordId: first.oobRecordId }, { items: both, history: true })
+      await settle()
+      expect(onScreen(tree)).toBe(first.shown)
+
+      setParams({ oobRecordId: next.oobRecordId })
+      await settle()
+
+      expect(onScreen(tree)).toBe(next.shown)
+      expect(trace.filter((entry) => entry.startsWith('title'))).toEqual([first.title, next.title])
+      expect(saveHistory.mock.calls).toEqual([[historyFor(first.oobRecordId)], [historyFor(next.oobRecordId)]])
+    })
+
+    test('shows loading until it has a record', async () => {
+      const { tree, list, setParams } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER)] })
+      await settle()
+
+      setParams({ oobRecordId: VERIFY })
+      await settle()
+      expect(onScreen(tree)).toBe('loading connecting')
+
+      await list.set(both)
+      expect(onScreen(tree)).toBe('proof a-proof')
+    })
+
+    test.each([
+      [NO_GOAL, async () => {}, ['chat']],
+      [UNKNOWN, cancel, ['home']],
+    ])('draws its record (%#)', async (first, end, moves) => {
+      const { tree, setParams } = open({ oobRecordId: first }, { items: both })
+      await settle()
+      await end(tree)
+      expect(trace).toEqual(moves)
+
+      setParams({ oobRecordId: VERIFY })
+      await settle()
+
+      expect(onScreen(tree)).toBe('proof a-proof')
+    })
+
+    test('connects and draws its record', async () => {
+      const { tree, setParams } = open({ oobRecordId: UNKNOWN }, { config: REDIRECT, items: both })
+      await settle(10_000)
+      expect(onScreen(tree)).toBe('blank')
+
+      setParams({ oobRecordId: VERIFY })
+      await settle()
+
+      expect(onScreen(tree)).toBe('proof a-proof')
+      expect(parent.navigate.mock.calls).toEqual([HOME])
+    })
+
+    test('shows loading for its kind while a workflow runs, then its record', async () => {
+      const { tree, setParams } = open({ oobRecordId: OFFER }, { items: both, history: true })
+      await settle()
+      await emit(Started)
+      expect(onScreen(tree)).toBe('loading offer')
+
+      setParams({ oobRecordId: VERIFY })
+      await settle()
+      expect(onScreen(tree)).toBe('loading proof')
+
+      await emit(Completed)
+      expect(onScreen(tree)).toBe('proof a-proof')
+      expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)], [historyFor(VERIFY)]])
+    })
+
+    test('has a loading timer of its own', async () => {
+      const { tree, setParams } = open({ oobRecordId: UNKNOWN }, { config: REDIRECT })
+      await settle(9_000)
+
+      setParams({ oobRecordId: 'another-unknown' })
+      await settle(9_000)
+      expect(parent.navigate).not.toHaveBeenCalled()
+
+      await settle(1_000)
+      expect(parent.navigate.mock.calls).toEqual([HOME])
+      expect(onScreen(tree)).toBe('blank')
+    })
+
+    test('gets its own history entry', async () => {
+      const returnConnections = hold(findConnection, (id) => listed.records.find((c) => c.id === id))
+      const { setParams } = open({ oobRecordId: OFFER }, { items: both, history: true })
+      await settle()
+
+      setParams({ oobRecordId: VERIFY })
+      await settle()
+      expect(saveHistory).not.toHaveBeenCalled()
+
+      await returnConnections()
+
+      expect(findConnection.mock.calls).toEqual([[connectionFor(OFFER).id], [connectionFor(VERIFY).id]])
+      expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)], [historyFor(VERIFY)]])
+    })
+
+    test('an id given later for the same invitation keeps the screen', async () => {
+      const { tree, setParams } = open({ oobRecordId: UNKNOWN }, { config: REDIRECT })
+      await settle(9_000)
+
+      setParams({ oobRecordId: UNKNOWN, proofId: 'a-proof' })
+      await settle()
+
+      expect(onScreen(tree)).toBe('proof a-proof')
+      expect(findOob.mock.calls).toEqual([[UNKNOWN]])
+    })
+  })
+
+  describe('every proof request and offer starts with a fresh screen', () => {
+    test.each([
+      [{ credentialId: 'an-offer' }, { oobRecordId: VERIFY }, 'proof a-proof'],
+      [{ oobRecordId: VERIFY }, { credentialId: 'an-offer' }, 'offer an-offer'],
+      [{ proofId: 'a-proof' }, { proofId: 'another-proof' }, 'proof another-proof'],
+      [{ credentialId: 'an-offer' }, { credentialId: 'another-offer' }, 'offer another-offer'],
+      [{ proofId: 'a-proof' }, { credentialId: 'an-offer' }, 'offer an-offer'],
+      [{ credentialId: 'an-offer' }, { proofId: 'a-proof' }, 'proof a-proof'],
+    ])('draws the record the route names (%#)', async (first, next, shown) => {
+      const { tree, setParams } = open(first, { items: [proofFor(VERIFY)] })
+      await settle()
+
+      setParams(next)
+      await settle()
+
+      expect(onScreen(tree)).toBe(shown)
+      expect(tree.queryAllByTestId('RecordScreen')).toHaveLength(1)
+    })
+
+    test.each([
+      ['proofId', 'proof'],
+      ['credentialId', 'offer'],
+    ])('each %s has its own mounting of the record screen', async (param, kind) => {
+      const { setParams } = open({ [param]: 'first' })
+      await settle()
+
+      setParams({ [param]: 'second' })
+      await settle()
+
+      expect(mockMounted.mock.calls).toEqual([[`${kind} first`], [`${kind} second`]])
+    })
   })
 })

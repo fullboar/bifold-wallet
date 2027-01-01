@@ -1,6 +1,8 @@
 import { render } from '@testing-library/react-native'
 import React, { useState } from 'react'
 
+import ConnectionView from '../connection/ConnectionView'
+import { useConnectionViewModel } from '../connection/useConnectionViewModel'
 import CredentialOfferAcceptView from '../credential-offer-accept/CredentialOfferAcceptView'
 import { useCredentialOfferAcceptViewModel } from '../credential-offer-accept/useCredentialOfferAcceptViewModel'
 import CredentialOfferScreen from '../credential-offer/CredentialOfferScreen'
@@ -12,6 +14,7 @@ import { useProofRequestAcceptViewModel } from '../proof-request-accept/useProof
 import ProofRequestScreen from '../proof-request/ProofRequestScreen'
 import { useProofRequestViewModel } from '../proof-request/useProofRequestViewModel'
 
+jest.mock('../connection/useConnectionViewModel', () => ({ useConnectionViewModel: jest.fn() }))
 jest.mock('../credential-offer/useCredentialOfferViewModel', () => ({ useCredentialOfferViewModel: jest.fn() }))
 jest.mock('../credential-offer-accept/useCredentialOfferAcceptViewModel', () => ({
   useCredentialOfferAcceptViewModel: jest.fn(),
@@ -32,13 +35,13 @@ const animations = {
 }
 
 // One entry for each mounting of a ViewModel, with the id it was mounted with.
-const mountings: Array<[string, string]> = []
+const mountings: Array<[string, string | undefined]> = []
 const idsMountedFor = (feature: string) => mountings.filter(([name]) => name === feature).map(([, id]) => id)
 
 const countMountings = <Args,>(
   feature: string,
   useViewModel: (args: Args) => unknown,
-  idOf: (args: Args) => string,
+  idOf: (args: Args) => string | undefined,
   model: object
 ) =>
   (useViewModel as unknown as jest.Mock<object, [Args]>).mockImplementation((args) => {
@@ -57,9 +60,10 @@ const views: Array<[string, (id: string) => React.ReactElement]> = [
   ['offer', (credentialId) => draw(CredentialOfferScreen, { credentialId, animations, ConnectionAlert: Nothing })],
   ['accept view', (credentialId) => draw(CredentialOfferAcceptView, { credentialId, visible: false, animations })],
   ['picker', (proofId) => draw(CredentialPickerScreen, { proofId })],
+  ['invitation', (oobRecordId) => draw(ConnectionView, { oobRecordId })],
 ]
 
-describe('every proof request, offer and picker starts with a fresh screen', () => {
+describe('every proof request, offer, picker and new invitation starts with a fresh screen', () => {
   beforeEach(() => {
     mountings.length = 0
     countMountings('proof request', useProofRequestViewModel, ({ proofId }) => proofId, {
@@ -70,6 +74,10 @@ describe('every proof request, offer and picker starts with a fresh screen', () 
     countMountings('offer', useCredentialOfferViewModel, ({ credentialId }) => credentialId, { fields: [] })
     countMountings('accept view', useCredentialOfferAcceptViewModel, ({ credentialId }) => credentialId, {})
     countMountings('picker', useCredentialPickerViewModel, ({ proofId }) => proofId, { isLoading: true, cards: [] })
+    countMountings('invitation', useConnectionViewModel, ({ oobRecordId }) => oobRecordId, {
+      isLoading: false,
+      isBlank: true,
+    })
   })
 
   test.each(views)('%s: the view mounts its ViewModel again for another id, and not for the same one', (name, view) => {
@@ -78,5 +86,12 @@ describe('every proof request, offer and picker starts with a fresh screen', () 
     tree.rerender(view('second'))
 
     expect(idsMountedFor(name)).toEqual(['first', 'second'])
+  })
+
+  test('the invitation view keeps its ViewModel while it has no invitation', () => {
+    const tree = render(draw(ConnectionView, { proofId: 'a-proof' }))
+    tree.rerender(draw(ConnectionView, { credentialId: 'an-offer' }))
+
+    expect(idsMountedFor('invitation')).toStrictEqual([undefined])
   })
 })

@@ -15,7 +15,7 @@ export type ConnectionViewProps = ConnectionViewModelArgs & {
 
 const styles = StyleSheet.create({ pageContainer: { flex: 1 } })
 
-const ConnectionView: React.FC<ConnectionViewProps> = ({ timeoutMs, children, ...args }) => {
+const ConnectionContent: React.FC<ConnectionViewProps> = ({ timeoutMs, children, ...args }) => {
   const { isLoading, isBlank, isOfferReady, isProofRequestReady, handleCancel, handleTimedOut } =
     useConnectionViewModel(args)
 
@@ -48,5 +48,10 @@ const ConnectionView: React.FC<ConnectionViewProps> = ({ timeoutMs, children, ..
     </View>
   )
 }
+
+// One mounting handles one invitation, so another `oobRecordId` starts with a fresh screen.
+const ConnectionView: React.FC<ConnectionViewProps> = (props) => (
+  <ConnectionContent key={props.oobRecordId ?? ''} {...props} />
+)
 
 export default ConnectionView
