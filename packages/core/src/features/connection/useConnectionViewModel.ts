@@ -192,11 +192,62 @@ const useOpenedWithId = (
   }, [proofId, credentialId, dispatch])
 }
 
-type DecisionArgs = Pick<ConnectionActions, 'onConnected' | 'onOfferReady' | 'onProofRequestReady'> & {
+type Reporters = Pick<ConnectionActions, 'onConnected' | 'onOfferReady' | 'onProofRequestReady'> & {
+  logger: BifoldLogger
+  dispatch: Dispatch<Partial<State>>
+}
+
+const reportConnected = (
+  result: { connectionId: string; goalCode?: string },
+  { logger, dispatch, onConnected }: Reporters
+) => {
+  logger.info('Connection: Handling connection without goal code, navigate to Chat')
+  dispatch({ isConnecting: false })
+  onConnected(result)
+}
+
+const reportProofRequest = (
+  result: ConnectionInfo & { proofId: string },
+  { logger, dispatch, onProofRequestReady }: Reporters
+) => {
+  if (result.connectionId) {
+    logger.info(`Connection: Handling ${result.goalCode} goal code, navigate to ProofRequest`)
+  }
+
+  dispatch({ isConnecting: false, isProofRequestReady: true })
+  onProofRequestReady(result)
+}
+
+const reportOffer = (
+  result: ConnectionInfo & { credentialId: string },
+  { logger, dispatch, onOfferReady }: Reporters
+) => {
+  logger.info(`Connection: Handling ${result.goalCode} goal code, navigate to CredentialOffer`)
+  dispatch({ isConnecting: false, isOfferReady: true })
+  onOfferReady(result)
+}
+
+type Found = ConnectionInfo & { matchedItem?: { id: string } }
+
+// Reports nothing while the outcome is `Waiting`.
+const reportOutcome = (
+  outcome: InvitationOutcome,
+  { connectionId, goalCode, matchedItem }: Found,
+  reporters: Reporters
+) => {
+  if (connectionId && outcome === InvitationOutcome.Connected) {
+    reportConnected({ connectionId, goalCode }, reporters)
+  } else if (matchedItem && outcome === InvitationOutcome.ProofRequestReady) {
+    reportProofRequest({ connectionId, goalCode, proofId: matchedItem.id }, reporters)
+  } else if (matchedItem && outcome === InvitationOutcome.OfferReady) {
+    reportOffer({ connectionId, goalCode, credentialId: matchedItem.id }, reporters)
+  }
+}
+
+type DecisionArgs = Omit<Reporters, 'dispatch'> & {
   oobRecord?: DidCommOutOfBandRecord
   connection?: DidCommConnectionRecord
   state: State
-  logger: BifoldLogger
 }
 
 const useInvitationDecision = (
@@ -218,21 +269,11 @@ const useInvitationDecision = (
       hasMatchedItem: Boolean(matchedItem),
     })
 
-    if (outcome === InvitationOutcome.Connected && connectionId) {
-      logger.info('Connection: Handling connection without goal code, navigate to Chat')
-      dispatch({ isConnecting: false })
-      onConnected({ connectionId, goalCode })
-    } else if (outcome === InvitationOutcome.ProofRequestReady && matchedItem) {
-      if (connectionId) {
-        logger.info(`Connection: Handling ${goalCode} goal code, navigate to ProofRequest`)
-      }
-      dispatch({ isConnecting: false, isProofRequestReady: true })
-      onProofRequestReady({ connectionId, goalCode, proofId: matchedItem.id })
-    } else if (outcome === InvitationOutcome.OfferReady && matchedItem) {
-      logger.info(`Connection: Handling ${goalCode} goal code, navigate to CredentialOffer`)
-      dispatch({ isConnecting: false, isOfferReady: true })
-      onOfferReady({ connectionId, goalCode, credentialId: matchedItem.id })
-    }
+    reportOutcome(
+      outcome,
+      { connectionId, goalCode, matchedItem },
+      { logger, dispatch, onConnected, onOfferReady, onProofRequestReady }
+    )
   }, [
     oobRecord,
     isConnecting,
@@ -272,16 +313,34 @@ const queryConnection = async (
   }
 }
 
-const checkNotifications = async (search: Search, dispatch: Dispatch<Partial<State>>) => {
-  const { oobRecordId, oobRecord, notifications } = search
-  let foundConnection = search.connection
-
-  if (!foundConnection && oobRecordId) {
-    foundConnection = await queryConnection(search, '[Connection] Failed to query connections, continuing')
-    if (foundConnection) {
-      dispatch({ queriedConnection: foundConnection })
-    }
+// The hook may not list a new connection yet, so the agent is asked too.
+const resolveConnection = async (search: Search, dispatch: Dispatch<Partial<State>>) => {
+  if (search.connection || !search.oobRecordId) {
+    return search.connection
   }
+
+  const queriedConnection = await queryConnection(search, '[Connection] Failed to query connections, continuing')
+  if (queriedConnection) {
+    dispatch({ queriedConnection })
+  }
+
+  return queriedConnection
+}
+
+type MatchableItem = DidCommCredentialExchangeRecord | DidCommProofExchangeRecord
+
+// Asks again for each item, because the connection can be created while the items are being checked.
+const findOobConnectionId = async (search: Search, item: MatchableItem) => {
+  if (!search.oobRecordId || !item.connectionId) {
+    return undefined
+  }
+
+  const message = '[Connection] Failed to query connections for OOB match, continuing'
+  return (await queryConnection(search, message))?.id
+}
+
+const findMatchingItem = async (search: Search, connectionId: string | undefined) => {
+  const { oobRecord, notifications } = search
 
   for (const notification of notifications) {
     if (notification.type === 'BasicMessageRecord') {
@@ -290,25 +349,27 @@ const checkNotifications = async (search: Search, dispatch: Dispatch<Partial<Sta
 
     assertNotOpenIdRecord(notification)
 
-    const item = notification as DidCommCredentialExchangeRecord | DidCommProofExchangeRecord
-    let oobConnectionId: string | undefined
-
-    if (oobRecordId && item.connectionId && !foundConnection) {
-      const message = '[Connection] Failed to query connections for OOB match, continuing'
-      oobConnectionId = (await queryConnection(search, message))?.id
-    }
-
+    const item = notification as MatchableItem
+    const oobConnectionId = connectionId ? undefined : await findOobConnectionId(search, item)
     const matches = isForInvitation(item, {
-      connectionId: foundConnection?.id,
+      connectionId,
       threadIds: oobRecord?.getTags()?.invitationRequestsThreadIds,
       reuseConnectionId: oobRecord?.reuseConnectionId,
       oobConnectionId,
     })
 
     if (matches) {
-      dispatch({ matchedItem: item })
-      break
+      return item
     }
+  }
+}
+
+const checkNotifications = async (search: Search, dispatch: Dispatch<Partial<State>>) => {
+  const connection = await resolveConnection(search, dispatch)
+  const matchedItem = await findMatchingItem(search, connection?.id)
+
+  if (matchedItem) {
+    dispatch({ matchedItem })
   }
 }
 
