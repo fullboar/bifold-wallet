@@ -247,7 +247,6 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **[#42](https://github.com/fullboar/bifold-wallet/issues/42):** when Cancel on the proof request's loading view declines the request, the decline confirmation also opens.
 - **[#44](https://github.com/fullboar/bifold-wallet/issues/44):** the wrapper writes no history for a `presentationExchange` share. It writes none on `onCancelled`.
 - **[#56](https://github.com/fullboar/bifold-wallet/issues/56):** the wrapper doesn't log a failed history write.
-- **[#70](https://github.com/fullboar/bifold-wallet/issues/70):** the `Connection` and `ProofRequest` wrappers both emit a monitor's failure.
 - **[#108](https://github.com/fullboar/bifold-wallet/issues/108):** when a send fails after Credo has saved the new state, the views still offer a retry or a decline that can't work.
 - **[#111](https://github.com/fullboar/bifold-wallet/issues/111):** a credential offered as an alternative may not answer everything the replaced one did. Choosing it can leave part of the request unanswered, and Share disappears.
 - **[#115](https://github.com/fullboar/bifold-wallet/issues/115):** the cards on the offer and proof views do their own bundle lookup. A failure there is unhandled and is not reported through `onFailed`.
