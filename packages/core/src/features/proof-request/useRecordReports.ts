@@ -12,7 +12,8 @@ export const toProofRequestResult = (
   contactName: string
 ): ProofRequestResult => ({ proofId, connectionId: proof?.connectionId, contactName: contactName || undefined })
 
-// A count, as a decline and a cancel can overlap. State, so a release reruns the reports it held back.
+// A count: the ended report keeps its hold while a later decline or cancel takes and releases its own. State, so a
+// release reruns the reports it held back.
 export const useReportHold = () => {
   const [holds, setHolds] = useState(0)
   const holdReport = useCallback(() => setHolds((count) => count + 1), [])

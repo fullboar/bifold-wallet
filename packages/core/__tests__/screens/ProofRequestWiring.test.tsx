@@ -914,6 +914,80 @@ describe('what the proof request screen is wired to', () => {
     expectWentHome('prop')
   })
 
+  test('Cancel on the loading view declines and goes home with the confirmation still closed', async () => {
+    getCredentialsForRequest.mockReturnValue(deferred<never>().promise)
+    const tree = await mount()
+    expect(has(tree, 'ProofRequestLoading')).toBe(true)
+
+    await press(tree, 'Cancel')
+
+    await expectNowAndLater(() => {
+      expect(declineRequest.mock.calls).toEqual([[{ proofExchangeRecordId: proofId }]])
+      expectWentHome('prop')
+      expect(has(tree, 'ConfirmDeclineButton')).toBe(false)
+    })
+  })
+
+  test('a confirmation cancelled while its decline runs stays closed when the decline finishes', async () => {
+    const decline = deferred<never>()
+    declineRequest.mockReturnValue(decline.promise)
+    const tree = await mount()
+    await confirmDecline(tree)
+    await press(tree, 'CancelDeclineButton')
+    expect(has(tree, 'ConfirmDeclineButton')).toBe(false)
+
+    decline.resolve(undefined as never)
+    await settle()
+
+    await expectNowAndLater(() => {
+      expectWentHome('prop')
+      expect(has(tree, 'ConfirmDeclineButton')).toBe(false)
+    })
+  })
+
+  test('a Cancel press on the confirmation, handled before the screen has drawn a failed decline, leaves it closed', async () => {
+    const decline = deferred<never>()
+    declineRequest.mockReturnValue(decline.promise)
+    const tree = await mount()
+    await confirmDecline(tree)
+    const cancel = tree.getByTestId(testIdWithKey('CancelDeclineButton'))
+
+    await act(async () => {
+      decline.reject(new Error('decline failed'))
+      await jest.advanceTimersByTimeAsync(0)
+      fireEvent.press(cancel)
+    })
+    await settle()
+
+    expect(errors.errors.map(({ code }) => code)).toEqual([1028])
+    expect(has(tree, 'ConfirmDeclineButton')).toBe(false)
+  })
+
+  test('Cancel on the loading view, then Share once the workflow has ended, declines once and shares nothing', async () => {
+    const decline = deferred<never>()
+    declineRequest.mockReturnValue(decline.promise)
+    const tree = await mount()
+    await emit(AttestationEventTypes.Started)
+    await press(tree, 'Cancel')
+    await emit(AttestationEventTypes.Completed)
+    expect(has(tree, 'ProofRequestLoading')).toBe(false)
+
+    await press(tree, 'Share')
+    expect(tree.queryByTestId('sending-stub')).toBeNull()
+    decline.resolve(undefined as never)
+    await settle()
+    await press(tree, 'Share')
+
+    await expectNowAndLater(() => {
+      expect(declineRequest.mock.calls).toEqual([[{ proofExchangeRecordId: proofId }]])
+      expect(acceptRequest).not.toHaveBeenCalled()
+      expect(tree.queryByTestId('sending-stub')).toBeNull()
+      expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationNotSent)]])
+      expectWentHome('prop')
+      expect(errors.errors).toHaveLength(0)
+    })
+  })
+
   // Pins #44.
   test('a cancel writes no history, and only Done goes home', async () => {
     request(unanswerable)
