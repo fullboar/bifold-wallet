@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../../container-api'
+import { BifoldLogger } from '../../services/logger'
 import {
   arePredicatesSatisfied,
   getActiveCredentials,
@@ -71,6 +72,19 @@ const deriveShown = (shown: ShownResult | undefined) => {
   }
 }
 
+const logReplacedFailure = (
+  result: LookupResult | undefined,
+  handledFailures: WeakSet<LookupResult>,
+  logger: BifoldLogger
+) => {
+  if (result?.isFailed && !handledFailures.has(result)) {
+    handledFailures.add(result)
+    logger.warn('[ProofRequest] Ignored a failed credential lookup that a newer one replaced', {
+      errorName: errorName(result.thrown),
+    })
+  }
+}
+
 type UseLookupArgs = {
   proof: DidCommProofExchangeRecord | undefined
   selectedIds: string[]
@@ -80,6 +94,7 @@ type UseLookupArgs = {
 
 const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onFailed }: UseLookupArgs) => {
   const { t } = useTranslation()
+  const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const walletCredentials = useCredentials().records
   const [isLoading, setLoading] = useState(true)
   const [shown, setShown] = useState<ShownResult>()
@@ -95,11 +110,18 @@ const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onF
     () => (proof ? startLookup(getCredentialsForRequest, proof, walletCredentials) : undefined),
     [proof, walletCredentials, getCredentialsForRequest]
   )
+  // Not an effect cleanup: a load still running when the feature is removed must still report its failure.
+  const latestLookup = useRef(lookup)
 
   useEffect(() => {
     setLoading(true)
+    latestLookup.current = lookup
     const showResult = async () => {
       const result = await lookup
+      if (lookup !== latestLookup.current) {
+        logReplacedFailure(result, reportedFailures.current, logger)
+        return
+      }
       setLoading(false)
 
       if (result?.isFailed) {
@@ -115,7 +137,7 @@ const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onF
     }
 
     showResult()
-  }, [lookup, selectedIds, t])
+  }, [lookup, selectedIds, t, logger])
 
   return { isLoading, shown }
 }

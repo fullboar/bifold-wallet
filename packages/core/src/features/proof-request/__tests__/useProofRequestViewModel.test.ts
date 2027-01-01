@@ -636,7 +636,7 @@ describe('useProofRequestViewModel', () => {
       ])
     })
 
-    test('after an older lookup replaced the shown result, sends what is shown', async () => {
+    test('an older lookup that finishes last does not undo a choice', async () => {
       const hook = await mount()
       const older = deferred<CredentialDataForProof>()
       services.getCredentialsForRequest.mockReturnValueOnce(older.promise)
@@ -650,7 +650,7 @@ describe('useProofRequestViewModel', () => {
 
       await run(hook, press.share)
 
-      expect(services.acceptRequest.mock.calls).toEqual([['proof-id', anoncredsShare('paint-new')]])
+      expect(services.acceptRequest.mock.calls).toEqual([['proof-id', anoncredsShare('paint-old')]])
     })
 
     const preferOldPaint = (data: CredentialDataForProof) => ({

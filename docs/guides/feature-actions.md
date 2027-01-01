@@ -138,7 +138,7 @@ type ProofRequestActions = {
 
 **Order.**
 
-- `onFailed` for `load` with no record (1034) comes alone. With a record it can fire more than once: the lookup runs again when the records change, and can fail again or succeed. With no matches loaded, the user can still cancel. The app must not treat it as the end of the exchange or leave the screen because of it.
+- `onFailed` for `load` with no record (1034) comes alone. With a record it can fire more than once: the lookup runs again when the records change, and can fail again or succeed. With no matches loaded, the user can still cancel. The app must not treat it as the end of the exchange or leave the screen because of it. A lookup that a newer one has replaced reports nothing: if it fails, the failure is logged. The loading view stays until the newest lookup finishes.
 - `onChooseCredential` and `onViewJson` can fire any number of times while no Share, Decline or Cancel is running.
 - After Share: `onShared`, or `onFailed` for `share`, once. `onLeft` or `onDone` can come before either, because the sending view follows the record.
 - After Decline: `onDeclined`, and nothing follows. Or `onFailed`.
@@ -242,7 +242,6 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **[#57](https://github.com/fullboar/bifold-wallet/issues/57):** the `Connection` wrapper can write a connection's history more than once, and writes it for `aries.vc.verify.once` if the user leaves before the invitation has been looked up. Without a connection it logs an error.
 - **[#70](https://github.com/fullboar/bifold-wallet/issues/70):** the `Connection` and `ProofRequest` wrappers both emit a monitor's failure.
 - **[#98](https://github.com/fullboar/bifold-wallet/issues/98):** until it lands, a failed credential lookup in the picker is shown by the lookup itself (1043), and `onFailed` for `load` doesn't fire for it.
-- **[#103](https://github.com/fullboar/bifold-wallet/issues/103):** the proof request's credential lookup isn't cancelled, so an older one that finishes last replaces a newer one.
 - **[#107](https://github.com/fullboar/bifold-wallet/issues/107):** if preparing an offer for display fails, the failure is logged but not reported, and the view loads forever.
 - **[#108](https://github.com/fullboar/bifold-wallet/issues/108):** when a send fails after Credo has saved the new state, the views still offer a retry or a decline that can't work.
 - **[#111](https://github.com/fullboar/bifold-wallet/issues/111):** a credential offered as an alternative may not answer everything the replaced one did. Choosing it can leave part of the request unanswered, and Share disappears.
