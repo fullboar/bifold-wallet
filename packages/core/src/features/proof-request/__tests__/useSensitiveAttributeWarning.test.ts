@@ -170,15 +170,24 @@ describe('useSensitiveAttributeWarning', () => {
     expect(hook.result.current).toBe(false)
   })
 
-  test('a late answer for replaced credentials does not clear the warning or log', async () => {
+  test('a late all clear for replaced credentials leaves the warning showing', async () => {
     const hook = mount([locker, library])
     hook.rerender([garden])
     await answer(garden, flagging('garden_code'))
 
     await answer(locker, flagging())
-    await fail(library)
+    await answer(library, flagging())
 
     expect(hook.result.current).toBe(true)
+  })
+
+  test('a late failed lookup for replaced credentials is not logged', async () => {
+    const hook = mount([locker])
+    hook.rerender([garden])
+    await answer(garden, flagging())
+
+    await fail(locker)
+
     expect(logger.warn).not.toHaveBeenCalled()
   })
 

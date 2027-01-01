@@ -39,14 +39,16 @@ export const useSensitiveAttributeWarning = (
     // A check started for other credentials must not set the answer.
     let isStale = false
 
-    const checks = credentials.map(async (item) => {
-      const check = await checkSensitiveAttributes(item, resolveOcaBundle)
-      // One flag is enough, without waiting for the other lookups.
-      if (check === SensitiveCheck.Flagged && !isStale) {
-        setWarning(true)
-      }
-      return check
-    })
+    const checks = credentials.map((item) => checkSensitiveAttributes(item, resolveOcaBundle))
+    // Attached before `Promise.all`, so a flag is never set after the final answer.
+    checks.forEach((pending) =>
+      pending.then((check) => {
+        // One flag is enough, without waiting for the other lookups.
+        if (check === SensitiveCheck.Flagged && !isStale) {
+          setWarning(true)
+        }
+      })
+    )
 
     Promise.all(checks).then((results) => {
       if (isStale) {
