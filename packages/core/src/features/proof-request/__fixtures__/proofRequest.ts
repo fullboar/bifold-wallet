@@ -91,7 +91,6 @@ export const requestData = (overrides: Partial<CredentialDataForProof> = {}): Cr
         colour: [match('paint-new', { colour: 'green' }), match('paint-old', { colour: 'blue' })],
       },
       predicates: { shelf: [match('library', { shelf: '4' })] },
-      selfAttestedAttributes: {},
     },
     fullCredentials: [walletCredential('paint-new'), walletCredential('paint-old'), walletCredential('library')],
     ...overrides,
