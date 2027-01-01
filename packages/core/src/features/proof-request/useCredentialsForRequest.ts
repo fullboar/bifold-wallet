@@ -34,6 +34,7 @@ const NOTHING_SHOWN = {
   missingCredentials: [] as ProofCredentialItems[],
   hasRevocationOffense: false,
   descriptorMetadata: undefined,
+  lookupCards: [] as ProofCredentialItems[],
 }
 
 const deriveShown = (shown: ShownResult | undefined, choices: CredentialChoices) => {
@@ -61,6 +62,7 @@ const deriveShown = (shown: ShownResult | undefined, choices: CredentialChoices)
       getActiveCredentials(groupedProof, checkedIds)
     ),
     descriptorMetadata: getAssignedRecords(descriptorMetadata, units),
+    lookupCards: groupedProof,
   }
 }
 
@@ -205,6 +207,7 @@ export const useCredentialsForRequest = ({
     retrievedCredentials: current.retrievedCredentials,
     activeCredentials: current.activeCredentials,
     descriptorMetadata: current.descriptorMetadata,
+    lookupCards: current.lookupCards,
     hasRevocationOffense: current.hasRevocationOffense,
     missingCards,
     heldCards,

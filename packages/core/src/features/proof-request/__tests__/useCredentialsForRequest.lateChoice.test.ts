@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useState } from 'react'
 
 import { useServices } from '../../../container-api'
 import { MockLogger } from '../../../testing/MockLogger'
-import { CredentialDataForProof } from '../../../types/proof-items'
+import type { KeyedCredentialData } from '../useProofRequestViewModel'
 import { deferred, proofRecord, requestData } from '../__fixtures__/proofRequest'
 import { useCredentialsForRequest } from '../useCredentialsForRequest'
 import { AskQuestion, useOpenQuestion } from '../useOpenQuestion'
@@ -17,7 +17,7 @@ jest.mock('../../../container-api', () => ({
 const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 
 // The same cards, with `paint-old` answering the colour or not.
-const answeredBy = (ids: string[]): CredentialDataForProof => {
+const answeredBy = (ids: string[]): KeyedCredentialData => {
   const data = requestData()
   const { attributes, predicates } = data.retrievedCredentials!
   const colour = attributes.colour.filter((match) => ids.includes(match.credentialId))
@@ -29,7 +29,7 @@ describe('useCredentialsForRequest', () => {
   test('takes a reply that lands in the commit that shows a new lookup result', async () => {
     jest.mocked(useServices).mockReturnValue([new MockLogger()] as any)
     const reply = deferred<ChooseCredentialReply>()
-    const later = deferred<CredentialDataForProof>()
+    const later = deferred<KeyedCredentialData>()
     const both = async () => answeredBy(['paint-new', 'paint-old'])
     const newOnly = async () => answeredBy(['paint-new'])
     const newService = () => later.promise

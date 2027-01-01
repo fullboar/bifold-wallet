@@ -8,7 +8,7 @@ import { filter, Subject } from 'rxjs'
 
 import { useServices } from '../../../container-api'
 import { MockLogger } from '../../../testing/MockLogger'
-import { CredentialDataForProof } from '../../../types/proof-items'
+import type { KeyedCredentialData } from '../../proof-request/useProofRequestViewModel'
 import { testIdWithKey } from '../../../utils/testable'
 import { deferred, proofRecord, requestData, walletCredential } from '../../proof-request/__fixtures__/proofRequest'
 import CredentialPickerScreen from '../CredentialPickerScreen'
@@ -59,7 +59,7 @@ const fakeAgent = ({ listProofs }: { listProofs?: () => Promise<unknown[]> } = {
 const answerFrom = async (
   proof: DidCommProofExchangeRecord,
   wallet: DidCommCredentialExchangeRecord[]
-): Promise<CredentialDataForProof | undefined> => {
+): Promise<KeyedCredentialData | undefined> => {
   if (proof.state !== DidCommProofState.RequestReceived) {
     return
   }
@@ -110,7 +110,7 @@ describe('useCredentialPickerViewModel with the record providers', () => {
   test('shows and announces no message for a request that arrives with the record list', async () => {
     const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility')
     const list = deferred<unknown[]>()
-    const lookup = deferred<CredentialDataForProof>()
+    const lookup = deferred<KeyedCredentialData>()
     const { agent } = fakeAgent({ listProofs: () => list.promise })
     const args = pickerArgs(() => lookup.promise)
     const tree = render(

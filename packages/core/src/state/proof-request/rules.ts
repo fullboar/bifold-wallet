@@ -401,6 +401,13 @@ export const getCredentialFields = (retrieved: AnonCredsCredentialsForProofReque
   ...retrieved?.predicates,
 })
 
+export const hasKeyForEveryField = (cards: ProofCredentialItems[]): boolean =>
+  cards.every(
+    ({ attributes, attributeKeys, predicates, predicateKeys }) =>
+      (attributes?.length ?? 0) <= (attributeKeys?.length ?? 0) &&
+      (predicates?.length ?? 0) <= (predicateKeys?.length ?? 0)
+  )
+
 // Nothing retrieved means the request cannot be answered.
 export const hasMatchForEveryItem = (retrieved: AnonCredsCredentialsForProofRequest | undefined): boolean =>
   !!retrieved &&
