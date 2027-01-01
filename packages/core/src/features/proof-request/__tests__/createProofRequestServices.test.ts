@@ -141,10 +141,16 @@ describe('createProofRequestServices', () => {
     await expect(build().findInvitation('received-id')).resolves.toBeUndefined()
   })
 
-  test('findInvitation gives nothing for an agent without an out-of-band module', async () => {
-    const withoutOob = { modules: { didcomm: {} } } as unknown as BifoldAgent
+  test.each([
+    ['no agent', undefined],
+    ['an agent without modules', {}],
+    ['an agent without DIDComm', { modules: {} }],
+    ['an agent without an out-of-band module', { modules: { didcomm: {} } }],
+    ['an out-of-band module without that lookup', { modules: { didcomm: { oob: {} } } }],
+  ])('findInvitation gives nothing for %s', async (_, partial) => {
+    const services = createProofRequestServices(partial as unknown as BifoldAgent)
 
-    await expect(createProofRequestServices(withoutOob).findInvitation('received-id')).resolves.toBeUndefined()
+    await expect(services.findInvitation('received-id')).resolves.toBeUndefined()
   })
 
   test.each([

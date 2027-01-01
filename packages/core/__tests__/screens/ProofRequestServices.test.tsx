@@ -7,6 +7,8 @@ import React from 'react'
 import { TOKENS } from '../../src/container-api'
 import ProofRequestScreen from '../../src/features/proof-request/ProofRequestScreen'
 import ProofRequest from '../../src/screens/ProofRequest'
+// After the screen: loaded first, this trips an import cycle through the helpers mock.
+import * as proofHooks from '../../src/hooks/proofs'
 import { findCredentialsForProof } from '../../src/utils/helpers'
 import { CustomBasicAppContext } from '../helpers/app'
 import { changedServices } from '../helpers/services'
@@ -31,6 +33,26 @@ const screen = jest.mocked(ProofRequestScreen)
 const services = () => screen.mock.calls[screen.mock.calls.length - 1][0].services
 const original = jest.mocked(useAgent)()
 const proof = {} as DidCommProofExchangeRecord
+
+// From the next render, the hooks give this agent.
+const giveNextAgent = () => {
+  const proofs = {
+    getFormatData: jest.fn(),
+    acceptRequest: jest.fn(),
+    declineRequest: jest.fn(),
+    sendProblemReport: jest.fn(),
+  }
+  const connections = { findById: jest.fn(), deleteById: jest.fn() }
+  const oob = { findById: jest.fn(), findByReceivedInvitationId: jest.fn() }
+  const { modules } = original.agent!
+  const agent = {
+    ...original.agent,
+    modules: { ...modules, didcomm: { ...modules.didcomm, proofs, connections, oob } },
+  }
+  jest.mocked(useAgent).mockReturnValue({ ...original, agent } as never)
+
+  return { agent, calls: [proofs, connections, oob].flatMap<jest.Mock>(Object.values) }
+}
 
 describe("the proof request screen's services", () => {
   let navigation: never
@@ -109,20 +131,7 @@ describe("the proof request screen's services", () => {
   test('renew the agent functions after a new agent, and ask it', () => {
     const { rerender } = mount()
     const before = services()
-    const proofs = {
-      getFormatData: jest.fn(),
-      acceptRequest: jest.fn(),
-      declineRequest: jest.fn(),
-      sendProblemReport: jest.fn(),
-    }
-    const connections = { findById: jest.fn(), deleteById: jest.fn() }
-    const oob = { findById: jest.fn(), findByReceivedInvitationId: jest.fn() }
-    const { modules } = original.agent!
-    const agent = {
-      ...original.agent,
-      modules: { ...modules, didcomm: { ...modules.didcomm, proofs, connections, oob } },
-    }
-    jest.mocked(useAgent).mockReturnValue({ ...original, agent } as never)
+    const { agent, calls } = giveNextAgent()
 
     rerender()
     const after = services()
@@ -147,8 +156,22 @@ describe("the proof request screen's services", () => {
     after.findGoalCode('an-invitation')
     after.findInvitation('a-received-id')
     after.getCredentialsForRequest(proof, [])
-    const calls = [proofs, connections, oob].flatMap(Object.values)
     calls.forEach((call) => expect(call).toHaveBeenCalledTimes(1))
     expect(jest.mocked(findCredentialsForProof).mock.calls[0][0]).toBe(agent)
+  })
+
+  // The real lookup also changes with the agent, which would hide a memo that ignores the other functions.
+  test('renew the agent functions after a new agent while the credential lookup stays', () => {
+    const lookup = jest.fn()
+    const spy = jest.spyOn(proofHooks, 'useFindCredentialsForProof').mockReturnValue(lookup)
+    const { rerender } = mount()
+    const before = services()
+    giveNextAgent()
+
+    rerender()
+
+    expect(changedServices(before, services())).toHaveLength(8)
+    expect(services().getCredentialsForRequest).toBe(lookup)
+    spy.mockRestore()
   })
 })
