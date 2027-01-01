@@ -1635,6 +1635,8 @@ describe('useProofRequestViewModel', () => {
       const hook = await mount()
       await run(hook, press[failed])
       expect(reported()).toEqual(['onFailed x1'])
+      act(() => hook.result.current.handleToggleDeclineConfirmation())
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
 
       await run(hook, press[pressed])
 
@@ -1691,16 +1693,28 @@ describe('useProofRequestViewModel', () => {
       async (running) => {
         const held = deferred()
         endingCall(running).mockReturnValue(held.promise)
+        const reply = deferred<ChooseCredentialReply>()
+        callbacks.onChooseCredential?.mockReturnValue(reply.promise)
+        const serviceCalls = () => Object.values(services).map((service) => service.mock.calls.length)
         const hook = await mount()
         const pressToggle = () => act(() => hook.result.current.handleToggleDeclineConfirmation())
         pressToggle()
         const pending = await start(hook, press[running])
         expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+        // Asked only now, as the operation's own press abandons an earlier question.
+        await run(hook, ask)
+        const callsBefore = serviceCalls()
 
         pressToggle()
         expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
         pressToggle()
         expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+
+        expect(serviceCalls()).toEqual(callsBefore)
+        expect(reported()).toEqual([])
+        reply.resolve({ status: 'chosen', credentialId: 'paint-old' })
+        await settle()
+        expect(heldIds(hook)).toEqual(['paint-old', 'library'])
 
         held.resolve()
         await pending.settled()
