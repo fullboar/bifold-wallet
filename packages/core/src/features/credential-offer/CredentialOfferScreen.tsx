@@ -121,7 +121,8 @@ const CredentialOfferScreen: React.FC<CredentialOfferScreenProps> = ({
 
   return (
     <SafeAreaView style={{ flexGrow: 1 }} edges={['bottom', 'left', 'right']}>
-      <Record fields={fields} header={header} footer={footer} />
+      {credential && <Record fields={fields} header={header} footer={footer} />}
+      {!credential && isLoading && <RecordLoading />}
       <CredentialOfferAcceptView
         visible={isAcceptViewVisible}
         credentialId={args.credentialId}

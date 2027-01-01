@@ -109,6 +109,25 @@ const useCredentialOfferServices = (): CredentialOfferServices => {
   )
 }
 
+const useFailureHandler = (goHome: () => void) => {
+  const { currentTour, stop } = useTour()
+
+  return useCallback<CredentialOfferOutcomeActions['onFailed']>(
+    ({ operation, error }) => {
+      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
+
+      if (operation === 'load' && error.code === 1035) {
+        // The tour overlay is drawn above the navigator, so it would stay up over Home.
+        if (currentTour === BaseTourID.CredentialOfferTour) {
+          stop()
+        }
+        goHome()
+      }
+    },
+    [goHome, currentTour, stop]
+  )
+}
+
 const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentialId }) => {
   const { agent } = useAppAgent()
   const animations = useAnimatedComponents()
@@ -140,7 +159,8 @@ const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentia
       isEnabledByUser: store.tours.enableTours,
       hasBeenSeen: store.tours.seenCredentialOfferTour,
     })
-    if (shouldShowTour && screenIsFocused) {
+    const isOfferOnScreen = screenIsFocused && credential
+    if (shouldShowTour && isOfferOnScreen) {
       start(BaseTourID.CredentialOfferTour)
       dispatch({
         type: DispatchAction.UPDATE_SEEN_CREDENTIAL_OFFER_TOUR,
@@ -152,6 +172,7 @@ const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentia
     store.tours.enableTours,
     store.tours.seenCredentialOfferTour,
     screenIsFocused,
+    credential,
     start,
     dispatch,
   ])
@@ -197,20 +218,22 @@ const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentia
     [logHistoryRecord, historyEventsLogger.logAttestationAccepted]
   )
 
+  const goHome = useCallback(() => {
+    navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
+  }, [navigation])
+
   const onDeclined = useCallback<CredentialOfferOutcomeActions['onDeclined']>(
     (result) => {
       if (historyEventsLogger.logAttestationRefused) {
         logHistoryRecord(HistoryCardType.CardDeclined, result)
       }
 
-      navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
+      goHome()
     },
-    [logHistoryRecord, historyEventsLogger.logAttestationRefused, navigation]
+    [logHistoryRecord, historyEventsLogger.logAttestationRefused, goHome]
   )
 
-  const onFailed = useCallback<CredentialOfferOutcomeActions['onFailed']>(({ error }) => {
-    DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
-  }, [])
+  const onFailed = useFailureHandler(goHome)
 
   return (
     <CredentialOfferScreen
