@@ -216,7 +216,9 @@ describe('CredentialOfferScreen', () => {
     expect(render(view).queryByTestId(testIdWithKey('ConfirmDeclineButton'))).toBeNull()
     given({ isDeclineConfirmationVisible: true })
 
-    expect(render(view).getByTestId(testIdWithKey('ConfirmDeclineButton'))).toBeTruthy()
+    const tree = render(view)
+    expect(tree.getByTestId(testIdWithKey('ConfirmDeclineButton'))).toBeTruthy()
+    expect(tree.getByText('CredentialOffer.DeclineTitle')).toBeTruthy()
   })
 
   test.each([false, true])('gives the accept view what it needs, visible: %s', (isAcceptViewVisible) => {
