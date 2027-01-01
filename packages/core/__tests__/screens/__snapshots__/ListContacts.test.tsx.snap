@@ -40,7 +40,7 @@ exports[`ListContacts Screen Renders correctly 1`] = `
           "errorMessage": undefined,
           "id": "3712d956-7731-428b-bcbb-127c0f6d615d",
           "imageUrl": undefined,
-          "invitationDid": undefined,
+          "invitationDid": "did:example:bestbc-college",
           "mediatorId": undefined,
           "metadata": Object {},
           "outOfBandId": "d1036d48-4b88-4f63-9d7e-b4b0476f8108",

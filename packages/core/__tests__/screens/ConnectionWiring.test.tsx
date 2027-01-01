@@ -66,16 +66,26 @@ const listed = jest.mocked(useConnections)()
 const connectionFor = (oobRecordId: string) => listed.records.find((c) => c.outOfBandId === oobRecordId)!
 // The shared mock's `useConnectionById` finds nothing. This one reads whatever list a test sets.
 const useListedConnection = (id: string) => useConnections().records.find((c) => c.id === id)
+// When the stand-in invitations below are received, and a time before and after that.
+const RECEIVED = new Date('2024-09-07T00:00:00.000Z')
+const BEFORE = new Date('2024-09-06T00:00:00.000Z')
+const AFTER = new Date('2024-09-08T00:00:00.000Z')
 const offerFor = (oobRecordId: string, id = 'an-offer') => ({
   id,
   type: 'CredentialRecord',
+  state: 'offer-received',
   connectionId: connectionFor(oobRecordId).id,
+  createdAt: AFTER,
 })
-const proofFor = (oobRecordId: string, id = 'a-proof') => ({ ...offerFor(oobRecordId, id), type: 'ProofRecord' })
+const proofFor = (oobRecordId: string, id = 'a-proof') => ({
+  ...offerFor(oobRecordId, id),
+  type: 'ProofRecord',
+  state: 'request-received',
+})
 // `NO_CONNECTION`'s invitation lists this thread.
 const THREAD = 'dbc57c37-63b8-40ed-bb14-4b58e86db4ec'
-const connectionlessOffer = { id: 'an-offer', type: 'CredentialRecord', threadId: THREAD }
-const connectionlessProof = { id: 'a-proof', type: 'ProofRecord', threadId: THREAD }
+const connectionlessOffer = { id: 'an-offer', type: 'CredentialRecord', state: 'offer-received', threadId: THREAD }
+const connectionlessProof = { id: 'a-proof', type: 'ProofRecord', state: 'request-received', threadId: THREAD }
 const historyFor = (oobRecordId: string) => {
   const { id, theirLabel, createdAt } = connectionFor(oobRecordId)
   const type = HistoryCardType.Connection
@@ -179,6 +189,13 @@ const emit = (event: string, payload?: object) =>
   act(async () => {
     DeviceEventEmitter.emit(event, payload)
   })
+
+const reusedByHandshake = async () => ({
+  createdAt: RECEIVED,
+  reuseConnectionId: connectionFor(OFFER).id,
+  outOfBandInvitation: { goalCode: 'aries.vc.issue' },
+  getTags: () => ({}),
+})
 
 // Calls to the lookup wait until the test releases them, one at a time.
 const hold = (lookup: unknown, answer: (id: string) => unknown) => {
@@ -441,33 +458,60 @@ describe('Connection screen wiring', () => {
   })
 
   test('draws an offer on a reused connection, with lookups resolving in reverse', async () => {
-    const resolveLookups = hold(findOob, async () => ({
-      reuseConnectionId: connectionFor(OFFER).id,
-      outOfBandInvitation: { goalCode: 'aries.vc.issue' },
-      getTags: () => ({}),
-    }))
-    const { tree } = open({ oobRecordId: 'reused' }, { items: [offerFor(OFFER)], history: true })
+    const resolveLookups = hold(findOob, reusedByHandshake)
+    const { tree, logger } = open({ oobRecordId: 'reused' }, { items: [offerFor(OFFER)], history: true })
     await settle()
 
     await resolveLookups('in reverse')
 
     expect(onScreen(tree)).toBe('offer an-offer')
     expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)]])
+    expect(logger().error).not.toHaveBeenCalled()
   })
 
-  test('#82: draws the first matching item, whatever its type, and ignores later changes', async () => {
-    const first = proofFor(OFFER, 'first')
-    const second = offerFor(OFFER, 'second')
-    const unrelated = { ...offerFor(OFFER, 'unrelated'), connectionId: 'another' }
-    const message = { ...offerFor(OFFER, 'a-message'), type: 'BasicMessageRecord' }
-    const { tree, list } = open({ oobRecordId: OFFER }, { items: [unrelated, message, first, second] })
+  const older = { ...offerFor(OFFER, 'older'), createdAt: BEFORE }
+
+  test.each([
+    ['newest first', [offerFor(OFFER), older]],
+    ['oldest first', [older, offerFor(OFFER)]],
+  ])('on a reused connection, draws the offer that fits once, listed %s', async (_, items) => {
+    findOob.mockImplementation(reusedByHandshake as unknown as typeof findById)
+    const { tree } = open({ oobRecordId: 'reused' }, { items })
     await settle()
 
-    await list.set([second, first])
-    await list.set([])
-
-    expect(onScreen(tree)).toBe('offer first')
+    expect(onScreen(tree)).toBe('offer an-offer')
+    expect(own.setOptions.mock.calls).toEqual([[{ title: 'Screens.CredentialOffer' }]])
     expect(mockDrawn).toHaveBeenCalledTimes(1)
+  })
+
+  test('on a reused connection, keeps loading while only an older item is listed', async () => {
+    findOob.mockImplementation(reusedByHandshake as unknown as typeof findById)
+    const { tree, list } = open({ oobRecordId: 'reused' }, { items: [older] })
+    await settle()
+
+    expect(onScreen(tree)).toBe('loading connecting')
+    expect(own.setOptions).not.toHaveBeenCalled()
+
+    await list.set([offerFor(OFFER), older])
+
+    expect(onScreen(tree)).toBe('offer an-offer')
+    expect(mockDrawn).toHaveBeenCalledTimes(1)
+  })
+
+  test('an offer on a connection taken for an attached request writes no history', async () => {
+    const contact = connectionFor(NO_GOAL)
+    findOob.mockImplementation((async () => ({
+      createdAt: RECEIVED,
+      outOfBandInvitation: { goalCode: 'aries.vc.issue', invitationDids: [contact.invitationDid] },
+      getTags: () => ({ invitationRequestsThreadIds: ['a-thread'] }),
+    })) as unknown as typeof findById)
+    const items = [{ ...offerFor(NO_GOAL), threadId: 'a-thread' }]
+    const { tree } = open({ oobRecordId: 'attached' }, { items, history: true })
+    await settle()
+
+    expect(contact.invitationDid).toBeDefined()
+    expect(onScreen(tree)).toBe('offer an-offer')
+    expect(saveHistory).not.toHaveBeenCalled()
   })
 
   test.each([
@@ -702,7 +746,7 @@ describe('Connection screen wiring', () => {
     const { tree, list } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER, 'first')] })
     await settle()
 
-    await list.set([offerFor(OFFER, 'second')])
+    await list.set([offerFor(OFFER, 'second'), { ...offerFor(OFFER, 'earlier'), createdAt: BEFORE }])
     await emit(Started)
     await emit(Completed)
 
@@ -711,11 +755,7 @@ describe('Connection screen wiring', () => {
   })
 
   test('draws an offer on a reused connection, with lookups resolving in call order', async () => {
-    const resolveLookups = hold(findOob, async () => ({
-      reuseConnectionId: connectionFor(OFFER).id,
-      outOfBandInvitation: { goalCode: 'aries.vc.issue' },
-      getTags: () => ({}),
-    }))
+    const resolveLookups = hold(findOob, reusedByHandshake)
     const { tree, logger } = open({ oobRecordId: 'reused' }, { items: [offerFor(OFFER)], history: true })
     await settle()
 
@@ -731,6 +771,7 @@ describe('Connection screen wiring', () => {
     const records = [earlier, connectionFor(NO_GOAL)]
     jest.mocked(useConnections).mockReturnValue({ records } as unknown as typeof listed)
     const resolveLookups = hold(findOob, async () => ({
+      createdAt: RECEIVED,
       reuseConnectionId: earlier.id,
       outOfBandInvitation: {},
       getTags: () => ({}),

@@ -56,13 +56,27 @@ const styles = StyleSheet.create({
   },
 })
 
-const useConnectionServices = (): ConnectionServices => {
+const useConnectionServices = () => {
   const { agent } = useAppAgent()
+  // By invitation record id: the connection it reused by handshake, if any.
+  const reusedConnectionIds = useRef<Record<string, string | undefined>>({})
 
-  const findOutOfBandRecord = useCallback((id: string) => agent.modules.didcomm.oob.findById(id), [agent])
+  const findOutOfBandRecord = useCallback(
+    async (id: string) => {
+      const record = await agent.modules.didcomm.oob.findById(id)
+      reusedConnectionIds.current[id] = record?.reuseConnectionId
+      return record
+    },
+    [agent]
+  )
   const listConnections = useCallback(() => agent.modules.didcomm.connections.getAll(), [agent])
 
-  return useMemo(() => ({ findOutOfBandRecord, listConnections }), [findOutOfBandRecord, listConnections])
+  const services = useMemo<ConnectionServices>(
+    () => ({ findOutOfBandRecord, listConnections }),
+    [findOutOfBandRecord, listConnections]
+  )
+
+  return { services, reusedConnectionIds }
 }
 
 const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
@@ -86,7 +100,7 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
   ])
   const notifications = useNotifications({ openIDUri: openIDUri, openIDPresentationUri: openIDPresentationUri })
   const { agent } = useAppAgent()
-  const services = useConnectionServices()
+  const { services, reusedConnectionIds } = useConnectionServices()
   const oobRecord = useOutOfBandById(oobRecordId ?? '')
   const listedConnection = useConnectionByOutOfBandId(oobRecordId ?? '')
 
@@ -95,8 +109,11 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
   const [state, dispatch] = useReducer(applyReport, { isStoppedByTimeout: false })
 
   const report = state.report?.oobRecordId === oobRecordId ? state.report : undefined
-  const reportedConnection = useConnectionById(report?.connectionId ?? '')
-  const connection = listedConnection ?? reportedConnection
+  // A report can name the connection an offer or request is on. History keeps to the invitation's own
+  // and the one it reused by handshake (#57).
+  const reusedId = reusedConnectionIds.current[oobRecordId ?? '']
+  const reusedConnection = useConnectionById(reusedId && report?.connectionId === reusedId ? reusedId : '')
+  const connection = listedConnection ?? reusedConnection
 
   const logHistoryRecord = useCallback(() => {
     try {
