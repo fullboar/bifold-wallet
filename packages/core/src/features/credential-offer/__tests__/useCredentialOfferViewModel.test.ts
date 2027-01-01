@@ -1246,6 +1246,19 @@ describe('useCredentialOfferViewModel', () => {
       expect(reports()).toEqual([report, missing])
     })
 
+    test('is reported when the record goes after a failed decline whose onFailed threw', async () => {
+      services.declineOffer.mockRejectedValue(new Error('failed'))
+      onFailed.mockImplementationOnce(() => {
+        throw new Error('bug in the app')
+      })
+      const hook = await mount()
+      await act(() => expect(hook.result.current.handleConfirmDecline()).rejects.toThrow('bug in the app'))
+
+      await recordGoes(hook)
+
+      expect(reports()).toEqual([failedDecline.report, missing])
+    })
+
     test('is reported when the record goes after an accept the network check refused', async () => {
       checkNetwork.mockReturnValue(false)
       const hook = await mount()

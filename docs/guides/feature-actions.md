@@ -83,7 +83,7 @@ type CredentialOfferActions = {
 
 - `onFailed` for `load` with no record (1035) fires once. It can follow `onFailed` for `accept` or `decline` when the record has gone. A missing record never makes the app leave during an accept or decline; the user can still leave through the accept view. This holds for one mounting of the feature.
 - With a record, `onFailed` for `load` can fire more than once, and the user can still accept or decline. The app must not treat it as the end of the exchange or leave the screen because of it.
-- After each press of Accept that calls `acceptOffer`: `onAccepted`, or `onFailed` for `accept`, once. `onLeft` can come before either. `onDone` normally follows `onAccepted`, but it follows the record, so don't rely on that. After `onFailed` the offer is back, and can be accepted again or declined if the record is still `offer-received` ([#108](https://github.com/fullboar/bifold-wallet/issues/108)).
+- After each press of Accept that calls `acceptOffer`: `onAccepted`, or `onFailed` for `accept`, once. `onLeft` can come before either. `onDone` normally follows `onAccepted`, but it follows the record, so don't rely on that. After `onFailed` the offer is back unless the record has gone, and can be accepted again or declined if the record is still `offer-received` ([#108](https://github.com/fullboar/bifold-wallet/issues/108)).
 - After Decline: `onDeclined`, and nothing follows. Or `onFailed`.
 - `onDeclined` never follows `onAccepted`.
 
@@ -100,7 +100,7 @@ type CredentialOfferAcceptActions = { onDone: () => void; onLeft: () => void }
 
 **Order.** One of the two, when the user presses. The app is expected to leave.
 
-It reports no failure. Without `confirmationOnly`, a missing record counts as still waiting; the view never throws. A credential that hasn't arrived `timeoutMs` after the view is shown (default 10,000) shows "taking too long". Each time the view is shown it counts from zero. Here 0 means at once, not off. A failure to restore the metadata is logged.
+It reports no failure. Without `confirmationOnly`, a missing record counts as waiting until the credential has been delivered; once delivered, it stays delivered and the action is `onDone`. The view never throws. A credential that hasn't arrived `timeoutMs` after the view is shown (default 10,000) shows "taking too long". Each time the view is shown it counts from zero. Here 0 means at once, not off. A failure to restore the metadata is logged.
 
 ## Proof request
 
@@ -191,7 +191,7 @@ Numbers are entries in [`state-ownership.md`](state-ownership.md#entries). Servi
 
 - **Notifications.** The connection logic reads four fields of each item: `type`, `id`, `connectionId` and `threadId`. It skips basic messages. It doesn't read `state` yet ([#82](https://github.com/fullboar/bifold-wallet/issues/82)); entry [6](state-ownership.md#6-the-notification-list) has the matching rules.
 - **`timeoutMs` for the connection feature** is a prop of the default view, not a ViewModel argument, because the timer is the loading view's. A wallet with its own view calls the ViewModel's `handleTimedOut` from its own timer.
-- **`visible` and `confirmationOnly`.** Both accept features are modals shown by `visible`. While it is false they draw nothing, run no timer and report nothing, but a credential that arrives still has its metadata restored. Without `confirmationOnly`, the credential accept view counts a missing record as still waiting and never throws. With `confirmationOnly` no record is required: the finished state shows at once, and the only action is `onDone`. If the id does name a delivered credential, its metadata is still restored. The record providers must still be mounted. A caller with no exchange record passes an empty id, as both OpenID screens do. Today's `CredentialOfferAccept` and `ProofRequestAccept` keep these three props, so those callers don't change.
+- **`visible` and `confirmationOnly`.** Both accept features are modals shown by `visible`. While it is false they draw nothing, run no timer and report nothing, but a credential that arrives still has its metadata restored. Without `confirmationOnly`, the credential accept view counts a missing record as waiting until the credential has been delivered; once delivered, it stays delivered and the action is `onDone`. It never throws. With `confirmationOnly` no record is required: the finished state shows at once, and the only action is `onDone`. If the id does name a delivered credential, its metadata is still restored. The record providers must still be mounted. A caller with no exchange record passes an empty id, as both OpenID screens do. Today's `CredentialOfferAccept` and `ProofRequestAccept` keep these three props, so those callers don't change.
 - **The connection alert component and the animations** are drawn by the view, so they are props of the default view, not ViewModel arguments. The wrapper passes the registered alert, and the animations from `useAnimatedComponents()`. The offer and proof views also take the animations of the accept views they draw.
 - **The group-by-referent setting** changes what the credential lookup returns, so the app builds it into that service. The proof request and the picker must be given the same one.
 

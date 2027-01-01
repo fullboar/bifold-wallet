@@ -10,25 +10,32 @@ import {
   DidCommDidExchangeState,
 } from '@credo-ts/didcomm'
 import { useNavigation } from '@react-navigation/native'
-import { fireEvent, render, RenderAPI } from '@testing-library/react-native'
-import React from 'react'
+import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
+import React, { useEffect } from 'react'
 import { Text, View } from 'react-native'
 
 import { animatedComponents } from '../../src/animated-components'
+import { tours } from '../../src/constants'
 import { TOKENS } from '../../src/container-api'
 import { MainContainer } from '../../src/container-impl'
 import { AnimatedComponentsProvider } from '../../src/contexts/animated-components'
+import { StoreProvider } from '../../src/contexts/store'
+import { Tour, useTour } from '../../src/contexts/tour/tour-context'
+import { TourProvider } from '../../src/contexts/tour/tour-provider'
 import CredentialOfferScreen from '../../src/features/credential-offer/CredentialOfferScreen'
 import { HistoryCardType } from '../../src/modules/history/types'
 import CredentialOffer from '../../src/screens/CredentialOffer'
 import { BifoldError } from '../../src/types/error'
 import { Screens, TabStacks } from '../../src/types/navigators'
+import { BaseTourID } from '../../src/types/tour'
 import { ensureCredentialMetadata } from '../../src/utils/credential'
 import { testIdWithKey } from '../../src/utils/testable'
 import networkContext from '../contexts/network'
+import { testDefaultState } from '../contexts/store'
 import { CustomBasicAppContext } from '../helpers/app'
 import {
   collectErrors,
+  expectMessage,
   expectNowAndLater,
   idsAskedFor,
   navigationDoubles,
@@ -680,6 +687,8 @@ describe('what the credential offer screen is wired to', () => {
 
     const expectStayed = () => {
       expect(errors.errors).toHaveLength(0)
+      expectMessage(tree, 'CredentialOnTheWay')
+      expect(shown(tree, 'BackToHome')).toBe(true)
       doubles.expectWentNowhere()
     }
     await expectNowAndLater(expectStayed)
@@ -690,6 +699,7 @@ describe('what the credential offer screen is wired to', () => {
 
     expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardAccepted)]])
     await expectNowAndLater(expectStayed)
+    await doubles.expectPressGoesTo(tree, 'BackToHome', ...home)
   })
 
   test('a record that goes during a decline is not reported, and the decline goes home once', async () => {
@@ -764,6 +774,80 @@ describe('what the credential offer screen is wired to', () => {
       expect(errorCodes()).toEqual([1025])
       expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardDeclined)]])
       expect(propParent().mock.calls).toEqual([home])
+    })
+  })
+
+  describe('with the tour provider', () => {
+    let tour: Tour
+
+    const TourHandle = () => {
+      const current = useTour()
+      useEffect(() => {
+        tour = current
+      })
+      return null
+    }
+
+    const withTours = (seenCredentialOfferTour: boolean) => (
+      <StoreProvider
+        initialState={{
+          ...testDefaultState,
+          tours: { ...testDefaultState.tours, enableTours: true, seenCredentialOfferTour },
+        }}
+      >
+        <TourProvider tours={tours}>
+          <TourHandle />
+          {element()}
+        </TourProvider>
+      </StoreProvider>
+    )
+
+    const mountWithTours = async (seenCredentialOfferTour: boolean) => {
+      setUp({ config: { enableTours: true } })
+      const tree = render(withTours(seenCredentialOfferTour))
+      await settle()
+
+      const loseTheRecord = async () => {
+        current = undefined
+        tree.rerender(withTours(seenCredentialOfferTour))
+        await settle()
+      }
+
+      return { tree, loseTheRecord }
+    }
+
+    const overlayShown = (tree: RenderAPI) => tree.queryByTestId(testIdWithKey('SpotlightOverlay')) !== null
+    const handlers = () => new Set(jest.mocked(CredentialOfferScreen).mock.calls.map(([{ onFailed }]) => onFailed))
+
+    test('the offer tour is stopped when the record goes, and the app goes home once', async () => {
+      const { tree, loseTheRecord } = await mountWithTours(false)
+      expect(tour.currentTour).toBe(BaseTourID.CredentialOfferTour)
+      expect(overlayShown(tree)).toBe(true)
+      // The tour starting gives the screen a new `onFailed`, which must not run anything again.
+      expect(handlers().size).toBeGreaterThan(1)
+      expect(getFormatData).toHaveBeenCalledTimes(1)
+      expect(findInvitation).toHaveBeenCalledTimes(1)
+
+      await loseTheRecord()
+
+      expect(overlayShown(tree)).toBe(false)
+      await expectReportedAndHomeOnce()
+
+      await act(async () => tour.start(BaseTourID.HomeTour))
+
+      await expectReportedAndHomeOnce()
+      expect(getFormatData).toHaveBeenCalledTimes(1)
+    })
+
+    test('another tour is left running when the record goes', async () => {
+      const { tree, loseTheRecord } = await mountWithTours(true)
+      await act(async () => tour.start(BaseTourID.HomeTour))
+      expect(overlayShown(tree)).toBe(true)
+
+      await loseTheRecord()
+
+      expect(overlayShown(tree)).toBe(true)
+      await expectReportedAndHomeOnce()
     })
   })
 

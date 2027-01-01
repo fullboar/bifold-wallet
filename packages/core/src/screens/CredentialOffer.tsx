@@ -109,17 +109,24 @@ const useCredentialOfferServices = (): CredentialOfferServices => {
   )
 }
 
-const useFailureHandler = (goHome: () => void) =>
-  useCallback<CredentialOfferOutcomeActions['onFailed']>(
+const useFailureHandler = (goHome: () => void) => {
+  const { currentTour, stop } = useTour()
+
+  return useCallback<CredentialOfferOutcomeActions['onFailed']>(
     ({ operation, error }) => {
       DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
 
       if (operation === 'load' && error.code === 1035) {
+        // The tour overlay is drawn above the navigator, so it would stay up over Home.
+        if (currentTour === BaseTourID.CredentialOfferTour) {
+          stop()
+        }
         goHome()
       }
     },
-    [goHome]
+    [goHome, currentTour, stop]
   )
+}
 
 const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentialId }) => {
   const { agent } = useAppAgent()
