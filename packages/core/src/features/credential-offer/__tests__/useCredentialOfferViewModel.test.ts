@@ -483,7 +483,7 @@ describe('useCredentialOfferViewModel', () => {
       expectNoOutcome()
     })
 
-    test('reports a rejected declineOffer once as 1025, stays open, and tells the issuer nothing', async () => {
+    test('reports a rejected declineOffer once as 1025, closes the confirmation, and tells the issuer nothing', async () => {
       services.findConnection.mockResolvedValue(contact)
       services.declineOffer.mockRejectedValue(new Error('declineOffer failed'))
       const hook = await mount()
@@ -496,19 +496,37 @@ describe('useCredentialOfferViewModel', () => {
       expect(services.declineOffer.mock.calls).toEqual([['offer']])
       expect(services.findConnection).not.toHaveBeenCalled()
       expect(services.sendProblemReport).not.toHaveBeenCalled()
-      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
     })
 
     test('declines and reports on a retry after a failure', async () => {
       services.declineOffer.mockRejectedValueOnce(new Error('decline failed'))
       const hook = await mount()
       await decline(hook)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
 
+      toggleDecline(hook)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
       await confirmDecline(hook)
 
       expect(services.declineOffer).toHaveBeenCalledTimes(2)
       expect(onDeclined.mock.calls).toEqual([[result]])
       expect(onFailed).toHaveBeenCalledTimes(1)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+    })
+
+    test('has closed the confirmation even when onFailed throws', async () => {
+      services.declineOffer.mockRejectedValue(new Error('decline failed'))
+      onFailed.mockImplementation(() => {
+        throw new Error('bug in the app')
+      })
+      const hook = await mount()
+      toggleDecline(hook)
+
+      await act(async () => {
+        await expect(hook.result.current.handleConfirmDecline()).rejects.toThrow('bug in the app')
+      })
+
       expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
     })
 
@@ -694,9 +712,11 @@ describe('useCredentialOfferViewModel', () => {
     })
 
     test.each([
-      ['cancelled', [false]],
-      ['cancelled and opened again', [false, true]],
-    ])('is closed after the decline when it was %s during it', async (_, visibleAfterEachPress) => {
+      ['cancelled', 'resolves', [false]],
+      ['cancelled and opened again', 'resolves', [false, true]],
+      ['cancelled', 'rejects', [false]],
+      ['cancelled and opened again', 'rejects', [false, true]],
+    ] as const)('is closed when it was %s during a decline that %s', async (_, outcome, visibleAfterEachPress) => {
       const call = deferred()
       services.declineOffer.mockReturnValue(call.promise)
       const hook = await mount()
@@ -709,12 +729,22 @@ describe('useCredentialOfferViewModel', () => {
       }
       expect(onDeclined).not.toHaveBeenCalled()
       await act(async () => {
-        call.resolve()
+        if (outcome === 'resolves') {
+          call.resolve()
+        } else {
+          call.reject(new Error('decline failed'))
+        }
         await running
       })
 
       expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
-      expect(onDeclined).toHaveBeenCalledTimes(1)
+      if (outcome === 'resolves') {
+        expect(onDeclined).toHaveBeenCalledTimes(1)
+        expect(onFailed).not.toHaveBeenCalled()
+      } else {
+        expectOneFailure('decline', 'decline failed')
+        expectNoOutcome()
+      }
     })
 
     test('has closed by the time onDeclined runs, and does not report a throwing one as a failure', async () => {
