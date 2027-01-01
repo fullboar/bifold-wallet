@@ -74,15 +74,10 @@ const deriveShown = (shown: ShownResult | undefined) => {
 
 const logReplacedFailure = (
   result: LookupResult | undefined,
-  isShared: boolean,
   handledFailures: WeakSet<LookupResult>,
   logger: BifoldLogger
 ) => {
-  // The newest run reports a failure of the lookup it shares with this one.
-  if (!result?.isFailed || isShared) {
-    return
-  }
-  if (!handledFailures.has(result)) {
+  if (result?.isFailed && !handledFailures.has(result)) {
     handledFailures.add(result)
     logger.warn('[ProofRequest] Ignored a failed credential lookup that a newer one replaced', {
       errorName: errorName(result.thrown),
@@ -116,16 +111,15 @@ const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onF
     [proof, walletCredentials, getCredentialsForRequest]
   )
   // Not an effect cleanup: a load still running when the feature is removed must still report its failure.
-  const latestRun = useRef({ lookup })
+  const latestLookup = useRef(lookup)
 
   useEffect(() => {
     setLoading(true)
-    const run = { lookup }
-    latestRun.current = run
+    latestLookup.current = lookup
     const showResult = async () => {
       const result = await lookup
-      if (run !== latestRun.current) {
-        logReplacedFailure(result, lookup === latestRun.current.lookup, reportedFailures.current, logger)
+      if (lookup !== latestLookup.current) {
+        logReplacedFailure(result, reportedFailures.current, logger)
         return
       }
       setLoading(false)
