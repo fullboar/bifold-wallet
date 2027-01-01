@@ -210,7 +210,7 @@ const NotificationListItem: React.FC<NotificationListItemProps> = ({
         await agent.modules.didcomm.credentials.declineOffer({ credentialExchangeRecordId: credentialId })
       }
     } catch (err: unknown) {
-      const error = new BifoldError(t('Error.Title1028'), t('Error.Message1028'), (err as Error)?.message ?? err, 1028)
+      const error = new BifoldError(t('Error.Title1025'), t('Error.Message1025'), (err as Error)?.message ?? err, 1025)
       DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
     }
 

@@ -1,5 +1,12 @@
 import { useAgent } from '@bifold/react-hooks'
-import { DidCommCredentialExchangeRecord, DidCommCredentialRole, DidCommCredentialState } from '@credo-ts/didcomm'
+import {
+  DidCommCredentialExchangeRecord,
+  DidCommCredentialRole,
+  DidCommCredentialState,
+  DidCommProofExchangeRecord,
+  DidCommProofRole,
+  DidCommProofState,
+} from '@credo-ts/didcomm'
 import { AnonCredsCredentialMetadataKey } from '@credo-ts/anoncreds'
 import { useNavigation } from '@react-navigation/native'
 import { render, RenderAPI } from '@testing-library/react-native'
@@ -111,7 +118,7 @@ describe('declining a credential offer from its notification', () => {
     })
   })
 
-  test.each(agentShapes)('%s: a failed decline reports error 1028 once', async (shape) => {
+  test.each(agentShapes)('%s: a failed decline reports error 1025 once', async (shape) => {
     const { didcomm, topLevel } = setUpAgent(shape)
     didcomm.declineOffer.mockImplementation(async (options: { credentialExchangeRecordId: string }) => {
       expectKnownOffer(options.credentialExchangeRecordId)
@@ -124,14 +131,62 @@ describe('declining a credential offer from its notification', () => {
     await expectNowAndLater(() => {
       expect(raised.errors).toHaveLength(1)
       expect(raised.errors[0]).toMatchObject({
-        code: 1028,
-        title: 'Error.Title1028',
-        description: 'Error.Message1028',
+        code: 1025,
+        title: 'Error.Title1025',
+        description: 'Error.Message1025',
         message: 'decline failed',
       })
       expect(didcomm.declineOffer.mock.calls).toStrictEqual([[{ credentialExchangeRecordId: 'offer-being-declined' }]])
       expectNeverCalled(topLevel)
       expectDialogClosed(tree)
+    })
+  })
+})
+
+describe('declining a proof request from its notification', () => {
+  let raised: ReturnType<typeof collectErrors>
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.useFakeTimers()
+    raised = collectErrors()
+  })
+
+  afterEach(() => {
+    raised.stop()
+    jest.useRealTimers()
+  })
+
+  test('a failed decline reports error 1028 once', async () => {
+    const declineRequest = jest.mocked(sharedAgent.agent!.modules.didcomm.proofs.declineRequest)
+    declineRequest.mockRejectedValueOnce(new Error('decline failed'))
+    const proofRequest = new DidCommProofExchangeRecord({
+      id: 'proof-being-declined',
+      threadId: 'proof-being-declined-thread',
+      state: DidCommProofState.RequestReceived,
+      role: DidCommProofRole.Prover,
+      protocolVersion: 'v2',
+    })
+    const tree = render(
+      <BasicAppContext>
+        <NotificationListItem notificationType={NotificationType.ProofRequest} notification={proofRequest} />
+      </BasicAppContext>
+    )
+    await settle()
+    await press(tree, 'DismissProofRecord')
+
+    await press(tree, 'ConfirmDeclineButton')
+
+    await expectNowAndLater(() => {
+      expect(raised.errors).toHaveLength(1)
+      expect(raised.errors[0]).toMatchObject({
+        code: 1028,
+        title: 'Error.Title1028',
+        description: 'Error.Message1028',
+        message: 'decline failed',
+      })
+      expect(declineRequest.mock.calls).toStrictEqual([[{ proofRecordId: 'proof-being-declined' }]])
+      expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
     })
   })
 })
