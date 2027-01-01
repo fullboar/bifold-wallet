@@ -2,6 +2,13 @@ import { BifoldAgent } from '../../utils/agent'
 
 import { ProofRequestServices } from './useProofRequestViewModel'
 
+const findInvitationWith =
+  (agent: BifoldAgent): ProofRequestServices['findInvitation'] =>
+  async (receivedInvitationId) => {
+    const found = await agent?.modules?.didcomm?.oob?.findByReceivedInvitationId?.(receivedInvitationId)
+    return found ? { label: found.outOfBandInvitation?.label } : undefined
+  }
+
 /** Call inside `useMemo`: each call returns new functions, and the feature starts work again when one changes. */
 export const createProofRequestServices = (
   agent: BifoldAgent
@@ -16,8 +23,5 @@ export const createProofRequestServices = (
   deleteConnection: (connectionId) => agent.modules.didcomm.connections.deleteById(connectionId),
   findGoalCode: async (outOfBandId) =>
     (await agent.modules.didcomm.oob.findById(outOfBandId))?.outOfBandInvitation?.goalCode,
-  findInvitation: async (receivedInvitationId) => {
-    const found = await agent?.modules?.didcomm?.oob?.findByReceivedInvitationId?.(receivedInvitationId)
-    return found ? { label: found.outOfBandInvitation?.label } : undefined
-  },
+  findInvitation: findInvitationWith(agent),
 })

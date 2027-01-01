@@ -7,9 +7,23 @@ const connections = { getAll: jest.fn() }
 const agent = { modules: { didcomm: { oob, connections } } } as unknown as BifoldAgent
 const agentCalls = () => [oob.findById, connections.getAll].flatMap((call) => call.mock.calls)
 
-const operations: [string, (services: ConnectionServices) => Promise<unknown>, object, jest.Mock, unknown[]][] = [
-  ['findOutOfBandRecord', (s) => s.findOutOfBandRecord('the-invitation'), oob, oob.findById, ['the-invitation']],
-  ['listConnections', (s) => s.listConnections(), connections, connections.getAll, []],
+type Operation = {
+  name: string
+  run: (services: ConnectionServices) => Promise<unknown>
+  owner: object
+  call: jest.Mock
+  args: unknown[]
+}
+
+const operations: Operation[] = [
+  {
+    name: 'findOutOfBandRecord',
+    run: (s) => s.findOutOfBandRecord('the-invitation'),
+    owner: oob,
+    call: oob.findById,
+    args: ['the-invitation'],
+  },
+  { name: 'listConnections', run: (s) => s.listConnections(), owner: connections, call: connections.getAll, args: [] },
 ]
 
 describe('createConnectionServices', () => {
@@ -25,7 +39,7 @@ describe('createConnectionServices', () => {
     expect(() => createConnectionServices(untouchable)).not.toThrow()
   })
 
-  test.each(operations)('%s asks the agent and gives its answer', async (_, run, owner, call, args) => {
+  test.each(operations)('$name asks the agent and gives its answer', async ({ run, owner, call, args }) => {
     const answer = {}
     call.mockResolvedValue(answer)
 
@@ -36,7 +50,7 @@ describe('createConnectionServices', () => {
     expect(agentCalls()).toHaveLength(1)
   })
 
-  test.each(operations)('%s passes a rejection on', async (_, run, __, call) => {
+  test.each(operations)('$name passes a rejection on', async ({ run, call }) => {
     const error = new Error('agent')
     call.mockRejectedValue(error)
 

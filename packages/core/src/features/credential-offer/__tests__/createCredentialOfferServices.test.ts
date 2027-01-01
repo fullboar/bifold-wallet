@@ -25,30 +25,50 @@ const offerIds = { schema_id: 'offered-schema', cred_def_id: 'offered-cred-def' 
 
 type Services = ReturnType<typeof createCredentialOfferServices>
 
-const operations: [string, (services: Services) => Promise<unknown>, object, jest.Mock, unknown[]][] = [
-  [
-    'acceptOffer',
-    (s) => s.acceptOffer('offer-id'),
-    credentials,
-    credentials.acceptOffer,
-    [{ credentialExchangeRecordId: 'offer-id' }],
-  ],
-  [
-    'declineOffer',
-    (s) => s.declineOffer('offer-id'),
-    credentials,
-    credentials.declineOffer,
-    [{ credentialExchangeRecordId: 'offer-id' }],
-  ],
-  [
-    'sendProblemReport',
-    (s) => s.sendProblemReport('offer-id', 'why'),
-    credentials,
-    credentials.sendProblemReport,
-    [{ credentialExchangeRecordId: 'offer-id', description: 'why' }],
-  ],
-  ['findConnection', (s) => s.findConnection('connection-id'), connections, connections.findById, ['connection-id']],
-  ['getOfferFormatData', (s) => s.getOfferFormatData('offer-id'), credentials, credentials.getFormatData, ['offer-id']],
+type Operation = {
+  name: string
+  run: (services: Services) => Promise<unknown>
+  owner: object
+  call: jest.Mock
+  args: unknown[]
+}
+
+const operations: Operation[] = [
+  {
+    name: 'acceptOffer',
+    run: (s) => s.acceptOffer('offer-id'),
+    owner: credentials,
+    call: credentials.acceptOffer,
+    args: [{ credentialExchangeRecordId: 'offer-id' }],
+  },
+  {
+    name: 'declineOffer',
+    run: (s) => s.declineOffer('offer-id'),
+    owner: credentials,
+    call: credentials.declineOffer,
+    args: [{ credentialExchangeRecordId: 'offer-id' }],
+  },
+  {
+    name: 'sendProblemReport',
+    run: (s) => s.sendProblemReport('offer-id', 'why'),
+    owner: credentials,
+    call: credentials.sendProblemReport,
+    args: [{ credentialExchangeRecordId: 'offer-id', description: 'why' }],
+  },
+  {
+    name: 'findConnection',
+    run: (s) => s.findConnection('connection-id'),
+    owner: connections,
+    call: connections.findById,
+    args: ['connection-id'],
+  },
+  {
+    name: 'getOfferFormatData',
+    run: (s) => s.getOfferFormatData('offer-id'),
+    owner: credentials,
+    call: credentials.getFormatData,
+    args: ['offer-id'],
+  },
 ]
 
 const build = () => createCredentialOfferServices(agent, logger)
@@ -66,7 +86,7 @@ describe('createCredentialOfferServices', () => {
     expect(() => createCredentialOfferServices(untouchable, logger)).not.toThrow()
   })
 
-  test.each(operations)('%s asks the agent and gives its answer', async (_, run, owner, call, args) => {
+  test.each(operations)('$name asks the agent and gives its answer', async ({ run, owner, call, args }) => {
     const answer = {}
     call.mockResolvedValue(answer)
 
@@ -77,7 +97,7 @@ describe('createCredentialOfferServices', () => {
     expect(agentCalls()).toHaveLength(1)
   })
 
-  test.each(operations)('%s passes a rejection on', async (_, run, __, call) => {
+  test.each(operations)('$name passes a rejection on', async ({ run, call }) => {
     const error = new Error('agent')
     call.mockRejectedValue(error)
 
