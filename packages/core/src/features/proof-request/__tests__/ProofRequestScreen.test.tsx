@@ -286,18 +286,27 @@ describe('ProofRequestScreen', () => {
     expect(decline.props.buttonType).toBe(buttonType)
   })
 
-  test('warns about sensitive information and shows the connection alert only when asked', () => {
-    const plain = render(screen())
-    expect(plain.queryByText('ProofRequest.SensitiveInformation')).toBeNull()
-    expect(plain.queryByTestId('alert')).toBeNull()
-    given({ hasSensitiveAttributes: true, showsConnectionAlert: true })
+  test.each([
+    { hasSensitiveAttributes: false, showsConnectionAlert: false },
+    { hasSensitiveAttributes: true, showsConnectionAlert: false },
+    { hasSensitiveAttributes: false, showsConnectionAlert: true },
+    { hasSensitiveAttributes: true, showsConnectionAlert: true },
+  ])(
+    'warns about sensitive information: $hasSensitiveAttributes, shows the connection alert: $showsConnectionAlert',
+    ({ hasSensitiveAttributes, showsConnectionAlert }) => {
+      given({ hasSensitiveAttributes, showsConnectionAlert })
 
-    const tree = render(screen())
+      const tree = render(screen())
 
-    expect(tree.getByText('ProofRequest.SensitiveInformation')).toBeTruthy()
-    expect(tree.UNSAFE_getByType(InfoTextBox).props.type).toBe(InfoBoxType.Warn)
-    expect(tree.getByTestId('alert')).toHaveTextContent('Faber College')
-  })
+      expect(tree.queryByText('ProofRequest.SensitiveInformation') !== null).toBe(hasSensitiveAttributes)
+      expect(tree.UNSAFE_queryAllByType(InfoTextBox).map((box) => box.props.type)).toEqual(
+        hasSensitiveAttributes ? [InfoBoxType.Warn] : []
+      )
+      expect(tree.queryAllByTestId('alert').map((alert) => alert.props.children)).toEqual(
+        showsConnectionAlert ? ['Faber College'] : []
+      )
+    }
+  )
 
   test.each([
     { key: 'Share', state: {}, handler: 'handleShare' },
