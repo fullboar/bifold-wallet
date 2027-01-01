@@ -32,7 +32,7 @@ export type ConnectionActions = {
 export type ConnectionServices = {
   /** Resolves with nothing when there is none. A new one each render keeps asking without end, so keep it stable. */
   findOutOfBandRecord: (outOfBandId: string) => Promise<DidCommOutOfBandRecord | null | undefined>
-  /** A new one each render keeps asking the agent without end, so keep it stable. */
+  /** A new one each render keeps asking the agent without end and holds a reused connection back, so keep it stable. */
   listConnections: () => Promise<DidCommConnectionRecord[]>
 }
 
@@ -504,21 +504,21 @@ const useInvitationDecision = (
 type AgentQuery = Pick<ConnectionViewModelArgs, 'oobRecordId' | 'notifications'> & {
   isConnecting: boolean
   oobRecord?: DidCommOutOfBandRecord
-  connection?: DidCommConnectionRecord
+  isCreatedConnection: boolean
   listConnections: ConnectionServices['listConnections']
   logger: BifoldLogger
 }
 
 // The hook may not list a new connection yet, so the agent is asked too.
 const useAgentQuery = (
-  { isConnecting, oobRecordId, oobRecord, connection, notifications, listConnections, logger }: AgentQuery,
+  { isConnecting, oobRecordId, oobRecord, isCreatedConnection, notifications, listConnections, logger }: AgentQuery,
   storeAnswer: (answer: AgentAnswer) => void
 ) => {
   const asked = useRef(0)
   const answered = useRef(0)
 
   useEffect(() => {
-    if (!isConnecting || !oobRecordId || connection) {
+    if (!isConnecting || !oobRecordId || isCreatedConnection) {
       return
     }
 
@@ -549,8 +549,14 @@ const useAgentQuery = (
 
     query()
     // A change to the list or the invitation is a reason to ask again.
-  }, [isConnecting, oobRecordId, oobRecord, connection, notifications, listConnections, logger, storeAnswer])
+  }, [isConnecting, oobRecordId, oobRecord, isCreatedConnection, notifications, listConnections, logger, storeAnswer])
 }
+
+// The record keeps the reused id after a failed reuse, so a reused connection waits for the agent.
+const getUsableConnection = (
+  { connection, isCreatedConnection }: ReturnType<typeof useInvitationConnection>,
+  isAgentSettled: boolean
+) => (isCreatedConnection || isAgentSettled ? connection : undefined)
 
 type MatchSources = {
   oobRecord?: DidCommOutOfBandRecord
@@ -625,8 +631,9 @@ export const useConnectionViewModel = ({
   const [state, dispatch] = useReducer(merge, initialState)
   const { agentConnections, isAgentSettled, storeAnswer } = useAgentAnswer(oobRecordId, listConnections)
   const known = useInvitationConnection(oobRecordId, oobRecord?.reuseConnectionId, agentConnections)
-  const { connection } = known
-  const item = findScannedItem({ oobRecord, invitation, notifications, isAgentSettled, ...known })
+  const { isCreatedConnection } = known
+  const connection = getUsableConnection(known, isAgentSettled)
+  const item = findScannedItem({ oobRecord, invitation, notifications, isAgentSettled, ...known, connection })
   const { isConnecting } = state
 
   useOpenedWithId({ proofId, credentialId, onProofRequestReady, onOfferReady }, dispatch)
@@ -646,13 +653,13 @@ export const useConnectionViewModel = ({
     dispatch
   )
   useAgentQuery(
-    { isConnecting, oobRecordId, oobRecord, connection, notifications, listConnections, logger },
+    { isConnecting, oobRecordId, oobRecord, isCreatedConnection, notifications, listConnections, logger },
     storeAnswer
   )
 
   const handlers = useLoadingHandlers(
     {
-      connectionId: connection?.id,
+      connectionId: known.connection?.id,
       goalCode: oobRecord?.outOfBandInvitation?.goalCode,
     },
     { onCancelled, onTimedOut },

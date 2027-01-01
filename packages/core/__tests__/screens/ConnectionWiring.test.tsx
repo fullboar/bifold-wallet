@@ -801,6 +801,97 @@ describe('Connection screen wiring', () => {
     expect(parent.dispatch.mock.calls).toEqual([[{ type: 'RESET', payload: chat }]])
   })
 
+  describe('a reused connection', () => {
+    const earlier = connectionFor(OFFER)
+    const reusing = async () => ({
+      createdAt: RECEIVED,
+      reuseConnectionId: earlier.id,
+      outOfBandInvitation: {},
+      getTags: () => ({}),
+    })
+    const chatWith = (connectionId: string) => ({
+      type: 'RESET',
+      payload: { ...chat, routes: [chat.routes[0], { name: Screens.Chat, params: { connectionId } }] },
+    })
+
+    beforeEach(() => {
+      jest.mocked(useConnections).mockReturnValue({ records: [earlier] } as unknown as typeof listed)
+      findOob.mockImplementation(reusing as unknown as typeof findById)
+    })
+
+    test('opens chat with the new connection when reusing one failed and the agent answers last', async () => {
+      const resolveChecks = hold(getAll, () => [earlier, connectionFor(NO_GOAL)])
+      open({ oobRecordId: NO_GOAL }, { history: true })
+      await settle()
+
+      expect(parent.dispatch).not.toHaveBeenCalled()
+
+      await resolveChecks()
+
+      expect(parent.dispatch.mock.calls).toEqual([[chatWith(connectionFor(NO_GOAL).id)]])
+    })
+
+    test('opens chat with the new connection when reusing one failed and the agent answers first', async () => {
+      getAll.mockReturnValue(Promise.resolve([earlier, connectionFor(NO_GOAL)]) as any)
+      const resolveLookups = hold(findOob, reusing)
+      open({ oobRecordId: NO_GOAL }, { history: true })
+      await settle()
+
+      expect(getAll).toHaveBeenCalled()
+      expect(parent.dispatch).not.toHaveBeenCalled()
+
+      await resolveLookups()
+
+      expect(parent.dispatch.mock.calls).toEqual([[chatWith(connectionFor(NO_GOAL).id)]])
+    })
+
+    test.each([
+      ['answers', () => Promise.resolve([earlier])],
+      ['fails', () => Promise.reject(new Error('no agent'))],
+    ])('opens chat with the reused connection once the agent %s, and writes its history', async (_, respond) => {
+      const pending: Array<() => void> = []
+      getAll.mockImplementation((() => new Promise((resolve) => pending.push(() => resolve(respond())))) as any)
+      open({ oobRecordId: 'reused' }, { history: true })
+      await settle()
+
+      expect(trace).toEqual([])
+
+      await act(async () => pending.forEach((release) => release()))
+
+      expect(parent.dispatch.mock.calls).toEqual([[chatWith(earlier.id)]])
+      expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)]])
+    })
+
+    test('cancel before the agent answers goes home and writes the reused connection to history', async () => {
+      hold(getAll, () => [earlier])
+      const { tree } = open({ oobRecordId: 'reused' }, { history: true })
+      await settle()
+
+      await cancel(tree)
+
+      expect(trace).toEqual(['home', 'history'])
+      expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)]])
+    })
+
+    test('a timeout redirect before the agent answers goes home, and the late answer opens nothing', async () => {
+      const resolveChecks = hold(getAll, () => [earlier, connectionFor(NO_GOAL)])
+      open({ oobRecordId: 'reused' }, { config: REDIRECT, history: true })
+      // The invitation is looked up before the timer runs out, so that a reused connection is waiting.
+      await settle()
+
+      expect(trace).toEqual([])
+
+      await settle(10_000)
+
+      expect(trace).toEqual(['home', 'history'])
+
+      await resolveChecks()
+
+      expect(trace).toEqual(['home', 'history'])
+      expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)]])
+    })
+  })
+
   test.each([
     ['proof a-proof', { proofId: 'a-proof' }],
     ['offer an-offer', { credentialId: 'an-offer' }],
