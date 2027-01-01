@@ -230,11 +230,10 @@ export const hasFlaggedAttribute = (attributes: Attribute[] | undefined, overlay
 export enum SensitiveCheck {
   Flagged = 'flagged',
   NotFlagged = 'not-flagged',
-  /** The lookup failed or the bundle couldn't be read, so there is no answer. */
   CouldNotCheck = 'could-not-check',
 }
 
-// A check that couldn't run never clears a warning: with no flag, the previous answer stands.
+// An incomplete check can't rule out a sensitive attribute, so it must not clear a warning.
 export const getSensitiveWarning = (checks: SensitiveCheck[], previous: boolean): boolean => {
   if (checks.includes(SensitiveCheck.Flagged)) {
     return true
