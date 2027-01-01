@@ -1,9 +1,4 @@
 import { useCredentialById } from '@bifold/react-hooks'
-import {
-  DidCommCredentialExchangeRecord,
-  DidCommCredentialPreviewAttribute,
-  DidCommCredentialPreviewAttributeOptions,
-} from '@credo-ts/didcomm'
 import { useIsFocused } from '@react-navigation/native'
 import React, { useCallback, useEffect, useMemo } from 'react'
 import { DeviceEventEmitter } from 'react-native'
@@ -15,6 +10,7 @@ import { useNetwork } from '../contexts/network'
 import { DispatchAction } from '../contexts/reducers/store'
 import { useStore } from '../contexts/store'
 import { useTour } from '../contexts/tour/tour-context'
+import { createCredentialOfferServices } from '../features/credential-offer/createCredentialOfferServices'
 import CredentialOfferScreen from '../features/credential-offer/CredentialOfferScreen'
 import {
   CredentialOfferOutcomeActions,
@@ -26,7 +22,6 @@ import { isTourDue } from '../state/tours/rules'
 import { Screens, TabStacks } from '../types/navigators'
 import { BaseTourID } from '../types/tour'
 import { useAppAgent } from '../utils/agent'
-import { ensureCredentialMetadata } from '../utils/credential'
 
 import { useCredentialOfferAcceptNavigation } from './CredentialOfferAccept'
 
@@ -35,78 +30,17 @@ type CredentialOfferProps = {
   credentialId: string
 }
 
-// Writes to the record the provider holds, where the credential card and the proof request read it, until #124.
-const setOfferAttributes = (
-  credential: DidCommCredentialExchangeRecord,
-  attributes: DidCommCredentialPreviewAttributeOptions[]
-) => {
-  credential.credentialAttributes = attributes.map((item) => new DidCommCredentialPreviewAttribute(item))
-}
-
 const useCredentialOfferServices = (): CredentialOfferServices => {
   const { agent } = useAppAgent()
   const [bundleResolver, logger] = useServices([TOKENS.UTIL_OCA_RESOLVER, TOKENS.UTIL_LOGGER])
 
-  const acceptOffer = useCallback(
-    (credentialExchangeRecordId: string) =>
-      agent.modules.didcomm.credentials.acceptOffer({ credentialExchangeRecordId }),
-    [agent]
-  )
-  const declineOffer = useCallback(
-    (credentialExchangeRecordId: string) =>
-      agent.modules.didcomm.credentials.declineOffer({ credentialExchangeRecordId }),
-    [agent]
-  )
-  const sendProblemReport = useCallback(
-    (credentialExchangeRecordId: string, description: string) =>
-      agent.modules.didcomm.credentials.sendProblemReport({ credentialExchangeRecordId, description }),
-    [agent]
-  )
-  const findConnection = useCallback(
-    (connectionId: string) => agent.modules.didcomm.connections.findById(connectionId),
-    [agent]
-  )
-  const getOfferFormatData = useCallback(
-    (credentialExchangeRecordId: string) => agent.modules.didcomm.credentials.getFormatData(credentialExchangeRecordId),
-    [agent]
-  )
-  const fillCredentialMetadata = useCallback<CredentialOfferServices['fillCredentialMetadata']>(
-    (credential, offerIds) => ensureCredentialMetadata(credential, agent, offerIds, logger),
-    [agent, logger]
-  )
+  const agentServices = useMemo(() => createCredentialOfferServices(agent, logger), [agent, logger])
   const resolveOcaBundle = useCallback<CredentialOfferServices['resolveOcaBundle']>(
     (params) => bundleResolver.resolveAllBundles(params),
     [bundleResolver]
   )
-  const findGoalCode = useCallback(
-    async (outOfBandId: string) =>
-      (await agent.modules.didcomm.oob.findById(outOfBandId))?.outOfBandInvitation?.goalCode,
-    [agent]
-  )
 
-  return useMemo(
-    () => ({
-      acceptOffer,
-      declineOffer,
-      sendProblemReport,
-      findConnection,
-      getOfferFormatData,
-      fillCredentialMetadata,
-      setOfferAttributes,
-      resolveOcaBundle,
-      findGoalCode,
-    }),
-    [
-      acceptOffer,
-      declineOffer,
-      sendProblemReport,
-      findConnection,
-      getOfferFormatData,
-      fillCredentialMetadata,
-      resolveOcaBundle,
-      findGoalCode,
-    ]
-  )
+  return useMemo(() => ({ ...agentServices, resolveOcaBundle }), [agentServices, resolveOcaBundle])
 }
 
 const useFailureHandler = (goHome: () => void) => {

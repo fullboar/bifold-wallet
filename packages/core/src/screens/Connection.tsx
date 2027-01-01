@@ -10,6 +10,7 @@ import CredentialOffer from './CredentialOffer'
 
 import { useServices, TOKENS } from '../container-api'
 import ConnectionView from '../features/connection/ConnectionView'
+import { createConnectionServices } from '../features/connection/createConnectionServices'
 import {
   ConnectionActions,
   ConnectionInfo,
@@ -80,10 +81,7 @@ const styles = StyleSheet.create({
 const useConnectionServices = (): ConnectionServices => {
   const { agent } = useAppAgent()
 
-  const findOutOfBandRecord = useCallback((id: string) => agent.modules.didcomm.oob.findById(id), [agent])
-  const listConnections = useCallback(() => agent.modules.didcomm.connections.getAll(), [agent])
-
-  return useMemo(() => ({ findOutOfBandRecord, listConnections }), [findOutOfBandRecord, listConnections])
+  return useMemo(() => createConnectionServices(agent), [agent])
 }
 
 const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
