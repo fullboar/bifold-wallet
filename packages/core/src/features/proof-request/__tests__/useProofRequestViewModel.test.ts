@@ -1179,7 +1179,6 @@ describe('useProofRequestViewModel', () => {
       expect(callbacks.onDeclined.mock.calls).toEqual([[{ proofId: 'proof-id' }]])
     })
 
-    // The loading view's Cancel is this handler, and it never opened the confirmation.
     test('leaves a closed confirmation closed after declining', async () => {
       const hook = await mount()
 
