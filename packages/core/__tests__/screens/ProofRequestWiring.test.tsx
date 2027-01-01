@@ -11,6 +11,7 @@ import {
   DidCommProofRole,
   DidCommProofState,
 } from '@credo-ts/didcomm'
+import * as ReactNavigation from '@react-navigation/native'
 import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, RenderAPI, within } from '@testing-library/react-native'
 import lodash from 'lodash'
@@ -22,6 +23,7 @@ import { TOKENS } from '../../src/container-api'
 import { MainContainer } from '../../src/container-impl'
 import { AnimatedComponentsProvider } from '../../src/contexts/animated-components'
 import { StoreContext } from '../../src/contexts/store'
+import * as ProofRequestScreenModule from '../../src/features/proof-request/ProofRequestScreen'
 import { HistoryCardType } from '../../src/modules/history/types'
 import ProofRequest from '../../src/screens/ProofRequest'
 import { AttestationEventTypes } from '../../src/types/attestation'
@@ -760,5 +762,216 @@ describe('what the proof request screen is wired to', () => {
 
     expect(errors.errors).toHaveLength(0)
     consoleError.mockRestore()
+  })
+
+  test('a request ended elsewhere goes home only once, however the record changes afterwards', async () => {
+    const tree = await mount()
+
+    await showRecord(tree, proofRecord({ state: DidCommProofState.Declined }))
+    await showRecord(tree, proofRecord({ state: DidCommProofState.Declined }))
+    await showRecord(tree, proofRecord({ state: DidCommProofState.Abandoned }))
+
+    expectWentHome('prop')
+  })
+
+  test('Done while the cancel is still running goes home through the parent of the navigation hook', async () => {
+    const decline = deferred<never>()
+    declineRequest.mockReturnValue(decline.promise)
+    request(unanswerable)
+    const tree = await mount()
+    await press(tree, 'Cancel')
+
+    await press(tree, 'Done')
+
+    expectWentHome('hook')
+    decline.resolve(undefined as never)
+    await settle()
+    expectWentHome('hook')
+  })
+
+  test.each([
+    {
+      outcome: 'a share',
+      call: acceptRequest,
+      start: (tree: RenderAPI) => press(tree, 'Share'),
+      later: DidCommProofState.PresentationSent,
+      failure: undefined,
+      type: HistoryCardType.InformationSent,
+    },
+    {
+      outcome: 'a decline',
+      call: declineRequest,
+      start: confirmDecline,
+      later: DidCommProofState.Declined,
+      failure: undefined,
+      type: HistoryCardType.InformationNotSent,
+    },
+    {
+      outcome: 'a failed decline',
+      call: declineRequest,
+      start: confirmDecline,
+      later: DidCommProofState.Declined,
+      failure: new Error('decline failed'),
+      type: HistoryCardType.InformationNotSent,
+    },
+  ])(
+    '$outcome is written to history with the record and name held at the press',
+    async ({ call, start, later, failure, type }) => {
+      let finish!: () => void
+      call.mockReturnValue(
+        new Promise<never>((resolve, reject) => {
+          finish = () => (failure ? reject(failure) : resolve(undefined as never))
+        })
+      )
+      const tree = await mount()
+      await start(tree)
+
+      state = {
+        ...testDefaultState,
+        preferences: { ...testDefaultState.preferences, alternateContactNames: { [connection.id]: 'Renamed since' } },
+      }
+      await showRecord(tree, proofRecord({ state: later, createdAt: new Date('2024-01-02T03:04:05.000Z') }))
+      expect(saveHistory).not.toHaveBeenCalled()
+      finish()
+      await settle()
+
+      expect(saveHistory.mock.calls).toStrictEqual([[historyRecord(type)]])
+    }
+  )
+
+  describe('the question it asks the credential picker', () => {
+    const second = { ...library, credentialId: 'second-library-credential' }
+    const secondMatch = {
+      credentialId: second.credentialId,
+      revealed: true,
+      credentialInfo: { ...second, attributes: { reading_level: 'shelf-two' } },
+    }
+
+    let isFocused: boolean
+    let focus: jest.SpyInstance
+
+    const secondCard = () => {
+      const record = new DidCommCredentialExchangeRecord({
+        role: DidCommCredentialRole.Holder,
+        threadId: 'second-library-thread',
+        state: DidCommCredentialState.Done,
+        protocolVersion: 'v2',
+        credentials: [{ credentialRecordType: 'anoncreds', credentialRecordId: second.credentialId }],
+      })
+      record.metadata.add('_anoncreds/credential', {
+        schemaId: second.schemaId,
+        credentialDefinitionId: second.credentialDefinitionId,
+      })
+
+      return record
+    }
+
+    const setFocus = async (tree: RenderAPI, value: boolean) => {
+      isFocused = value
+      tree.rerender(element())
+      await settle()
+    }
+
+    /** Presses "Change credential" and returns the setter the picker route was given. */
+    const askPicker = async (tree: RenderAPI): Promise<(credentialId: string) => void> => {
+      await press(tree, 'ChangeCredential')
+      return lodash.last(jest.mocked(propParentNavigate()).mock.calls as any[])[1].params.onCredChange
+    }
+
+    const answer = async (onCredChange: (credentialId: string) => void, credentialId: string) => {
+      await act(async () => onCredChange(credentialId))
+      await settle()
+    }
+
+    const expectShown = (tree: RenderAPI, value: 'shelf-nine' | 'shelf-two') => {
+      expect(tree.getByText(value)).toBeTruthy()
+      expect(tree.queryByText(value === 'shelf-nine' ? 'shelf-two' : 'shelf-nine')).toBeNull()
+    }
+
+    beforeEach(() => {
+      isFocused = true
+      focus = jest.spyOn(ReactNavigation, 'useIsFocused').mockImplementation(() => isFocused)
+      holding([libraryCard(), secondCard()])
+      request({ attributes: { level: [levelMatch, secondMatch] }, predicates: {} })
+    })
+
+    afterEach(() => {
+      focus.mockRestore()
+    })
+
+    test('a choice made while the screen is away swaps the credential', async () => {
+      const tree = await mount()
+      expectShown(tree, 'shelf-nine')
+      const onCredChange = await askPicker(tree)
+      await setFocus(tree, false)
+
+      await answer(onCredChange, second.credentialId)
+      await setFocus(tree, true)
+
+      expectShown(tree, 'shelf-two')
+    })
+
+    test('coming back without a choice closes it, and a later reply from that picker changes nothing', async () => {
+      const tree = await mount()
+      const onCredChange = await askPicker(tree)
+      await setFocus(tree, false)
+      await setFocus(tree, true)
+
+      await answer(onCredChange, second.credentialId)
+
+      expectShown(tree, 'shelf-nine')
+    })
+
+    test('stays open through renders while the screen never loses focus', async () => {
+      const tree = await mount()
+      const onCredChange = await askPicker(tree)
+      await setFocus(tree, true)
+      state = { ...state }
+      await setFocus(tree, true)
+
+      await answer(onCredChange, second.credentialId)
+
+      expectShown(tree, 'shelf-two')
+    })
+
+    test("a second press closes the first question, and only the second picker's choice applies", async () => {
+      const tree = await mount()
+      const first = await askPicker(tree)
+      const next = await askPicker(tree)
+
+      await answer(first, second.credentialId)
+      expectShown(tree, 'shelf-nine')
+
+      await answer(next, second.credentialId)
+      expectShown(tree, 'shelf-two')
+    })
+
+    test.each(['a newer question', 'the screen being removed'])(
+      'an open question is answered "cancelled" by %s',
+      async (closedBy) => {
+        const drawn = jest.spyOn(ProofRequestScreenModule, 'default')
+        const tree = await mount()
+        const ask = drawn.mock.lastCall![0].onChooseCredential!
+        const question = {
+          proofId,
+          selectedCredentialId: library.credentialId,
+          alternativeCredentialIds: [library.credentialId, second.credentialId],
+        }
+        const replies: unknown[] = []
+        ask(question).then((reply) => replies.push(reply))
+        await settle()
+        expect(replies).toEqual([])
+
+        if (closedBy === 'a newer question') {
+          ask(question)
+        } else {
+          tree.unmount()
+        }
+        await settle()
+
+        expect(replies).toStrictEqual([{ status: 'cancelled' }])
+        drawn.mockRestore()
+      }
+    )
   })
 })
