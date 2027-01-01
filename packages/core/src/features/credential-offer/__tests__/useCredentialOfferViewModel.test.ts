@@ -1,4 +1,5 @@
 import { useConnectionById, useCredentialById } from '@bifold/react-hooks'
+import { Agent } from '@credo-ts/core'
 import {
   DidCommConnectionRecord,
   DidCommCredentialExchangeRecord,
@@ -14,6 +15,7 @@ import { act, renderHook } from '@testing-library/react-native'
 import { useServices } from '../../../container-api'
 import { MockLogger } from '../../../testing/MockLogger'
 import { BifoldError } from '../../../types/error'
+import { ensureCredentialMetadata } from '../../../utils/credential'
 import { CredentialOfferViewModelArgs, useCredentialOfferViewModel } from '../useCredentialOfferViewModel'
 
 jest.mock('../../../container-api', () => ({
@@ -915,6 +917,40 @@ describe('useCredentialOfferViewModel', () => {
       await update(hook)
 
       prepareCalls().forEach((call) => expect(call).toHaveBeenCalledTimes(1))
+    })
+
+    test('stops preparing once there is nothing new to save', async () => {
+      current = offer()
+      current.metadata.delete(metadataKey)
+      let stored = current.clone()
+      // Delivered by hand, one to a render, so the test can't loop by itself.
+      const saved: DidCommCredentialExchangeRecord[] = []
+      const credentials = {
+        findById: jest.fn(async () => stored.clone()),
+        update: jest.fn(async (next: DidCommCredentialExchangeRecord) => {
+          stored = next.clone()
+          saved.push(next.clone())
+        }),
+      }
+      const anoncreds = {
+        getSchema: jest.fn().mockRejectedValue(new Error('no ledger')),
+        getCredentialDefinition: jest.fn().mockRejectedValue(new Error('no ledger')),
+      }
+      const agent = { modules: { anoncreds, didcomm: { credentials } } } as unknown as Agent
+      services.fillCredentialMetadata.mockImplementation((record, ids) => ensureCredentialMetadata(record, agent, ids))
+      const offered = { schema_id: identifiers.schemaId, cred_def_id: identifiers.credentialDefinitionId }
+      services.getOfferFormatData.mockResolvedValue({ offer: { anoncreds: offered }, offerAttributes })
+
+      const hook = await mount()
+      for (let render = 0; render < 4; render += 1) {
+        current = saved.shift() ?? current
+        await update(hook)
+      }
+
+      expect(credentials.update).toHaveBeenCalledTimes(1)
+      expect(services.getOfferFormatData).toHaveBeenCalledTimes(2)
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(hook.result.current.credential?.credentialAttributes).toMatchObject(offerAttributes)
     })
 
     // Pins #107.

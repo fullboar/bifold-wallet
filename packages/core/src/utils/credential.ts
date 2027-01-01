@@ -136,6 +136,21 @@ async function determineSchemaAndCredDefIds(
   return { schemaId, credDefId }
 }
 
+type CachedValues = {
+  schemaId?: string
+  credentialDefinitionId?: string
+  schemaName?: string
+  credDefTag?: string
+}
+
+const valuesToSave = (found: CachedValues, stored: CachedValues | null): CachedValues | undefined => {
+  const changed = Object.entries(found).filter(
+    ([key, value]) => value !== undefined && value !== stored?.[key as keyof CachedValues]
+  )
+
+  return changed.length ? Object.fromEntries(changed) : undefined
+}
+
 /**
  * Updates credential metadata with resolved schema name and cred def tag.
  */
@@ -145,11 +160,13 @@ async function updateCredentialMetadata(params: {
   existingMetadata: any
   schemaId: string | undefined
   credDefId: string | undefined
-  schemaName: string | undefined
-  credDefTag: string | undefined
+  foundSchemaName: string | undefined
+  foundCredDefTag: string | undefined
   logger?: BifoldLogger
-}): Promise<void> {
-  const { credential, agent, existingMetadata, schemaId, credDefId, schemaName, credDefTag, logger } = params
+}): Promise<boolean> {
+  const { credential, agent, existingMetadata, schemaId, credDefId, foundSchemaName, foundCredDefTag, logger } = params
+  const schemaName = foundSchemaName ?? existingMetadata?.schemaName
+  const credDefTag = foundCredDefTag ?? existingMetadata?.credDefTag
 
   const metadataToStore = {
     ...existingMetadata,
@@ -161,13 +178,33 @@ async function updateCredentialMetadata(params: {
 
   credential.metadata.add(AnonCredsCredentialMetadataKey, metadataToStore)
   const credentialsApi = getCredentialsApi(agent)
-  if (credentialsApi?.update) {
-    await credentialsApi.update(credential)
-  } else {
+  if (!(credentialsApi?.findById && credentialsApi?.update)) {
     logger?.warn('Unable to persist credential metadata; credentials update API unavailable', {
       credentialId: credential.id,
     })
+    return false
   }
+
+  // An update replaces the whole record, and the object passed in may be older than the stored one.
+  const stored: DidCommCredentialExchangeRecord | null = await credentialsApi.findById(credential.id)
+  if (!stored) {
+    return false
+  }
+
+  // Only names this call looked up: one already on the object passed in may be older than the stored one.
+  const found = {
+    schemaId,
+    credentialDefinitionId: credDefId,
+    schemaName: foundSchemaName,
+    credDefTag: foundCredDefTag,
+  }
+  const changed = valuesToSave(found, stored.metadata.get(AnonCredsCredentialMetadataKey))
+  if (!changed) {
+    return false
+  }
+
+  stored.metadata.add(AnonCredsCredentialMetadataKey, changed)
+  await credentialsApi.update(stored)
 
   logger?.info('Credential metadata ensured', {
     credentialId: credential.id,
@@ -175,6 +212,7 @@ async function updateCredentialMetadata(params: {
     credDefTag,
     wasUpdated: true,
   })
+  return true
 }
 
 /**
@@ -185,7 +223,7 @@ async function updateCredentialMetadata(params: {
  * @param agent - The agent instance for resolving schema/credDef
  * @param offerData - Optional offer data containing schema_id and cred_def_id
  * @param logger - Optional logger instance for logging
- * @returns Promise<boolean> - Returns true if metadata was updated, false otherwise
+ * @returns Promise<boolean> - Returns true only when the record was saved
  */
 export async function ensureCredentialMetadata(
   credential: DidCommCredentialExchangeRecord,
@@ -217,24 +255,20 @@ export async function ensureCredentialMetadata(
   }
 
   // Resolve missing metadata
-  const schemaName =
-    needsSchemaName && schemaId ? await resolveSchemaName(schemaId, agent, logger) : existingMetadata?.schemaName
+  const foundSchemaName = needsSchemaName && schemaId ? await resolveSchemaName(schemaId, agent, logger) : undefined
 
-  const credDefTag =
-    needsCredDefTag && credDefId ? await resolveCredDefTag(credDefId, agent, logger) : existingMetadata?.credDefTag
+  const foundCredDefTag = needsCredDefTag && credDefId ? await resolveCredDefTag(credDefId, agent, logger) : undefined
 
-  await updateCredentialMetadata({
+  return updateCredentialMetadata({
     credential,
     agent,
     existingMetadata,
     schemaId,
     credDefId,
-    schemaName,
-    credDefTag,
+    foundSchemaName,
+    foundCredDefTag,
     logger,
   })
-
-  return true
 }
 
 /**
