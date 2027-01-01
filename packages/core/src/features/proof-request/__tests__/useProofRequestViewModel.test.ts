@@ -1330,6 +1330,16 @@ describe('useProofRequestViewModel', () => {
     const outcome = (operation: Operation) =>
       ({ share: callbacks.onShared, decline: callbacks.onDeclined, cancel: callbacks.onCancelled })[operation]
     const ownCode = { share: 'share 1027', decline: 'decline 1028', cancel: 'cancel 1028' }
+    type Call = 'getRequestFormatData' | 'acceptRequest' | 'findConnection' | 'sendProblemReport' | 'declineRequest'
+    const callsOf: Record<Operation, Call[]> = {
+      share: ['getRequestFormatData', 'acceptRequest'],
+      decline: ['findConnection', 'sendProblemReport', 'declineRequest'],
+      cancel: ['sendProblemReport', 'declineRequest'],
+    }
+    const answers: Partial<Record<Call, unknown>> = {
+      getRequestFormatData: { request: { anoncreds: {} } },
+      findConnection: connectionRecord(),
+    }
 
     test('is reported once as a failed load, once the proof list has loaded', async () => {
       proof = undefined
@@ -1400,16 +1410,22 @@ describe('useProofRequestViewModel', () => {
     })
 
     describe.each(['share', 'decline', 'cancel'] as const)('during a %s', (operation) => {
-      test('is not reported while it runs or after it succeeds', async () => {
-        const held = deferred()
-        endingCall(operation).mockReturnValue(held.promise)
+      const pressAndRemoveDuring = async (call: Call) => {
+        const held = deferred<unknown>()
+        services[call].mockReturnValue(held.promise)
         const hook = await mount()
         const pending = await start(hook, press[operation])
-
+        expect(services[call]).toHaveBeenCalledTimes(1)
         await recordGoes(hook)
+
+        return { hook, held, pending }
+      }
+
+      test.each(callsOf[operation])('is not reported while %s is pending, or after it succeeds', async (call) => {
+        const { hook, held, pending } = await pressAndRemoveDuring(call)
         expect(callbacks.onFailed).not.toHaveBeenCalled()
 
-        held.resolve()
+        held.resolve(answers[call])
         await pending.settled()
         await rerender(hook)
 
@@ -1417,12 +1433,9 @@ describe('useProofRequestViewModel', () => {
         expect(callbacks.onFailed).not.toHaveBeenCalled()
       })
 
-      test('follows its error when it fails', async () => {
-        const held = deferred()
-        endingCall(operation).mockReturnValue(held.promise)
-        const hook = await mount()
-        const pending = await start(hook, press[operation])
-        await recordGoes(hook)
+      test.each(callsOf[operation])('follows its error when %s fails', async (call) => {
+        const { hook, held, pending } = await pressAndRemoveDuring(call)
+        expect(callbacks.onFailed).not.toHaveBeenCalled()
 
         held.reject(new Error('no route'))
         await pending.settled()
@@ -1617,6 +1630,22 @@ describe('useProofRequestViewModel', () => {
         expect(callbacks.onEndedElsewhere).toHaveBeenCalledTimes(1)
         expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
         expect(callbacks.onFailed).not.toHaveBeenCalled()
+      }
+    )
+
+    test.each(['decline', 'cancel'] as const)(
+      'is reported once when a %s was pressed while the list was loading and the record never arrives',
+      async (operation) => {
+        proof = undefined
+        isListLoading = true
+        const hook = await mount()
+        await run(hook, press[operation])
+
+        isListLoading = false
+        await rerender(hook)
+        await rerender(hook)
+
+        expect(codes()).toEqual(['load 1034'])
       }
     )
 

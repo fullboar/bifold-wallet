@@ -223,6 +223,10 @@ describe('the proof request tour', () => {
     expect(dispatch).not.toHaveBeenCalled()
 
     jest.mocked(useProofs).mockReturnValue({ records: [], loading: false })
+    await update()
+    expect(mockTour.start).not.toHaveBeenCalled()
+    expect(dispatch).not.toHaveBeenCalled()
+
     jest.mocked(useProofById).mockImplementation(findProof)
     await update()
 
