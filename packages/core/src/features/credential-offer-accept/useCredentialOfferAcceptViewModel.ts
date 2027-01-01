@@ -98,10 +98,6 @@ export const useCredentialOfferAcceptViewModel = ({
   // A caller may rebuild `services` on every render, so the restore depends on the function alone.
   const { fillCredentialMetadata } = services
 
-  if (!credential && !confirmationOnly) {
-    throw new Error('Unable to fetch credential from Credo')
-  }
-
   useEffect(() => {
     if (countsAsDelivered(credential, confirmationOnly)) {
       setIsDelivered(true)

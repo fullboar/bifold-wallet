@@ -138,7 +138,8 @@ describe('CredentialOfferScreen', () => {
 
   test.each([
     ['while loading', { isLoading: true }, false, true],
-    ['without a record', { credential: undefined }, false, false],
+    ['without a record while loading', { credential: undefined, isLoading: true }, false, true],
+    ['without a record once loaded', { credential: undefined }, false, false],
     ['once loaded with a record', {}, true, false],
   ])('%s, draws the card: %s', (_, state, card, loading) => {
     given(state)
@@ -151,6 +152,22 @@ describe('CredentialOfferScreen', () => {
       expect(mockCard.mock.lastCall![0].credential).toBe(credential)
     }
   })
+
+  test.each([true, false])(
+    'without a record, loading: %s, draws none of the offer’s controls, and still the accept view',
+    (isLoading) => {
+      given({ credential: undefined, isLoading, showsConnectionAlert: true })
+
+      const tree = render(view)
+
+      expect(mockRecord).not.toHaveBeenCalled()
+      expect(mockConnectionImage).not.toHaveBeenCalled()
+      const controls = ['HeaderText', 'AcceptCredentialOffer', 'DeclineCredentialOffer', 'ConfirmDeclineButton']
+      controls.forEach((key) => expect(tree.queryByTestId(testIdWithKey(key))).toBeNull())
+      expect(tree.queryByTestId('alert')).toBeNull()
+      expect(mockAcceptView.mock.lastCall![0]).toMatchObject({ visible: false, credentialId: 'offer' })
+    }
+  )
 
   test('shows the connection alert, with the contact name, only when asked', () => {
     expect(render(view).queryByTestId('alert')).toBeNull()

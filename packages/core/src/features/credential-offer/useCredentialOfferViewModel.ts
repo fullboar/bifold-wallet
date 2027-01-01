@@ -1,4 +1,4 @@
-import { useCredentialById } from '@bifold/react-hooks'
+import { useCredentialById, useCredentials } from '@bifold/react-hooks'
 import { BrandingOverlay } from '@bifold/oca'
 import { Attribute, CredentialOverlay, Field, OCABundleResolverType } from '@bifold/oca/build/legacy'
 import { DidCommCredentialExchangeRecord, DidCommCredentialPreviewAttributeOptions } from '@credo-ts/didcomm'
@@ -30,7 +30,7 @@ export type CredentialOfferOutcomeActions = {
   onDeclined: (result: CredentialOfferResult) => void
   /**
    * Can fire more than once. After `accept` or `decline`, another try works only while the record is `offer-received`.
-   * Keep it stable: a new identity reports a missing record again.
+   * A missing record (1035) is reported once, and can follow a failed `accept` or `decline`.
    */
   onFailed: (failure: Failure<'load' | 'accept' | 'decline'>) => void
 }
@@ -119,22 +119,28 @@ const readCredentialName = (
 }
 
 const useMissingRecordReport = (
+  { credentialId, onFailed }: CredentialOfferViewModelArgs,
   credential: DidCommCredentialExchangeRecord | undefined,
-  onFailed: CredentialOfferViewModelArgs['onFailed']
+  isListLoading: boolean,
+  isHeld: boolean
 ) => {
   const { t } = useTranslation()
+  const reportedFor = useRef<string | undefined>(undefined)
 
   useEffect(() => {
-    if (!credential) {
-      const error = new BifoldError(
-        t('Error.Title1035'),
-        t('Error.Message1035'),
-        t('CredentialOffer.CredentialNotFound'),
-        1035
-      )
-      onFailed({ operation: 'load', error })
+    if (credential || isListLoading || isHeld || reportedFor.current === credentialId) {
+      return
     }
-  }, [credential, t, onFailed])
+
+    reportedFor.current = credentialId
+    const error = new BifoldError(
+      t('Error.Title1035'),
+      t('Error.Message1035'),
+      t('CredentialOffer.CredentialNotFound'),
+      1035
+    )
+    onFailed({ operation: 'load', error })
+  }, [credential, credentialId, isListLoading, isHeld, t, onFailed])
 }
 
 const addOfferToRecord = async (
@@ -282,7 +288,15 @@ const useDeclineOffer = (
 ) => {
   const { t } = useTranslation()
   const [isDeclineConfirmationVisible, setDeclineConfirmationVisible] = useState(false)
+  // State, not a ref: releasing it has to rerun the missing-record report.
+  const [isDeclineHeld, setDeclineHeld] = useState(false)
   const { findConnection, declineOffer, sendProblemReport } = services
+
+  useEffect(() => {
+    if (!credential) {
+      setDeclineConfirmationVisible(false)
+    }
+  }, [credential])
 
   const handleToggleDeclineConfirmation = useCallback(() => setDeclineConfirmationVisible((visible) => !visible), [])
 
@@ -291,9 +305,11 @@ const useDeclineOffer = (
       return
     }
 
+    setDeclineHeld(true)
     try {
       await declineOffer(credential.id)
     } catch (thrown) {
+      setDeclineHeld(false)
       const error = toBifoldError(thrown, t('Error.Title1025'), t('Error.Message1025'), 1025)
       onFailed({ operation: 'decline', error })
       return
@@ -317,18 +333,18 @@ const useDeclineOffer = (
     logger,
   ])
 
-  return { isDeclineConfirmationVisible, handleToggleDeclineConfirmation, handleConfirmDecline }
+  return { isDeclineConfirmationVisible, isDeclineHeld, handleToggleDeclineConfirmation, handleConfirmDecline }
 }
 
 export const useCredentialOfferViewModel = (args: CredentialOfferViewModelArgs): CredentialOfferViewModel => {
-  const { credentialId, services, onFailed } = args
+  const { credentialId, services } = args
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const credential = useCredentialById(credentialId)
+  const { loading: isListLoading } = useCredentials()
   const goalCode = useGoalCode(credential?.connectionId, services.findGoalCode)
 
-  useMissingRecordReport(credential, onFailed)
-  const { isLoading, overlay } = usePreparedOffer(credential, services, logger)
+  const { isLoading: isPreparing, overlay } = usePreparedOffer(credential, services, logger)
   const contactName = useCredentialConnectionLabel(credential, overlay)
 
   const describeOffer = useCallback(
@@ -339,16 +355,18 @@ export const useCredentialOfferViewModel = (args: CredentialOfferViewModelArgs):
     [overlay, contactName, logger]
   )
   const accept = useAcceptOffer(args, credential, describeOffer)
-  const decline = useDeclineOffer(args, credential, describeOffer, logger)
+  const { isDeclineHeld, ...decline } = useDeclineOffer(args, credential, describeOffer, logger)
+  useMissingRecordReport(args, credential, isListLoading, accept.isAcceptViewVisible || isDeclineHeld)
 
   return {
     credential,
-    isLoading,
+    isLoading: credential ? isPreparing : isListLoading,
     fields: overlay.presentationFields,
     contactName,
     headerContactName: contactName || t('ContactDetails.AContact'),
     showsConnectionAlert: showsConnectionAlert(contactName, goalCode),
     ...accept,
     ...decline,
+    isDeclineConfirmationVisible: Boolean(credential) && decline.isDeclineConfirmationVisible,
   }
 }

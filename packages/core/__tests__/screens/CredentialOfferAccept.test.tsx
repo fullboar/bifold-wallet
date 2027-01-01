@@ -165,6 +165,15 @@ describe('what callers rely on', () => {
     expectPending(tree)
   })
 
+  test('with no record and without finished only, it is on the way, and Back to home goes home', async () => {
+    const tree = render(acceptScreen({ visible: true, credentialId: 'no-such-offer' }))
+    await settle()
+
+    expectPending(tree)
+    doubles.expectWentNowhere()
+    await doubles.expectPressGoesTo(tree, 'BackToHome', TabStacks.HomeStack, { screen: Screens.Home })
+  })
+
   test.each([DidCommCredentialState.CredentialReceived, DidCommCredentialState.Done])(
     'shows the credential as added once the record is %s, and Done opens the credential list',
     async (state) => {

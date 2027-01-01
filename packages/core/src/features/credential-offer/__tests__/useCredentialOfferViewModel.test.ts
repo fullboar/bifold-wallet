@@ -1,4 +1,4 @@
-import { useConnectionById, useCredentialById } from '@bifold/react-hooks'
+import { useConnectionById, useCredentialById, useCredentials } from '@bifold/react-hooks'
 import { Agent } from '@credo-ts/core'
 import {
   DidCommConnectionRecord,
@@ -110,6 +110,7 @@ const fakeServices = () => ({
 describe('useCredentialOfferViewModel', () => {
   let current: DidCommCredentialExchangeRecord | undefined
   let contact: DidCommConnectionRecord | undefined
+  let isListLoading: boolean
   let logger: MockLogger
   let services: ReturnType<typeof fakeServices>
   let checkNetwork: jest.Mock
@@ -187,6 +188,7 @@ describe('useCredentialOfferViewModel', () => {
     mockTranslate = translateToKey
     current = offer()
     contact = connection('Faber College')
+    isListLoading = false
     logger = new MockLogger()
     services = fakeServices()
     checkNetwork = jest.fn().mockReturnValue(true)
@@ -194,6 +196,7 @@ describe('useCredentialOfferViewModel', () => {
     onDeclined = jest.fn()
     onFailed = jest.fn()
     jest.mocked(useCredentialById).mockImplementation(() => current)
+    jest.mocked(useCredentials).mockImplementation(() => ({ records: [], loading: isListLoading }))
     jest.mocked(useConnectionById).mockImplementation((id) => (id === contact?.id ? contact : undefined))
     jest.mocked(useServices).mockReturnValue([logger] as never)
   })
@@ -475,7 +478,7 @@ describe('useCredentialOfferViewModel', () => {
 
       expect(services.findConnection).not.toHaveBeenCalled()
       expect(services.declineOffer).not.toHaveBeenCalled()
-      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
       expect(onFailed).not.toHaveBeenCalled()
       expectNoOutcome()
     })
@@ -983,16 +986,28 @@ describe('useCredentialOfferViewModel', () => {
   })
 
   describe('a missing record', () => {
-    test('is reported once as a failed load, without waiting', async () => {
-      current = undefined
-      const hook = renderHook(() => useCredentialOfferViewModel(args()))
+    const reports = () => onFailed.mock.calls.map(([failure]) => [failure.operation, failure.error.code])
+    const missing = ['load', 1035]
 
-      expect(onFailed).toHaveBeenCalledTimes(1)
+    const recordGoes = async (hook: Hook) => {
+      current = undefined
+      await update(hook)
+    }
+
+    test('is reported once as a failed load, once the list has loaded', async () => {
+      current = undefined
+      isListLoading = true
+      const hook = await mount()
+      expect(onFailed).not.toHaveBeenCalled()
+
+      isListLoading = false
+      await update(hook)
       await update(hook)
 
       expect(onFailed).toHaveBeenCalledTimes(1)
       const [failure] = onFailed.mock.calls[0]
       expect(failure.operation).toBe('load')
+      expect(failure.error).toBeInstanceOf(BifoldError)
       expect(failure.error).toMatchObject({
         code: 1035,
         title: 'Error.Title1035',
@@ -1001,24 +1016,172 @@ describe('useCredentialOfferViewModel', () => {
       })
     })
 
-    test('is reported again to a new onFailed', async () => {
+    test('is not reported when the record arrives with the list', async () => {
+      current = undefined
+      isListLoading = true
+      const formatData = deferred<unknown>()
+      services.getOfferFormatData.mockReturnValue(formatData.promise)
+      const hook = await mount()
+      expect(hook.result.current.isLoading).toBe(true)
+
+      current = offer()
+      isListLoading = false
+      await update(hook)
+      expect(hook.result.current.isLoading).toBe(true)
+
+      await act(async () => formatData.resolve({ offer: { anoncreds: {} }, offerAttributes }))
+
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test('is reported once across a new onFailed and a new language', async () => {
       current = undefined
       const hook = await mount()
       const next = jest.fn()
 
       await update(hook, { onFailed: next })
+      mockLanguage = 'fr'
+      mockTranslate = (key) => `fr ${key}`
+      await update(hook, { onFailed: next })
 
-      expect(next).toHaveBeenCalledTimes(1)
+      expect(onFailed).toHaveBeenCalledTimes(1)
+      expect(next).not.toHaveBeenCalled()
+    })
+
+    test('is reported for another id that is missing too', async () => {
+      current = undefined
+      const hook = await mount()
+
+      await update(hook, { credentialId: 'next-offer' })
+
+      expect(reports()).toEqual([missing, missing])
     })
 
     test('is reported when a record goes', async () => {
       const hook = await mount()
       expect(onFailed).not.toHaveBeenCalled()
 
-      current = undefined
+      await recordGoes(hook)
+
+      expect(reports()).toEqual([missing])
+    })
+
+    test('closes an open confirmation for good when the record goes', async () => {
+      const hook = await mount()
+      toggleDecline(hook)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+
+      await recordGoes(hook)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+
+      current = offer()
       await update(hook)
 
-      expect(onFailed).toHaveBeenCalledTimes(1)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+      expect(reports()).toEqual([missing])
+    })
+
+    test('is not reported when the record goes during an accept that succeeds', async () => {
+      const call = deferred()
+      services.acceptOffer.mockReturnValue(call.promise)
+      const hook = await mount()
+      const [running] = await start(hook.result.current.handleAccept)
+
+      await recordGoes(hook)
+
+      expect(onFailed).not.toHaveBeenCalled()
+      expect(onAccepted).not.toHaveBeenCalled()
+      expect(hook.result.current.isAcceptViewVisible).toBe(true)
+
+      await act(async () => {
+        call.resolve()
+        await running
+      })
+      await update(hook)
+
+      expect(onAccepted.mock.calls).toEqual([[result]])
+      expect(hook.result.current.isAcceptViewVisible).toBe(true)
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test('is not reported when the record goes during a decline that succeeds', async () => {
+      const call = deferred()
+      services.declineOffer.mockReturnValue(call.promise)
+      const lookup = deferred<unknown>()
+      services.findConnection.mockReturnValue(lookup.promise)
+      const hook = await mount()
+      toggleDecline(hook)
+      const [running] = await start(hook.result.current.handleConfirmDecline)
+
+      await recordGoes(hook)
+
+      expect(onFailed).not.toHaveBeenCalled()
+      expectNoOutcome()
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+
+      await act(async () => {
+        call.resolve()
+        await running
+      })
+
+      expect(onDeclined.mock.calls).toEqual([[result]])
+      expect(onFailed).not.toHaveBeenCalled()
+
+      await act(async () => lookup.resolve(contact))
+      await update(hook)
+
+      expect(services.findConnection).toHaveBeenCalledTimes(1)
+      expect(onDeclined).toHaveBeenCalledTimes(1)
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test.each([
+      ['an accept', 'accept', 1024, 'acceptOffer', 'handleAccept'],
+      ['a decline', 'decline', 1025, 'declineOffer', 'handleConfirmDecline'],
+    ] as const)(
+      'follows the error of %s that fails after the record went',
+      async (_, operation, code, service, handler) => {
+        const call = deferred()
+        services[service].mockReturnValue(call.promise)
+        const hook = await mount()
+        const [running] = await start(hook.result.current[handler])
+
+        await recordGoes(hook)
+        expect(onFailed).not.toHaveBeenCalled()
+
+        await act(async () => {
+          call.reject(new Error('failed'))
+          await running
+        })
+        await update(hook)
+
+        expect(reports()).toEqual([[operation, code], missing])
+      }
+    )
+
+    test.each([
+      ['an accept', 'accept', 1024, () => services.acceptOffer, accept],
+      ['a decline', 'decline', 1025, () => services.declineOffer, decline],
+    ])('is reported when the record goes after %s has failed', async (_, operation, code, service, press) => {
+      service().mockRejectedValue(new Error('failed'))
+      const hook = await mount()
+      await press(hook)
+      expect(reports()).toEqual([[operation, code]])
+
+      await recordGoes(hook)
+
+      expect(reports()).toEqual([[operation, code], missing])
+    })
+
+    test('is reported when the record goes after an accept the network check refused', async () => {
+      checkNetwork.mockReturnValue(false)
+      const hook = await mount()
+      await accept(hook)
+
+      await recordGoes(hook)
+
+      expect(reports()).toEqual([missing])
     })
   })
 
@@ -1030,16 +1193,26 @@ describe('useCredentialOfferViewModel', () => {
       services.resolveOcaBundle,
     ]
 
-    test.each([
-      ['a record that is not a valid offer', () => offer({ state: DidCommCredentialState.RequestSent })],
-      ['no record', () => undefined],
-    ])('calls nothing and stays loading for %s', async (_, record) => {
-      current = record()
+    test('calls nothing and stays loading for a record that is not a valid offer', async () => {
+      current = offer({ state: DidCommCredentialState.RequestSent })
 
       const hook = await mount()
 
       prepareCalls().forEach((call) => expect(call).not.toHaveBeenCalled())
       expect(hook.result.current.isLoading).toBe(true)
+    })
+
+    test('calls nothing without a record, and is loading only while the list is', async () => {
+      current = undefined
+      isListLoading = true
+      const hook = await mount()
+      expect(hook.result.current.isLoading).toBe(true)
+
+      isListLoading = false
+      await update(hook)
+
+      expect(hook.result.current.isLoading).toBe(false)
+      prepareCalls().forEach((call) => expect(call).not.toHaveBeenCalled())
     })
 
     test('fills the metadata, writes the offered values, then resolves the bundle from the record', async () => {
