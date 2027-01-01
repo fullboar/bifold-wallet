@@ -83,9 +83,10 @@ describe('useGoalCode', () => {
   })
 
   test('is undefined when the invitation has no goal code', async () => {
+    const hook = await mount('first')
     findGoalCode.mockResolvedValueOnce(undefined)
 
-    const hook = await mount('first')
+    await change(hook, 'second')
 
     expect(hook.result.current).toBeUndefined()
     expect(logger.warn).not.toHaveBeenCalled()
@@ -93,7 +94,7 @@ describe('useGoalCode', () => {
 
   test('drops the goal code and logs only the class of a failed lookup', async () => {
     const hook = await mount('first')
-    findGoalCode.mockRejectedValueOnce(new TypeError('private detail'))
+    findGoalCode.mockRejectedValueOnce(Object.assign(new TypeError('private detail'), { name: 'PrivateName' }))
 
     await change(hook, 'second')
 
@@ -131,6 +132,7 @@ describe('useGoalCode', () => {
     await change(hook, 'second')
 
     await act(async () => second.resolve('second-goal'))
+    expect(hook.result.current).toBe('second-goal')
     await act(async () => first.resolve('first-goal'))
 
     expect(hook.result.current).toBe('first-goal')
