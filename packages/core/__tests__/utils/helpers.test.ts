@@ -1,4 +1,5 @@
 import { useAgent } from '@bifold/react-hooks'
+import { Attribute, Predicate } from '@bifold/oca/build/legacy'
 import { DidCommConnectionRecord } from '@credo-ts/didcomm'
 import fs from 'fs'
 import path from 'path'
@@ -13,6 +14,8 @@ import {
   formatTime,
   getAttributeFormats,
   getConnectionName,
+  processProofAttributes,
+  processProofPredicates,
   removeExistingInvitationsById,
   schemaIdFromRestrictions,
   b64decode,
@@ -422,4 +425,39 @@ describe('evaluatePredicates', () => {
       expect(evaluatePredicates(fields)(items)).toEqual([expect.objectContaining({ satisfied })])
     }
   )
+})
+
+describe('the items of a proof request card', () => {
+  const restrictions = [{ cred_def_id: 'paint-definition' }]
+  const attributes = { colour: 'green', finish: 'matte', size: '44' }
+  const match = { credentialId: 'paint', credentialInfo: { credentialId: 'paint', attributes } }
+  const held = { credentialId: 'paint', revoked: false, restrictions }
+
+  test.each([
+    { shape: 'a single name', requested: { name: 'colour' }, shown: [['colour', 'green']] },
+    {
+      shape: 'a group of names',
+      requested: { names: ['colour', 'finish'] },
+      shown: [
+        ['colour', 'green'],
+        ['finish', 'matte'],
+      ],
+    },
+  ])("hold the requested attribute's own name and value, for $shape", async ({ requested, shown }) => {
+    const request = { requested_attributes: { paint: { ...requested, restrictions } } } as any
+    const matches = { attributes: { paint: [match] }, predicates: {} } as any
+
+    const items = await processProofAttributes(jest.fn() as any, request, matches, [])
+
+    expect(items.paint.attributes).toStrictEqual(shown.map(([name, value]) => new Attribute({ ...held, name, value })))
+  })
+
+  test("holds the requested predicate's own name and value", async () => {
+    const request = { requested_predicates: { tin: { name: 'size', p_type: '>=', p_value: 1, restrictions } } } as any
+    const matches = { attributes: {}, predicates: { tin: [match] } } as any
+
+    const items = await processProofPredicates(request, matches, [])
+
+    expect(items.paint.predicates).toStrictEqual([new Predicate({ ...held, name: 'size', pType: '>=', pValue: 1 })])
+  })
 })
