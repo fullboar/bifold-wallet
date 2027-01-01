@@ -80,7 +80,7 @@ describe('CredentialPickerScreen', () => {
 
     for (const id of ['paint-new', 'paint-old']) {
       expect(touchable(tree, id).props.accessible).toBe(false)
-      expect(touchable(tree, id).props.hitSlop).toEqual(hitSlop)
+      expect(touchable(tree, id).props.hitSlop).toStrictEqual({ ...hitSlop, top: 0, bottom: 0 })
     }
     const plain = { marginBottom: 10, opacity: 1 }
     expect(StyleSheet.flatten(touchable(tree, 'paint-new').props.style)).toStrictEqual(plain)

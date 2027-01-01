@@ -218,15 +218,14 @@ describe('what the credential picker is wired to', () => {
     expect(errors.errors).toEqual([])
   })
 
-  test('two taps answer twice and go back twice', async () => {
+  test.each(['paint-old', 'paint-new'])('a second tap, on %s, adds no answer and no go back', async (second) => {
     const tree = await mount()
 
     choose(tree, 'paint-old')
-    choose(tree, 'paint-old')
+    choose(tree, second)
     await waitForLateCalls()
 
-    const answered = [['onCredChange', 'paint-old'], ['goBack']]
-    expect(calls).toEqual([...answered, ...answered])
+    expect(calls).toEqual([['onCredChange', 'paint-old'], ['goBack']])
   })
 
   test('shows loading until a lookup brings a value', async () => {
