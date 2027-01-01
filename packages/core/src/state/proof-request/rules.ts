@@ -284,7 +284,7 @@ export const getAssignedRecords = (
 }
 
 // Share sends each descriptor's first record that is on a card. There has to be one, even for a descriptor with no
-// requested item, and it has to answer every item that is shown as answered.
+// requested item, and it has to answer each of the descriptor's items.
 export const hasRecordForEveryDescriptor = (
   descriptorMetadata: DescriptorMetadata | undefined,
   activeCredentials: ProofCredentialItems[],
@@ -296,9 +296,7 @@ export const hasRecordForEveryDescriptor = (
     const sent = records.find(({ record }) => activeCredentials.some((item) => item.credId === record.id))
     return (
       !!sent &&
-      items
-        .filter((item) => item.descriptorId === descriptorId && item.matches.length > 0)
-        .every((item) => hasMatch(item.matches, sent.record.id))
+      items.filter((item) => item.descriptorId === descriptorId).every((item) => hasMatch(item.matches, sent.record.id))
     )
   })
 }
