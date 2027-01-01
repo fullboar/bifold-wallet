@@ -353,7 +353,7 @@ const useProofRequestOutcomes = (navigation: ProofRequestProps['navigation'], pr
   }
 }
 
-type PickerQuestion = { resolve: (reply: ChooseCredentialReply) => void; hasLostFocus: boolean }
+type PickerQuestion = { resolve: (reply: ChooseCredentialReply) => void }
 
 // The one open question. It is answered once, and "cancelled" if the screen is removed first.
 const useOpenPickerQuestion = () => {
@@ -378,23 +378,17 @@ const usePickerQuestion = (
   const isFocused = useIsFocused()
 
   useEffect(() => {
-    const question = openQuestion.current
-    if (!question) {
-      return
-    }
-    if (!isFocused) {
-      question.hasLostFocus = true
-    } else if (question.hasLostFocus) {
+    if (isFocused) {
       settle({ status: 'cancelled' })
     }
-  }, [isFocused, openQuestion, settle])
+  }, [isFocused, settle])
 
   return useCallback(
     ({ proofId, selectedCredentialId, alternativeCredentialIds }) => {
       settle({ status: 'cancelled' })
 
       return new Promise((resolve) => {
-        const question = { resolve, hasLostFocus: false }
+        const question = { resolve }
         openQuestion.current = question
         const onCredChange = (credentialId: string) => {
           // An older picker must not answer a newer question.

@@ -1009,32 +1009,45 @@ describe('what the proof request screen is wired to', () => {
       expectShown(tree, 'shelf-two')
     })
 
-    test.each(['a newer question', 'the screen being removed'])(
-      'an open question is answered "cancelled" by %s',
-      async (closedBy) => {
-        const drawn = jest.spyOn(ProofRequestScreenModule, 'default')
-        const tree = await mount()
-        const ask = drawn.mock.lastCall![0].onChooseCredential!
-        const question = {
-          proofId,
-          selectedCredentialId: library.credentialId,
-          alternativeCredentialIds: [library.credentialId, second.credentialId],
-        }
-        const replies: unknown[] = []
-        ask(question).then((reply) => replies.push(reply))
-        await settle()
-        expect(replies).toEqual([])
-
-        if (closedBy === 'a newer question') {
-          ask(question)
-        } else {
-          tree.unmount()
-        }
-        await settle()
-
-        expect(replies).toStrictEqual([{ status: 'cancelled' }])
-        drawn.mockRestore()
+    test.each([
+      { closedBy: 'a newer question', isAskedAway: false, close: (_: RenderAPI, askAgain: () => void) => askAgain() },
+      { closedBy: 'the screen being removed', isAskedAway: false, close: (tree: RenderAPI) => tree.unmount() },
+      {
+        closedBy: 'the screen losing and regaining focus',
+        isAskedAway: false,
+        close: async (tree: RenderAPI) => {
+          await setFocus(tree, false)
+          await setFocus(tree, true)
+        },
+      },
+      {
+        closedBy: 'focus returning to a screen that had already lost it',
+        isAskedAway: true,
+        close: (tree: RenderAPI) => setFocus(tree, true),
+      },
+    ])('an open question is answered "cancelled" by $closedBy', async ({ isAskedAway, close }) => {
+      const drawn = jest.spyOn(ProofRequestScreenModule, 'default')
+      const tree = await mount()
+      const ask = drawn.mock.lastCall![0].onChooseCredential!
+      const question = {
+        proofId,
+        selectedCredentialId: library.credentialId,
+        alternativeCredentialIds: [library.credentialId, second.credentialId],
       }
-    )
+      if (isAskedAway) {
+        await setFocus(tree, false)
+      }
+      const replies: unknown[] = []
+      ask(question).then((reply) => replies.push(reply))
+      await settle()
+      expect(replies).toEqual([])
+
+      // Returns nothing: the newer question stays open, so awaiting it would hang.
+      await close(tree, () => void ask(question))
+      await settle()
+
+      expect(replies).toStrictEqual([{ status: 'cancelled' }])
+      drawn.mockRestore()
+    })
   })
 })
