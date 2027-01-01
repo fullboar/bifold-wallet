@@ -9,6 +9,9 @@ import { CredentialOfferViewModel, useCredentialOfferViewModel } from '../useCre
 
 jest.mock('../useCredentialOfferViewModel', () => ({ useCredentialOfferViewModel: jest.fn() }))
 
+// The preset's mock drops a hidden modal's children, which iOS keeps until it is dismissed.
+jest.unmock('react-native/Libraries/Modal/Modal')
+
 const mockRecord = jest.fn()
 jest.mock('../../../components/record/Record', () => ({
   __esModule: true,
@@ -241,6 +244,18 @@ describe('CredentialOfferScreen', () => {
     const tree = render(view)
     expect(tree.getByTestId(testIdWithKey('ConfirmDeclineButton'))).toBeTruthy()
     expect(tree.getByText('CredentialOffer.DeclineTitle')).toBeTruthy()
+  })
+
+  test('the confirmation still on screen after it has closed calls nothing', async () => {
+    given({ isDeclineConfirmationVisible: true })
+    const tree = render(view)
+    given({ isDeclineConfirmationVisible: false })
+    tree.rerender(React.cloneElement(view))
+
+    await press(tree, 'CancelDeclineButton')
+    await press(tree, 'Close')
+
+    Object.values(handlers).forEach((handler) => expect(handler).not.toHaveBeenCalled())
   })
 
   test.each([false, true])('gives the accept view what it needs, visible: %s', (isAcceptViewVisible) => {
