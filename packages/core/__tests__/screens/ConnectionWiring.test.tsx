@@ -509,6 +509,7 @@ describe('Connection screen wiring', () => {
       expect(errors).toHaveLength(1)
       expect(errors[0]).toBe(error)
       expect(onScreen(tree)).toBe('loading offer')
+      expect(trace).toEqual(['title Screens.CredentialOffer'])
 
       tree.unmount()
       await emit(event, error)
