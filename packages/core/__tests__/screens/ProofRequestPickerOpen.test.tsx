@@ -310,6 +310,7 @@ describe('the proof request with the credential picker open', () => {
   test('a wallet lock removes both screens, and the choice is gone after unlocking', async () => {
     const tree = await mount()
     const before = shown(tree)
+    expect(before).toContain('green')
     await openPicker(tree)
     await tapOldPaint(tree)
     expect(shown(tree)).toContain('blue')
