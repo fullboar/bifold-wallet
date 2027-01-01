@@ -202,7 +202,7 @@ export const renderProvider = <V,>(
   }
 }
 
-// Mounts a provider with whichever consumers the test puts under it, which it can change later.
+// Unlike renderProvider, can mount with no consumer or no agent, and change the consumers later.
 export const mountProvider = (
   Provider: FC<PropsWithChildren<{ agent: never }>>,
   initial: FakeAgent | undefined,
@@ -217,9 +217,8 @@ export const mountProvider = (
   }
 
   let renderer!: ReactTestRenderer
-  // React runs StrictMode's second pass over effects only for a concurrent root.
   act(() => {
-    renderer = create(element(), { unstable_isConcurrent: strict } as never)
+    renderer = create(element())
   })
 
   return {
@@ -227,7 +226,7 @@ export const mountProvider = (
       shown = next
       act(() => renderer.update(element()))
     },
-    setAgent: (next: FakeAgent) => {
+    setAgent: (next: FakeAgent | undefined) => {
       fake = next
       act(() => renderer.update(element()))
     },
