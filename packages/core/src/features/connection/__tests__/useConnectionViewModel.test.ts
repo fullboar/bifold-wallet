@@ -506,6 +506,11 @@ describe('useConnectionViewModel', () => {
     act(() => result.current.handleTimedOut!())
 
     expect(result.current).toMatchObject({ isLoading: true, isBlank: false })
+    expect(reported()).toEqual([
+      ['onOfferReady', { ...info, credentialId: 'matched' }],
+      ['onTimedOut', info],
+      ['onTimedOut', info],
+    ])
 
     act(() => result.current.handleCancel())
     act(() => result.current.handleTimedOut!())
@@ -519,11 +524,13 @@ describe('useConnectionViewModel', () => {
   })
 
   test.each([
-    ['a cancel', OFFER, 'onCancelled', 2],
-    ['connected', undefined, 'onConnected', 1],
+    ['a cancel', 'credentialId', OFFER, 'onCancelled', 'onOfferReady', 2],
+    ['a cancel', 'proofId', OFFER, 'onCancelled', 'onProofRequestReady', 2],
+    ['connected', 'credentialId', undefined, 'onConnected', 'onOfferReady', 1],
+    ['connected', 'proofId', undefined, 'onConnected', 'onProofRequestReady', 1],
   ] as const)(
-    'an id given after %s is reported, and a workflow then loads until one cancel',
-    async (_, goalCode, first, cancels) => {
+    'after %s, a later %s is reported, and a workflow then loads until one cancel',
+    async (_, idName, goalCode, first, ready, cancels) => {
       findOutOfBandRecord.mockResolvedValue(invitation({ goalCode }))
       const info = { connectionId: connection.id, goalCode }
       const { result, rerender } = await open()
@@ -532,7 +539,7 @@ describe('useConnectionViewModel', () => {
 
       expect(reported()).toEqual([[first, info]])
 
-      rerender(args({ credentialId: 'from-the-route', workflowInProgress: true }))
+      rerender(args({ [idName]: 'from-the-route', workflowInProgress: true }))
       await settle()
 
       expect(result.current).toMatchObject({ isLoading: true, isBlank: false, handleCancel, handleTimedOut })
@@ -540,7 +547,7 @@ describe('useConnectionViewModel', () => {
       act(() => result.current.handleCancel())
       act(() => result.current.handleCancel())
 
-      expect(actions.onOfferReady.mock.calls).toEqual([[{ credentialId: 'from-the-route' }]])
+      expect(actions[ready].mock.calls).toEqual([[{ [idName]: 'from-the-route' }]])
       expect(actions.onCancelled.mock.calls).toEqual(Array(cancels).fill([info]))
       expect(result.current).toMatchObject({ isLoading: false, isBlank: true })
     }

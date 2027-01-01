@@ -1028,35 +1028,43 @@ describe('Connection screen wiring', () => {
     expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)], [historyFor(VERIFY)]])
   })
 
+  const offerById = { params: { credentialId: 'an-offer' }, loading: 'loading offer', shown: 'offer an-offer' }
+  const proofById = { params: { proofId: 'a-proof' }, loading: 'loading proof', shown: 'proof a-proof' }
+
   test.each([
-    ['a cancel', OFFER, ['home'], cancel],
-    ['connecting', NO_GOAL, ['chat'], async () => {}],
-  ])('a screen given an id after %s shows it, and a workflow loads until one cancel', async (_, id, first, end) => {
-    const { tree, setParams } = open({ oobRecordId: id })
-    await settle()
-    await end(tree)
+    ['a cancel', 'credentialId', OFFER, ['home'], cancel, offerById, 'title Screens.CredentialOffer'],
+    ['a cancel', 'proofId', OFFER, ['home'], cancel, proofById, 'title Screens.ProofRequest'],
+    ['connecting', 'credentialId', NO_GOAL, ['chat'], async () => {}, offerById, 'title Screens.CredentialOffer'],
+    ['connecting', 'proofId', NO_GOAL, ['chat'], async () => {}, proofById, 'title Screens.ProofRequest'],
+  ])(
+    'after %s, a screen given a %s shows it, and a workflow loads until one cancel',
+    async (_, __, id, first, end, { params, loading, shown }, title) => {
+      const { tree, setParams } = open({ oobRecordId: id })
+      await settle()
+      await end(tree)
 
-    expect(trace).toEqual(first)
-    expect(onScreen(tree)).toBe('blank')
+      expect(trace).toEqual(first)
+      expect(onScreen(tree)).toBe('blank')
 
-    setParams({ credentialId: 'an-offer' })
-    await emit(Started)
+      setParams(params)
+      await emit(Started)
 
-    expect(onScreen(tree)).toBe('loading offer')
+      expect(onScreen(tree)).toBe(loading)
 
-    await cancel(tree)
+      await cancel(tree)
 
-    expect(onScreen(tree)).toBe('blank')
+      expect(onScreen(tree)).toBe('blank')
 
-    await emit(Completed)
+      await emit(Completed)
 
-    expect(onScreen(tree)).toBe('offer an-offer')
+      expect(onScreen(tree)).toBe(shown)
 
-    await emit(Started)
+      await emit(Started)
 
-    expect(trace).toEqual([...first, 'title Screens.CredentialOffer', 'home'])
-    expect(onScreen(tree)).toBe('blank')
-  })
+      expect(trace).toEqual([...first, title, 'home'])
+      expect(onScreen(tree)).toBe('blank')
+    }
+  )
 
   test('a cancel made just as the connection arrives goes home and not on to chat', async () => {
     const connections = observable({ records: [] } as unknown as typeof listed)
