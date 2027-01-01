@@ -395,7 +395,6 @@ describe('useProofRequestViewModel', () => {
       .map(({ name }) => name)
 
   describe.each(['decline', 'cancel'] as const)('a request that ends around its own %s', (operation) => {
-    const other = operation === 'decline' ? 'cancel' : 'decline'
     const outcome = () => (operation === 'decline' ? callbacks.onDeclined : callbacks.onCancelled)
 
     const recordGoes = async (hook: Hook) => {
@@ -404,17 +403,17 @@ describe('useProofRequestViewModel', () => {
     }
 
     // Pressed, and waiting for `declineRequest`.
-    const pressAndHold = async (hook: Hook, pressed: 'decline' | 'cancel' = operation) => {
+    const pressAndHold = async (hook: Hook) => {
       const held = deferred()
       services.declineRequest.mockReturnValueOnce(held.promise)
-      const pending = await start(hook, press[pressed])
+      const pending = await start(hook, press[operation])
       await settle()
       return { held, pending }
     }
 
-    const fail = async (hook: Hook, pressed: 'decline' | 'cancel' = operation) => {
+    const fail = async (hook: Hook) => {
       services.declineRequest.mockRejectedValueOnce(new Error('no route'))
-      await run(hook, press[pressed])
+      await run(hook, press[operation])
     }
 
     test.each([Declined, Abandoned] as const)('is reported once when it is %s after the failure', async (state) => {
@@ -488,37 +487,6 @@ describe('useProofRequestViewModel', () => {
         expect(reports()).toEqual([operation === 'decline' ? 'declined' : 'cancelled'])
       }
     )
-
-    test(`is not reported when a ${other} fails while it runs, and it then succeeds`, async () => {
-      const hook = await mount()
-      const { held, pending } = await pressAndHold(hook)
-      await fail(hook, other)
-      expect(reports()).toEqual([`${other} 1028`])
-
-      await moveTo(hook, Declined)
-      held.resolve()
-      await pending.settled()
-      await rerender(hook)
-
-      expect(reports()).toEqual([`${other} 1028`, operation === 'decline' ? 'declined' : 'cancelled'])
-    })
-
-    test(`is reported once, after the second failure, when it and a ${other} both fail`, async () => {
-      const hook = await mount()
-      const first = await pressAndHold(hook)
-      const second = await pressAndHold(hook, other)
-      await moveTo(hook, Abandoned)
-
-      first.held.reject(new Error('not waiting for an answer'))
-      await first.pending.settled()
-      await rerender(hook)
-      expect(reports()).toEqual([`${operation} 1028`])
-
-      second.held.reject(new Error('not waiting for an answer'))
-      await second.pending.settled()
-      await rerender(hook)
-      expect(reports()).toEqual([`${operation} 1028`, `${other} 1028`, 'ended'])
-    })
 
     test('a second try after a failure that succeeds is not reported as ended elsewhere', async () => {
       const hook = await mount()
@@ -1211,13 +1179,43 @@ describe('useProofRequestViewModel', () => {
       expect(callbacks.onDeclined.mock.calls).toEqual([[{ proofId: 'proof-id' }]])
     })
 
-    // The loading view's Cancel is this handler, so it opens the confirmation it was never asked from (#42).
-    test('toggles the confirmation after declining', async () => {
+    // The loading view's Cancel is this handler, and it never opened the confirmation.
+    test('leaves a closed confirmation closed after declining', async () => {
       const hook = await mount()
 
       await run(hook, press.decline)
 
-      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+      expect(callbacks.onDeclined.mock.calls).toEqual([[result]])
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+    })
+
+    test('leaves the confirmation closed after declining when it was closed during the decline', async () => {
+      const held = deferred()
+      services.declineRequest.mockReturnValue(held.promise)
+      const hook = await mount()
+      act(() => hook.result.current.handleToggleDeclineConfirmation())
+      const pending = await start(hook, press.decline)
+
+      act(() => hook.result.current.handleToggleDeclineConfirmation())
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+      held.resolve()
+      await pending.settled()
+
+      expect(callbacks.onDeclined.mock.calls).toEqual([[result]])
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+    })
+
+    test('a press on the open confirmation that is handled after a failed decline closed it opens nothing', async () => {
+      services.declineRequest.mockRejectedValueOnce(new Error('no route'))
+      const hook = await mount()
+      act(() => hook.result.current.handleToggleDeclineConfirmation())
+      const pressedWhileOpen = hook.result.current.handleToggleDeclineConfirmation
+      await run(hook, press.decline)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+
+      act(() => pressedWhileOpen())
+
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
     })
 
     test('closes an open confirmation after declining', async () => {
@@ -1575,7 +1573,174 @@ describe('useProofRequestViewModel', () => {
     })
   })
 
+  describe('Share, Decline and Cancel, one at a time', () => {
+    const operations = ['share', 'decline', 'cancel'] as const
+    const pairs = operations.flatMap((first) => operations.map((second) => [first, second] as const))
+    const endingCall = (operation: Operation) =>
+      ({ share: services.acceptRequest, decline: services.declineRequest, cancel: services.declineRequest })[operation]
+    const outcome = (operation: Operation) =>
+      ({ share: callbacks.onShared, decline: callbacks.onDeclined, cancel: callbacks.onCancelled })[operation]
+    const calls: Call[] = [
+      'getRequestFormatData',
+      'acceptRequest',
+      'declineRequest',
+      'sendProblemReport',
+      'findConnection',
+    ]
+    const callCounts = () => Object.fromEntries(calls.map((name) => [name, services[name].mock.calls.length]))
+    const reported = () =>
+      (['onShared', 'onDeclined', 'onCancelled', 'onFailed', 'onEndedElsewhere'] as const)
+        .filter((name) => callbacks[name].mock.calls.length > 0)
+        .map((name) => `${name} x${callbacks[name].mock.calls.length}`)
+    const reportName = { share: 'onShared', decline: 'onDeclined', cancel: 'onCancelled' }
+
+    test.each(pairs)(
+      'while a %s runs, and after it has succeeded, a %s press does nothing',
+      async (running, pressed) => {
+        const held = deferred()
+        endingCall(running).mockReturnValue(held.promise)
+        const hook = await mount()
+        const model = hook.result.current
+        let sameRender!: Promise<void[]>
+
+        // Both from one render: the second press comes before the first has rendered anything.
+        await act(async () => {
+          sameRender = Promise.all([press[running](model), press[pressed](model)])
+        })
+        const later = await start(hook, press[pressed])
+        await settle()
+        expect(reported()).toEqual([])
+
+        held.resolve()
+        await act(async () => sameRender)
+        await later.settled()
+        await run(hook, press[pressed])
+
+        expect(callCounts()).toEqual(
+          Object.fromEntries(calls.map((name) => [name, callsOf[running].includes(name) ? 1 : 0]))
+        )
+        expect(callbacks.checkNetwork).toHaveBeenCalledTimes(running === 'share' ? 1 : 0)
+        expect(reported()).toEqual([`${reportName[running]} x1`])
+        expect(outcome(running).mock.calls).toEqual([[reportOf[running]]])
+        expect(hook.result.current).toMatchObject({
+          isSendingViewVisible: running === 'share',
+          isCancelledViewVisible: running === 'cancel',
+          isDeclineConfirmationVisible: false,
+        })
+      }
+    )
+
+    test.each(pairs)('after a %s fails, a %s press works', async (failed, pressed) => {
+      endingCall(failed).mockRejectedValueOnce(new Error('no route'))
+      const hook = await mount()
+      await run(hook, press[failed])
+      expect(reported()).toEqual(['onFailed x1'])
+
+      await run(hook, press[pressed])
+
+      expect(reported().sort()).toEqual([`${reportName[pressed]} x1`, 'onFailed x1'].sort())
+      expect(outcome(pressed).mock.calls).toEqual([[reportOf[pressed]]])
+    })
+
+    test.each(operations)('after a %s whose onFailed threw, it can be pressed again', async (operation) => {
+      endingCall(operation).mockRejectedValueOnce(new Error('no route'))
+      callbacks.onFailed.mockImplementationOnce(() => {
+        throw new Error('the app threw')
+      })
+      const hook = await mount()
+      await act(async () => {
+        await press[operation](hook.result.current).catch(() => {})
+      })
+
+      await run(hook, press[operation])
+
+      expect(outcome(operation).mock.calls).toEqual([[reportOf[operation]]])
+    })
+
+    test('after the network check refuses a share, Share can be pressed again', async () => {
+      callbacks.checkNetwork.mockReturnValueOnce(false)
+      const hook = await mount()
+      await run(hook, press.share)
+      expect(services.acceptRequest).not.toHaveBeenCalled()
+
+      await run(hook, press.share)
+
+      expect(callbacks.checkNetwork).toHaveBeenCalledTimes(2)
+      expect(callbacks.onShared.mock.calls).toEqual([[reportOf.share]])
+    })
+
+    test.each(operations)(
+      'a %s pressed without a record holds nothing back once the record is there',
+      async (operation) => {
+        proof = undefined
+        isListLoading = true
+        const hook = await mount()
+        await run(hook, press[operation])
+
+        proof = proofRecord()
+        isListLoading = false
+        await rerender(hook)
+        await run(hook, press[operation])
+
+        expect(outcome(operation).mock.calls).toEqual([[reportOf[operation]]])
+      }
+    )
+
+    test.each(operations)(
+      'while a %s runs, and after it has succeeded, the Decline button opens nothing, and an open confirmation still closes',
+      async (running) => {
+        const held = deferred()
+        endingCall(running).mockReturnValue(held.promise)
+        const hook = await mount()
+        const pressToggle = () => act(() => hook.result.current.handleToggleDeclineConfirmation())
+        pressToggle()
+        const pending = await start(hook, press[running])
+        expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+
+        pressToggle()
+        expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+        pressToggle()
+        expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+
+        held.resolve()
+        await pending.settled()
+        pressToggle()
+        expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+      }
+    )
+  })
+
   describe('retry after the state error', () => {
+    test('after a share that succeeded, it hides the error and starts no cancel', async () => {
+      const hook = await mount()
+      await run(hook, press.share)
+      await moveTo(hook, PresentationSent)
+      expect(hook.result.current.isStateErrorVisible).toBe(true)
+
+      await run(hook, (model) => model.handleRetryAfterStateError())
+
+      expect(hook.result.current).toMatchObject({ isStateErrorVisible: false, isCancelledViewVisible: false })
+      expect(services.sendProblemReport).not.toHaveBeenCalled()
+      expect(services.declineRequest).not.toHaveBeenCalled()
+      expect(callbacks.onCancelled).not.toHaveBeenCalled()
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+    })
+
+    test('after a share that failed, it hides the error and cancels', async () => {
+      services.acceptRequest.mockRejectedValueOnce(new Error('no route'))
+      const hook = await mount()
+      await run(hook, press.share)
+      await moveTo(hook, PresentationSent)
+      expect(hook.result.current.isStateErrorVisible).toBe(true)
+
+      await run(hook, (model) => model.handleRetryAfterStateError())
+
+      expect(hook.result.current).toMatchObject({ isStateErrorVisible: false, isCancelledViewVisible: true })
+      expect(services.sendProblemReport.mock.calls).toEqual([['proof-id', 'ProofRequest.Declined']])
+      expect(services.declineRequest.mock.calls).toEqual([['proof-id']])
+      expect(callbacks.onCancelled.mock.calls).toEqual([[result]])
+    })
+
     test.each(['success', 'failure'])('settles only after the report of a %s', async (ending) => {
       const held = deferred()
       services.declineRequest.mockReturnValue(held.promise)
@@ -2054,62 +2219,22 @@ describe('useProofRequestViewModel', () => {
       })
     })
 
-    test('is not reported when the first of two declines fails and the second succeeds', async () => {
-      const first = deferred()
-      const second = deferred()
-      services.declineRequest.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
-      const hook = await mount()
-      const one = await start(hook, press.decline)
-      const two = await start(hook, press.decline)
-      await recordGoes(hook)
+    test.each(['decline', 'cancel'] as const)(
+      'is not reported after the request ended elsewhere and a %s then failed',
+      async (operation) => {
+        services.declineRequest.mockRejectedValueOnce(new Error('not waiting for an answer'))
+        const hook = await mount()
+        await moveTo(hook, Abandoned)
+        await run(hook, press[operation])
+        expect(codes()).toEqual([`${operation} 1028`])
 
-      first.reject(new Error('no route'))
-      await one.settled()
-      expect(codes()).toEqual(['decline 1028'])
+        await recordGoes(hook)
+        await rerender(hook)
 
-      second.resolve()
-      await two.settled()
-      await rerender(hook)
-      expect(codes()).toEqual(['decline 1028'])
-      expect(callbacks.onDeclined).toHaveBeenCalledTimes(1)
-    })
-
-    test('a cancel whose report and decline both fail releases only its own hold', async () => {
-      const decline = deferred()
-      services.declineRequest.mockReturnValueOnce(decline.promise).mockRejectedValueOnce(new Error('cancel failed'))
-      services.sendProblemReport.mockRejectedValueOnce(new Error('report failed'))
-      const hook = await mount()
-      const declining = await start(hook, press.decline)
-      await start(hook, press.cancel)
-      await settle()
-      await recordGoes(hook)
-      expect(services.declineRequest.mock.calls).toEqual([['proof-id'], ['proof-id']])
-      expect(codes()).toEqual(['cancel 1028'])
-      expect(failure().error.message).toBe('cancel failed')
-
-      decline.reject(new Error('no route'))
-      await declining.settled()
-      await rerender(hook)
-      expect(codes()).toEqual(['cancel 1028', 'decline 1028', 'load 1034'])
-    })
-
-    test('is reported once, after the second error, when both of two declines fail', async () => {
-      const first = deferred()
-      const second = deferred()
-      services.declineRequest.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
-      const hook = await mount()
-      const one = await start(hook, press.decline)
-      const two = await start(hook, press.decline)
-      await recordGoes(hook)
-
-      first.reject(new Error('no route'))
-      await one.settled()
-      second.reject(new Error('no route'))
-      await two.settled()
-      await rerender(hook)
-
-      expect(codes()).toEqual(['decline 1028', 'decline 1028', 'load 1034'])
-    })
+        expect(codes()).toEqual([`${operation} 1028`])
+        expect(ends()).toEqual(ended(Abandoned))
+      }
+    )
 
     test('is reported when the record goes after a share the network check refused', async () => {
       callbacks.checkNetwork.mockReturnValue(false)
