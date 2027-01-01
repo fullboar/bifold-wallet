@@ -34,7 +34,7 @@ export type ProofRequestScreenProps = ProofRequestViewModelArgs &
   }
 
 const useStyles = () => {
-  const { ColorPalette, ListItems } = useTheme()
+  const { ListItems } = useTheme()
 
   return StyleSheet.create({
     pageContainer: {
@@ -59,20 +59,6 @@ const useStyles = () => {
     },
     footerButton: {
       paddingTop: 10,
-    },
-    link: {
-      ...ListItems.recordAttributeText,
-      ...ListItems.recordLink,
-      paddingVertical: 2,
-    },
-    valueContainer: {
-      minHeight: ListItems.recordAttributeText.fontSize,
-      paddingVertical: 4,
-    },
-    detailsButton: {
-      ...ListItems.recordAttributeText,
-      color: ColorPalette.brand.link,
-      textDecorationLine: 'underline',
     },
   })
 }
