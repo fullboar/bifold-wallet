@@ -77,6 +77,17 @@ An app that wants its own screen calls the ViewModel from its own component. An 
 
 A wallet can also replace the offer or proof screen and keep Bifold's connection view. See [replacing the offer or proof screen](feature-actions.md#connection).
 
+An app's own view draws everything its ViewModel reports. These are easy to miss:
+
+- **`isBlank` (connection):** draw nothing, not even the offer or proof request.
+- **`isPrepared` (credential offer):** until it is true, draw no card and keep Accept disabled.
+- **`hasRecord` (proof request):** while it is false, draw none of the request's controls.
+- **`isLoadingViewVisible` (proof request):** while it is true, hide the buttons. Share does nothing while the proof request is loading.
+
+`CredentialCardGen` is the card Bifold's own views draw.
+
+**What stays during 3.x.** No field a ViewModel returns is removed in a 3.x release, and neither is a field of its cards. New ones may be added. These are provisional and may be removed: `isStateErrorVisible`, `stateErrorMessage` and `handleRetryAfterStateError` on the proof request ([#41](https://github.com/fullboar/bifold-wallet/issues/41), [#108](https://github.com/fullboar/bifold-wallet/issues/108)), and the service function `setOfferAttributes` on the credential offer ([#124](https://github.com/fullboar/bifold-wallet/issues/124)).
+
 ## Answering a question
 
 The asking feature takes a promise-returning callback. The answering feature takes the question's fields as arguments and reports a plain action, so it knows nothing about the promise. A wallet joins them, in a sheet or route of its own:
