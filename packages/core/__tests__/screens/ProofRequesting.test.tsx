@@ -1,5 +1,5 @@
 import { INDY_PROOF_REQUEST_ATTACHMENT_ID, DidCommRequestPresentationV1Message } from '@credo-ts/anoncreds'
-import { useConnections } from '@bifold/react-hooks'
+import { useAgent, useConnections } from '@bifold/react-hooks'
 import {
   DidCommConnectionRecord,
   DidCommDidExchangeRole,
@@ -158,5 +158,56 @@ describe('ProofRequesting Component', () => {
       },
       { timeout: 50000 }
     )
+  })
+
+  describe('with a custom predicate value', () => {
+    const schema = 'XUxBrVSALWHLeycAUhrNr9:3:CL:26293:Student Card'
+    const editableTemplate: verifier.ProofRequestTemplate = {
+      ...template,
+      payload: {
+        type: verifier.ProofRequestType.AnonCreds,
+        data: [
+          {
+            schema,
+            requestedPredicates: [{ name: 'age', predicateType: '>=', predicateValue: 18, parameterizable: true }],
+          },
+        ],
+      },
+    }
+    const { modules } = (useAgent as jest.Mock)().agent
+    const createInvitation = modules.didcomm.oob.createInvitation as jest.Mock
+    const requestProof = modules.didcomm.proofs.requestProof as jest.Mock
+
+    afterEach(() => {
+      createInvitation.mockReset()
+      requestProof.mockReset()
+    })
+
+    test('sends a 0 it was given once the holder connects', async () => {
+      const holder = new DidCommConnectionRecord({
+        id: 'connection-from-qr',
+        outOfBandId: 'out-of-band-1',
+        role: DidCommDidExchangeRole.Responder,
+        state: DidCommDidExchangeState.Completed,
+      })
+      // @ts-expect-error useConnections will be replaced with a mock which does have this method
+      useConnections.mockReturnValue({ records: [holder] })
+      jest.spyOn(proofRequestTemplatesHooks, 'useTemplate').mockReturnValue(editableTemplate)
+      createInvitation.mockResolvedValue({
+        id: 'out-of-band-1',
+        outOfBandInvitation: { toUrl: () => invitationUrl },
+      })
+      requestProof.mockResolvedValue(proofRecord)
+
+      renderView({ templateId, predicateValues: { [schema]: { age: 0 } } })
+      await act(async () => {})
+      await act(async () => {})
+
+      expect(requestProof).toHaveBeenCalledTimes(1)
+      expect(requestProof.mock.calls[0][0].connectionId).toBe('connection-from-qr')
+      expect(Object.values(requestProof.mock.calls[0][0].proofFormats.anoncreds.requested_predicates)).toEqual([
+        expect.objectContaining({ name: 'age', p_value: 0 }),
+      ])
+    })
   })
 })

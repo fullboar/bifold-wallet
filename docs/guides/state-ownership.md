@@ -139,7 +139,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 ### 7. Credo records
 
 - **Holds:** connection, out-of-band, credential exchange and proof exchange records, and the stored credential records (W3C and AnonCreds) used to answer a proof request.
-- **Lives in:** the wallet. `@bifold/react-hooks` keeps connection, credential exchange and proof records in memory and up to date. Out-of-band records are read from the agent when a hook asks for them, and stored credential records when a proof's matches are worked out.
+- **Lives in:** the wallet. `@bifold/react-hooks` keeps connection, credential exchange and proof records in memory and up to date. Format data for credential and proof exchanges is read, and then kept up to date, from the first use of one of its hooks. Out-of-band records are read from the agent when a hook asks for them, and stored credential records when a proof's matches are worked out.
 - **Survives a restart:** yes.
 - **Fact or conclusion:** facts.
 - **Read by (pilot):**

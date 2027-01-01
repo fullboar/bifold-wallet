@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from 'react'
 import { RecordNotFoundError } from '@credo-ts/core'
 import { DidCommCredentialExchangeRecord } from '@credo-ts/didcomm'
-import React, { useState, createContext, useContext, useEffect } from 'react'
+import React, { useState, createContext, useContext, useEffect, useLayoutEffect } from 'react'
 
 import { logReadFailure, recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
 import { bufferUntilLoaded, resultOrder } from './recordState'
@@ -87,9 +87,14 @@ const fetchAllCredentialInformation = async (
 }
 
 const CredentialFormatDataContext = createContext<FormattedDataState | undefined>(undefined)
+const SetInUseContext = createContext<(inUse: boolean) => void>(() => undefined)
 
 export const useCredentialsFormatData = () => {
   const credentialFormatDataContext = useContext(CredentialFormatDataContext)
+  const setInUse = useContext(SetInUseContext)
+
+  // A layout effect, so the read starts in the same task as the mount and hears what is saved after it.
+  useLayoutEffect(() => setInUse(true), [setInUse])
 
   if (!credentialFormatDataContext) {
     throw new Error('useCredentialFormatData must be used within a CredentialFormatDataContextProvider')
@@ -103,11 +108,26 @@ export const useCredentialFormatDataById = (id: string): CredentialFormatData | 
   return formattedData.find((c) => c.id === id)
 }
 
+// Holds the agent back until a hook is used, so an app that uses none pays for no reads. The flag is never
+// cleared: a consumer that comes back, or a new agent, shouldn't wait for a hook again.
+// Repeated in the proof provider: a shared module would be a new import path in build/.
+const useAgentOnceUsed = (agent: BifoldAgent | undefined, setState: (state: FormattedDataState) => void) => {
+  const [inUse, setInUse] = useState(false)
+
+  // Kept out of the read effect, which has no agent until a hook is used: there it would reset at every
+  // mount and re-render the hook's consumers.
+  useEffect(() => {
+    if (!agent) setState({ formattedData: [], loading: true })
+  }, [agent, setState])
+
+  return { agent: inUse ? agent : undefined, setInUse }
+}
+
 interface Props {
   agent: BifoldAgent | undefined
 }
 
-const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, children }) => {
+const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent: providedAgent, children }) => {
   const [state, setState] = useState<{
     formattedData: Array<CredentialFormatData>
     loading: boolean
@@ -116,11 +136,10 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     loading: true,
   })
 
+  const { agent, setInUse } = useAgentOnceUsed(providedAgent, setState)
+
   useEffect(() => {
-    if (!agent) {
-      setState({ formattedData: [], loading: true })
-      return
-    }
+    if (!agent) return
 
     let active = true
     const changes = bufferUntilLoaded(setState)
@@ -167,7 +186,11 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     }
   }, [agent])
 
-  return <CredentialFormatDataContext.Provider value={state}>{children}</CredentialFormatDataContext.Provider>
+  return (
+    <SetInUseContext.Provider value={setInUse}>
+      <CredentialFormatDataContext.Provider value={state}>{children}</CredentialFormatDataContext.Provider>
+    </SetInUseContext.Provider>
+  )
 }
 
 export default CredentialFormatDataProvider
