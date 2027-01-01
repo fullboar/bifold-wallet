@@ -51,7 +51,7 @@ Both `ConnectionInfo` fields are absent when the feature was opened with `creden
 
 **Order.** At most one of `onConnected`, `onOfferReady` and `onProofRequestReady` fires, once. `onTimedOut` can come before it, and again after a "ready". `onCancelled` fires at most once, before any of them or after a "ready", and nothing follows it. Nothing follows `onConnected`. Opened with `credentialId` or `proofId`, the "ready" fires once for each id.
 
-**Connection history.** While it is mounted, the wrapper writes at most one record for each invitation, on the first of these: `onConnected`, a "ready", `onCancelled`, or an `onTimedOut` that goes Home. The record is for the `connectionId` that action reports, read from the agent. It writes none when the action reports no connection, when the invitation reused that connection instead of creating it (handshake reuse or same-DID reuse), or when the goal code is `aries.vc.verify.once`. A later action never adds one.
+**Connection history.** Each time it is opened, the wrapper writes at most one record for each invitation, on the first of these: `onConnected`, a "ready", `onCancelled`, or an `onTimedOut` that goes Home. The record is for the `connectionId` that action reports, read from the agent. It writes none when the action reports no connection, when the invitation reused that connection instead of creating it (handshake reuse or same-DID reuse), when the goal code is `aries.vc.verify.once`, or when the connection or the invitation can't be found or read. A later action never adds one.
 
 There is no `onFailed`: an invitation that leads nowhere keeps loading until the user cancels.
 
