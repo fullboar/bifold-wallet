@@ -36,6 +36,19 @@ const isSendablePredicateText = (text: string) => onlyNumberRegex.test(text) && 
 type PredicateTexts = Record<string, Record<string, { label: string; text: string }>>
 type PredicateValueHandler = (schema: string, label: string, name: string, value: string) => void
 
+const readPredicateTexts = (texts: PredicateTexts) => {
+  const values: Record<string, Record<string, number>> = {}
+  for (const [schema, predicates] of Object.entries(texts)) {
+    for (const [name, { label, text }] of Object.entries(predicates)) {
+      if (!isSendablePredicateText(text)) {
+        return { values, invalidLabel: label }
+      }
+      values[schema] = { ...values[schema], [name]: Number(text) }
+    }
+  }
+  return { values, invalidLabel: undefined }
+}
+
 type ProofRequestDetailsProps = StackScreenProps<ProofRequestsStackParams, Screens.ProofRequestDetails>
 
 interface ProofRequestAttributesCardProps {
@@ -199,15 +212,10 @@ const ProofRequestDetails: React.FC<ProofRequestDetailsProps> = ({ route, naviga
       return
     }
 
-    const customPredicateValues: Record<string, Record<string, number>> = {}
-    for (const [schema, predicates] of Object.entries(predicateTexts.current)) {
-      for (const [name, { label, text }] of Object.entries(predicates)) {
-        if (!isSendablePredicateText(text)) {
-          setInvalidPredicate(label)
-          return
-        }
-        customPredicateValues[schema] = { ...customPredicateValues[schema], [name]: Number(text) }
-      }
+    const { values: customPredicateValues, invalidLabel } = readPredicateTexts(predicateTexts.current)
+    if (invalidLabel !== undefined) {
+      setInvalidPredicate(invalidLabel)
+      return
     }
 
     if (connectionId) {

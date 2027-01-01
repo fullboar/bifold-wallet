@@ -161,7 +161,9 @@ const VerifierCredentialCard: React.FC<VerifierCredentialCardProps> = ({
     const { ColorPalette } = useTheme()
     const label = (item.label || item.name)!
     const ylabel = overlay.bundle?.labelOverlay?.attributeLabels[label] ?? startCase(label)
-    const [currentValue, setCurrentValue] = useState(editedValues.current[item.name ?? ''] ?? `${item.pValue ?? ''}`)
+    const name = item.name || ''
+    const inputLabel = item.label || name
+    const [currentValue, setCurrentValue] = useState(editedValues.current[name] ?? `${item.pValue ?? ''}`)
 
     const predicateStyles = StyleSheet.create({
       input: {
@@ -205,12 +207,12 @@ const VerifierCredentialCard: React.FC<VerifierCredentialCardProps> = ({
               keyboardType="numeric"
               style={[TextTheme.bold, predicateStyles.input]}
               onChangeText={(value) => {
-                editedValues.current[item.name ?? ''] = value
+                editedValues.current[name] = value
                 setCurrentValue(value)
-                onEditValue?.(schemaId, item.label || item.name || '', item.name || '', value)
+                onEditValue?.(schemaId, inputLabel, name, value)
               }}
               onBlur={() => {
-                onChangeValue(schemaId, item.label || item.name || '', item.name || '', currentValue)
+                onChangeValue(schemaId, inputLabel, name, currentValue)
               }}
               testID={testIdWithKey('PredicateInput')}
               accessibilityLabel={t('ProofRequest.PredicateInput', { label: ylabel })}
