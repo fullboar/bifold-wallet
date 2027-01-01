@@ -11,7 +11,7 @@ import { errorName, Failure, toBifoldError } from '../failure'
 import { LookupResult, startLookup } from './startLookup'
 import type { ProofRequestServices } from './useProofRequestViewModel'
 
-export type ShownResult = { data: CredentialDataForProof; selectedIds: string[] }
+export type ShownResult = { data: CredentialDataForProof }
 
 const logReplacedFailure = (
   result: LookupResult | undefined,
@@ -29,19 +29,12 @@ const logReplacedFailure = (
 
 type UseLookupArgs = {
   proof: DidCommProofExchangeRecord | undefined
-  selectedIds: string[]
   getCredentialsForRequest: ProofRequestServices['getCredentialsForRequest']
   onFailed: (failure: Failure<'load'>) => void
   logTag: string
 }
 
-export const useCredentialLookup = ({
-  proof,
-  selectedIds,
-  getCredentialsForRequest,
-  onFailed,
-  logTag,
-}: UseLookupArgs) => {
+export const useCredentialLookup = ({ proof, getCredentialsForRequest, onFailed, logTag }: UseLookupArgs) => {
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const walletCredentials = useCredentials().records
@@ -85,14 +78,14 @@ export const useCredentialLookup = ({
           onFailedRef.current({ operation: 'load', error })
         }
       } else if (result?.value) {
-        setShown({ data: result.value, selectedIds })
+        setShown({ data: result.value })
       }
       // Last: where updates aren't batched, a caller must not see a finished lookup before its result.
       setFinishedLookup(lookup)
     }
 
     showResult()
-  }, [lookup, selectedIds, t, logger, logTag])
+  }, [lookup, t, logger, logTag])
 
   return { isLoading, shown, isFinished: finishedLookup === lookup }
 }

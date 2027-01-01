@@ -1,0 +1,218 @@
+import { useServices } from '../../../container-api'
+import { MockLogger } from '../../../testing/MockLogger'
+import { anoncredsLookup, exchangeLookup, Holdings, mountRequest, Request } from '../__fixtures__/requestHarness'
+
+jest.mock('../../../container-api', () => ({
+  ...jest.requireActual('../../../container-api'),
+  useServices: jest.fn(),
+}))
+
+let logger: MockLogger
+beforeEach(() => {
+  logger = new MockLogger()
+  jest.mocked(useServices).mockReturnValue([logger] as never)
+})
+
+// `A` answers both items and `B` only the first.
+const twoItems: Request = { attributes: { first: { answeredBy: ['A', 'B'] }, second: { answeredBy: ['A'] } } }
+
+const mount = async (request: Request, held: string[]) => {
+  const holdings: Holdings = { held }
+  const harness = await mountRequest({ lookup: anoncredsLookup(request, () => holdings), holdings })
+  return { ...harness, holdings }
+}
+
+const onA = { 'attributes:first': ['A'], 'attributes:second': ['A'] }
+const onBoth = { 'attributes:first': ['B'], 'attributes:second': ['A'] }
+const sentOnBoth = { 'attributes:first': 'B', 'attributes:second': 'A' }
+
+describe('the proof request with a choice of credential', () => {
+  test('can be shared after choosing a credential that answers part of a card', async () => {
+    const request = await mount(twoItems, ['A', 'B'])
+    expect(request.listed()).toEqual(onA)
+
+    await request.choose('A', 'B')
+
+    expect(request.listed()).toEqual(onBoth)
+    expect(request.model().isShareBlocked).toBe(false)
+    expect(await request.sent()).toEqual(sentOnBoth)
+  })
+
+  test('keeps a choice when the next reload fails', async () => {
+    const request = await mount(twoItems, ['A', 'B'])
+    await request.choose('A', 'B')
+
+    await request.reload({ fails: true })
+
+    expect(request.callbacks.onFailed).toHaveBeenCalledTimes(1)
+    expect(request.listed()).toEqual(onBoth)
+    expect(await request.sent()).toEqual(sentOnBoth)
+  })
+
+  test('takes a choice made after a failed reload', async () => {
+    const request = await mount(twoItems, ['A', 'B'])
+    await request.reload({ fails: true })
+
+    await request.choose('A', 'B')
+
+    expect(request.listed()).toEqual(onBoth)
+  })
+
+  test('shows a chosen credential again when it returns, with the controls hidden until then', async () => {
+    const request = await mount(twoItems, ['A', 'B'])
+    await request.choose('A', 'B')
+
+    request.holdings.held = ['A']
+    await request.reload()
+    expect(request.listed()).toEqual(onA)
+
+    request.holdings.held = ['A', 'B']
+    request.renders.length = 0
+    const finish = await request.startReload()
+    expect(request.renders.map((shown) => shown.isLoading)).not.toContain(false)
+    await finish()
+
+    expect(request.listed()).toEqual(onBoth)
+    for (const shown of request.renders.filter((render) => !render.isLoading)) {
+      expect(request.listed(shown)).toEqual(onBoth)
+    }
+    expect(await request.sent()).toEqual(sentOnBoth)
+  })
+
+  test('shows a choice in one render', async () => {
+    const request = await mount(twoItems, ['A', 'B'])
+    const before = request.model()
+    request.renders.length = 0
+
+    await request.choose('A', 'B')
+
+    const seen = []
+    for (const shown of [before, ...request.renders]) {
+      const sent = await request.sent(shown)
+      expect(request.listed(shown)).toEqual(Object.fromEntries(Object.entries(sent!).map(([item, id]) => [item, [id]])))
+      seen.push(sent!['attributes:first'])
+    }
+    expect([...new Set(seen)]).toEqual(['A', 'B'])
+  })
+
+  test('keeps the controls hidden for a choice made while a lookup runs', async () => {
+    const request = await mount(twoItems, ['A', 'B'])
+    const answer = await request.ask('A')
+    const finish = await request.startReload()
+    request.renders.length = 0
+
+    await answer('B')
+
+    expect(request.renders.length).toBeGreaterThan(0)
+    expect(request.renders.map((shown) => shown.isLoading)).not.toContain(false)
+    await finish()
+    expect(request.model().isLoading).toBe(false)
+    expect(request.listed()).toEqual(onBoth)
+  })
+
+  test('applies a reply after a reload to the items that were asked about', async () => {
+    const request = await mount(
+      { attributes: { first: { answeredBy: ['A', 'C', 'B'] }, second: { answeredBy: ['A', 'C'] } } },
+      ['A', 'B', 'C']
+    )
+    const answer = await request.ask('A')
+    request.holdings.held = ['B', 'C']
+    await request.reload()
+    expect(request.listed()).toEqual({ 'attributes:first': ['C'], 'attributes:second': ['C'] })
+
+    await answer('B')
+
+    expect(request.listed()).toEqual({ 'attributes:first': ['B'], 'attributes:second': ['C'] })
+  })
+
+  test('can be shared after a choice that answers one of two cards', async () => {
+    const request = await mount(
+      { attributes: { first: { answeredBy: ['A', 'B'] }, second: { answeredBy: ['C', 'B'] } } },
+      ['A', 'B', 'C']
+    )
+
+    await request.choose('A', 'B')
+
+    expect(request.listed()).toEqual({ 'attributes:first': ['B'], 'attributes:second': ['C'] })
+    expect(request.model().isShareBlocked).toBe(false)
+    expect(await request.sent()).toEqual({ 'attributes:first': 'B', 'attributes:second': 'C' })
+  })
+
+  test('drops a reply that answers nothing that was asked about', async () => {
+    const request = await mount(twoItems, ['A', 'B'])
+    const answer = await request.ask('A')
+    request.holdings.held = ['A']
+    await request.reload()
+
+    await answer('B')
+    request.holdings.held = ['A', 'B']
+    await request.reload()
+
+    expect(request.listed()).toEqual(onA)
+    expect(logger.warn.mock.calls).toEqual([
+      ['[ProofRequest] Ignored a credential choice that answers nothing that was asked about'],
+    ])
+  })
+
+  test('offers every credential that answers an item on the card', async () => {
+    const request = await mount(
+      { attributes: { first: { answeredBy: ['A', 'B'] }, second: { answeredBy: ['A', 'C'] } } },
+      ['A', 'B', 'C']
+    )
+
+    await request.ask('A')
+
+    expect(request.callbacks.onChooseCredential).toHaveBeenCalledWith({
+      proofId: 'proof-id',
+      selectedCredentialId: 'A',
+      alternativeCredentialIds: ['A', 'B', 'C'],
+    })
+    expect(request.cards()[0].item.altCredentials).toEqual(['A', 'B', 'C'])
+  })
+
+  test('can be shared once a chosen credential is usable', async () => {
+    const holdings: Holdings = { held: ['A', 'B'], revoked: ['A'] }
+    const request = { attributes: { first: { answeredBy: ['A', 'B'], nonRevokedTo: 4102444800 } } }
+    const lookup = anoncredsLookup(request, () => ({ held: holdings.held }))
+    const harness = await mountRequest({ lookup, holdings })
+    expect(harness.model().isShareBlocked).toBe(true)
+
+    await harness.choose('A', 'B')
+
+    expect(harness.model().isShareBlocked).toBe(false)
+    expect(await harness.sent()).toEqual({ 'attributes:first': 'B' })
+  })
+})
+
+describe('a presentation exchange request with a descriptor that asks for no readable field', () => {
+  const descriptors = {
+    named: { attributes: 1, answeredBy: ['A'] },
+    unnamed: { answeredBy: ['B'] },
+  }
+
+  const mountExchange = async (answeredBy: string[]) => {
+    const holdings: Holdings = { held: ['A', 'B'] }
+    const lookup = exchangeLookup({ ...descriptors, unnamed: { answeredBy } }, () => holdings)
+    return mountRequest({ lookup, holdings, format: 'presentationExchange' })
+  }
+
+  test('sends the record of a card for it', async () => {
+    const request = await mountExchange(['B', 'A'])
+
+    expect(request.model().isShareBlocked).toBe(false)
+    expect((await request.share())?.presentationExchange.credentials.unnamed).toEqual([
+      { claimFormat: 'jwt_vc', credentialRecord: { id: 'A' } },
+    ])
+  })
+
+  test('cannot be shared when no card holds a record for it', async () => {
+    const request = await mountExchange(['B'])
+
+    expect(request.model().isShareBlocked).toBe(true)
+    expect(await request.share()).toBeUndefined()
+    expect(request.services.acceptRequest).not.toHaveBeenCalled()
+    expect(request.callbacks.onFailed.mock.calls).toEqual([
+      [{ operation: 'share', error: expect.objectContaining({ code: 1027 }) }],
+    ])
+  })
+})

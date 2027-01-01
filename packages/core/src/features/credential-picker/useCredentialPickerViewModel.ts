@@ -44,9 +44,6 @@ export type CredentialPickerCard = {
 
 export type CredentialPickerViewModel = { isLoading: boolean; cards: CredentialPickerCard[] }
 
-// Outside the hook: a new array on each render would apply the lookup's result again, without end.
-const NO_SELECTION: string[] = []
-
 export const useCredentialPickerViewModel = ({
   proofId,
   selectedCredentialId,
@@ -59,7 +56,6 @@ export const useCredentialPickerViewModel = ({
   const { loading: isRecordListLoading } = useProofs()
   const { shown, isFinished } = useCredentialLookup({
     proof,
-    selectedIds: NO_SELECTION,
     getCredentialsForRequest: services.getCredentialsForRequest,
     onFailed,
     logTag: '[CredentialPicker]',

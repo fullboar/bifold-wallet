@@ -167,10 +167,12 @@ const useShareBlock = (
     retrievedCredentials,
     activeCredentials,
     hasRevocationOffense,
+    hasRecordForEveryDescriptor,
   }: {
     retrievedCredentials: AnonCredsCredentialsForProofRequest | undefined
     activeCredentials: ProofCredentialItems[]
     hasRevocationOffense: boolean
+    hasRecordForEveryDescriptor: boolean
   }
 ) => {
   const { t } = useTranslation()
@@ -179,7 +181,7 @@ const useShareBlock = (
   const handleHideShareBlockedDetails = useCallback(() => setShareBlockedDetailsVisible(false), [])
 
   const blockers = getShareBlockers({
-    hasMatchForEveryItem: hasMatchForEveryItem(retrievedCredentials),
+    hasMatchForEveryItem: hasMatchForEveryItem(retrievedCredentials) && hasRecordForEveryDescriptor,
     arePredicatesSatisfied: arePredicatesSatisfied(activeCredentials, getCredentialFields(retrievedCredentials)),
     hasRevocationOffense,
     proofState,

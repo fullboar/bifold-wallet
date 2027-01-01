@@ -214,18 +214,20 @@ No pilot feature changes an app-owned value, so none is reported through a callb
 type ChooseCredentialRequest = {
   proofId: string
   selectedCredentialId: string
-  alternativeCredentialIds: string[] // stored credential record ids, including the selected one
+  alternativeCredentialIds: string[] // stored credential record ids that can answer an item on the card, and the selected one
 }
 type ChooseCredentialReply = { status: 'chosen'; credentialId: string } | { status: 'cancelled' }
 ```
 
 The app implements `onChooseCredential`, so the app settles the promise. The feature never blocks on it.
 
+A choice is kept for each item: while the chosen credential doesn't match an item, the item is sent as it would be with no choice, and the choice applies again once it matches.
+
 **A question is open from the call until the first of these:** the app replies; the user starts Share, Decline or Cancel; a newer question is asked; the feature ends or is removed. Starting an operation abandons the question and fixes the selection. A failed operation does not reopen it; the user asks again. A reply to a question that is no longer open is ignored: no change, no report, no error. So is a reply that arrives when the request's record exists and is no longer `request-received`, whether the question was asked before or after it moved on. With no record, the reply is kept.
 
 | Case                                                                  | Who settles the promise                                           | Exact outcome                                                                                                                                                      |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Chosen                                                                | The app, with `chosen`                                            | The feature swaps the chosen id in for the ids in `alternativeCredentialIds` and changes nothing else. That credential is the one shared. Nothing is reported.     |
+| Chosen                                                                | The app, with `chosen`                                            | The chosen credential takes over the items on that card that it can answer. A `presentationExchange` descriptor's items only move together. Nothing is reported.   |
 | The user backs out                                                    | The app, with `cancelled`                                         | The selection is unchanged. No error and no report.                                                                                                                |
 | The user starts Share, Decline or Cancel                              | Nobody has to                                                     | Abandoned. The operation uses the selection as it was.                                                                                                             |
 | The wallet locks                                                      | Nobody has to. The app may answer `cancelled` or drop the promise | The app removes its screens and shuts the agent down, so the feature is gone. The selection is lost. Reopening the request reads whatever state Credo has by then. |
@@ -234,7 +236,7 @@ The app implements `onChooseCredential`, so the app settles the promise. The fea
 | The record goes missing                                               | The app                                                           | The question stays open: 1034 doesn't abandon it. A reply is kept, and shows once the record is back in `request-received` and its lookup succeeds.                |
 | The feature is removed                                                | Nobody has to                                                     | Abandoned.                                                                                                                                                         |
 | Asked again while open                                                | The app, for the newer one                                        | The older question is abandoned.                                                                                                                                   |
-| The app rejects, or names an id that isn't an alternative             | Treated as `cancelled`                                            | Logged without credential data. Nothing is reported.                                                                                                               |
+| The app rejects, or names an id that isn't a usable alternative       | Treated as `cancelled`                                            | Logged without credential data. Nothing is reported. Usable means offered, and still able to answer an item that was asked about.                                  |
 
 **Today's wrapper** resolves `chosen` from `onCredChange`. It resolves `cancelled` when its screen regains focus with the question still open. When the record ends elsewhere or is missing, it goes Home, which also removes the picker.
 
@@ -254,7 +256,6 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **[#70](https://github.com/fullboar/bifold-wallet/issues/70):** the `Connection` and `ProofRequest` wrappers both emit a monitor's failure.
 - **[#107](https://github.com/fullboar/bifold-wallet/issues/107):** if preparing an offer for display fails, the failure is logged but not reported, and the view loads forever.
 - **[#108](https://github.com/fullboar/bifold-wallet/issues/108):** when a send fails after Credo has saved the new state, the views still offer a retry or a decline that can't work.
-- **[#111](https://github.com/fullboar/bifold-wallet/issues/111):** a credential offered as an alternative may not answer everything the replaced one did. Choosing it can leave part of the request unanswered, and Share disappears.
 - **[#115](https://github.com/fullboar/bifold-wallet/issues/115):** the cards on the offer and proof views do their own bundle lookup. A failure there is unhandled and is not reported through `onFailed`.
 - **[#128](https://github.com/fullboar/bifold-wallet/issues/128):** after a cancel or a decline fails, the proof request doesn't fire `onEndedElsewhere` if the verifier then ends the request, unless a new `request-received` record arrives first.
 - **[#135](https://github.com/fullboar/bifold-wallet/issues/135):** the `Connection` wrapper misses a workflow that started before it opened. The logic takes the flag, so a wallet that passes its own doesn't.

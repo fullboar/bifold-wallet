@@ -4,13 +4,20 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { TOKENS, useServices } from '../../container-api'
 import {
   arePredicatesSatisfied,
+  assignCredentials,
+  CredentialChoices,
   getActiveCredentials,
-  getChosenCredentialIds,
-  getChosenMatches,
+  getAssignedCard,
+  getAssignedMatches,
+  getAssignedRecords,
   getCredentialErrors,
   getCredentialFields,
   getCredentialsByOwnership,
+  getReplyChoices,
+  getUnitsOnCard,
+  hasRecordForEveryDescriptor,
   hasRevocationOffense,
+  RequestUnit,
 } from '../../state/proof-request/rules'
 import { ProofCredentialItems } from '../../types/proof-items'
 import { evaluatePredicates } from '../../utils/helpers'
@@ -21,37 +28,50 @@ import { AskQuestion } from './useOpenQuestion'
 import type { ProofRequestCard, ProofRequestOutcomeActions, ProofRequestServices } from './useProofRequestViewModel'
 
 const NOTHING_SHOWN = {
+  units: [] as RequestUnit[],
   retrievedCredentials: undefined,
   activeCredentials: [] as ProofCredentialItems[],
   heldCredentials: [] as ProofCredentialItems[],
   missingCredentials: [] as ProofCredentialItems[],
   hasRevocationOffense: false,
   descriptorMetadata: undefined,
+  hasRecordForEveryDescriptor: true,
 }
 
-const deriveShown = (shown: ShownResult | undefined) => {
+const deriveShown = (shown: ShownResult | undefined, choices: CredentialChoices) => {
   if (!shown) {
     return NOTHING_SHOWN
   }
 
   const { groupedProof, retrievedCredentials, fullCredentials, descriptorMetadata } = shown.data
-  const credentialIds = getChosenCredentialIds(groupedProof, shown.selectedIds)
-  const activeCredentials = getActiveCredentials(groupedProof, credentialIds)
+  const assignment = assignCredentials(shown.data, choices)
+  const { units, byItem, shownIds, checkedIds } = assignment
+  const activeCredentials = getActiveCredentials(groupedProof, shownIds).map((item) =>
+    getAssignedCard(item, assignment)
+  )
   const { userCredentials, missingCredentials } = getCredentialsByOwnership(activeCredentials, fullCredentials)
+  const assignedRecords = getAssignedRecords(descriptorMetadata, units)
 
   return {
-    retrievedCredentials: getChosenMatches(retrievedCredentials, credentialIds),
+    units,
+    retrievedCredentials: getAssignedMatches(retrievedCredentials, byItem),
     activeCredentials,
     heldCredentials: userCredentials,
     missingCredentials,
-    hasRevocationOffense: hasRevocationOffense(fullCredentials, credentialIds, activeCredentials),
-    descriptorMetadata,
+    // Uses the full cards, not the narrowed ones.
+    hasRevocationOffense: hasRevocationOffense(
+      fullCredentials,
+      checkedIds,
+      getActiveCredentials(groupedProof, checkedIds)
+    ),
+    descriptorMetadata: assignedRecords,
+    hasRecordForEveryDescriptor: hasRecordForEveryDescriptor(assignedRecords, activeCredentials),
   }
 }
 
 // A finished request's choice can't be shown or shared, so a reply is dropped. A missing record may come back.
 const useSelection = (proof: DidCommProofExchangeRecord | undefined) => {
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [choices, setChoices] = useState<CredentialChoices>({})
   // Read through a ref: a reply arrives after the render that asked. Set in a layout effect, because a
   // reply can land between the commit and a passive effect, and would read the old record.
   const proofRef = useRef(proof)
@@ -70,7 +90,7 @@ const useSelection = (proof: DidCommProofExchangeRecord | undefined) => {
     []
   )
 
-  return { selectedIds, setSelectedIds, unlessFinished }
+  return { choices, setChoices, unlessFinished }
 }
 
 type UseCredentialsForRequestArgs = {
@@ -91,27 +111,31 @@ const useRequestLookup = (args: Parameters<typeof useCredentialLookup>[0]) => {
   return { isLoading: isLoading || !isFinished, shown }
 }
 
-export const useCredentialsForRequest = ({
+type UseChooseCredentialArgs = Pick<UseCredentialsForRequestArgs, 'proofId' | 'onChooseCredential' | 'askQuestion'> &
+  Pick<ReturnType<typeof useSelection>, 'setChoices' | 'unlessFinished'> & { units: RequestUnit[] }
+
+const useChooseCredential = ({
   proofId,
-  proof,
-  getCredentialsForRequest,
-  onFailed,
+  units,
   onChooseCredential,
   askQuestion,
-}: UseCredentialsForRequestArgs) => {
+  setChoices,
+  unlessFinished,
+}: UseChooseCredentialArgs) => {
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
-  const { selectedIds, setSelectedIds, unlessFinished } = useSelection(proof)
-  const { isLoading, shown } = useRequestLookup({ proof, selectedIds, getCredentialsForRequest, onFailed, logTag })
-  const current = useMemo(() => deriveShown(shown), [shown])
+  // A reply applies to what is shown when it arrives, not when it was asked for.
+  const unitsRef = useRef(units)
+  useLayoutEffect(() => {
+    unitsRef.current = units
+  }, [units])
 
-  const chooseCredential = useCallback(
+  return useCallback(
     (selectedCredentialId: string, alternativeCredentialIds: string[]) => {
       if (!onChooseCredential) {
         return
       }
 
-      const selectionWhenAsked =
-        selectedIds.length > 0 ? selectedIds : current.activeCredentials.map((item) => item.credId)
+      const askedItemIds = getUnitsOnCard(units, selectedCredentialId).flatMap((unit) => unit.itemIds)
 
       askQuestion(
         () => onChooseCredential({ proofId, selectedCredentialId, alternativeCredentialIds }),
@@ -123,14 +147,39 @@ export const useCredentialsForRequest = ({
             logger.warn('[ProofRequest] Ignored a credential choice that is not one of the alternatives')
             return
           }
-          const others = selectionWhenAsked.filter((id) => !alternativeCredentialIds.includes(id))
-          setSelectedIds([reply.credentialId, ...others])
+          const chosen = getReplyChoices(unitsRef.current, askedItemIds, reply.credentialId)
+          if (Object.keys(chosen).length === 0) {
+            logger.warn('[ProofRequest] Ignored a credential choice that answers nothing that was asked about')
+            return
+          }
+          setChoices((previous) => ({ ...previous, ...chosen }))
         }),
         (thrown) => logger.warn('[ProofRequest] Ignored a failed credential choice', { errorName: errorName(thrown) })
       )
     },
-    [onChooseCredential, selectedIds, setSelectedIds, current, askQuestion, proofId, logger, unlessFinished]
+    [onChooseCredential, setChoices, units, askQuestion, proofId, logger, unlessFinished]
   )
+}
+
+export const useCredentialsForRequest = ({
+  proofId,
+  proof,
+  getCredentialsForRequest,
+  onFailed,
+  onChooseCredential,
+  askQuestion,
+}: UseCredentialsForRequestArgs) => {
+  const { choices, setChoices, unlessFinished } = useSelection(proof)
+  const { isLoading, shown } = useRequestLookup({ proof, getCredentialsForRequest, onFailed, logTag })
+  const current = useMemo(() => deriveShown(shown, choices), [shown, choices])
+  const chooseCredential = useChooseCredential({
+    proofId,
+    units: current.units,
+    onChooseCredential,
+    askQuestion,
+    setChoices,
+    unlessFinished,
+  })
 
   const { missingCards, heldCards } = useMemo(() => {
     const fields = getCredentialFields(current.retrievedCredentials)
@@ -162,6 +211,7 @@ export const useCredentialsForRequest = ({
     activeCredentials: current.activeCredentials,
     descriptorMetadata: current.descriptorMetadata,
     hasRevocationOffense: current.hasRevocationOffense,
+    hasRecordForEveryDescriptor: current.hasRecordForEveryDescriptor,
     missingCards,
     heldCards,
   }

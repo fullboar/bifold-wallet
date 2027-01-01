@@ -649,6 +649,11 @@ export const processProofAttributes = async (
       } else {
         processedAttributes[missingCredGroupKey].attributes?.push(...(missingAttributes.attributes ?? []))
       }
+      const missingEntry = processedAttributes[missingCredGroupKey]
+      missingEntry.attributeKeys = [
+        ...(missingEntry.attributeKeys ?? []),
+        ...(missingAttributes.attributes ?? []).map(() => key),
+      ]
     }
     //iterate over all credentials that satisfy the proof
     for (const credential of credentialList) {
@@ -678,10 +683,12 @@ export const processProofAttributes = async (
             credDefId: credential?.credentialInfo?.credentialDefinitionId ?? proofCredDefId,
             credName,
             attributes: [],
+            attributeKeys: [],
           }
         }
 
         const attributeValue = credential ? credential.credentialInfo.attributes[attributeName] : null
+        processedAttributes[credential.credentialId].attributeKeys?.push(key)
         processedAttributes[credential.credentialId].attributes?.push(
           new Attribute({
             ...requestedProofAttributes[key],
@@ -782,6 +789,11 @@ export const processProofPredicates = async (
       } else {
         processedPredicates[missingCredGroupKey].predicates?.push(...(missingPredicates.predicates ?? []))
       }
+      const missingEntry = processedPredicates[missingCredGroupKey]
+      missingEntry.predicateKeys = [
+        ...(missingEntry.predicateKeys ?? []),
+        ...(missingPredicates.predicates ?? []).map(() => key),
+      ]
     }
 
     for (const credential of credentialList) {
@@ -814,9 +826,11 @@ export const processProofPredicates = async (
           credDefId: credentialDefinitionId ?? proofCredDefId,
           credName: credName,
           predicates: [],
+          predicateKeys: [],
         }
       }
 
+      processedPredicates[credential.credentialId].predicateKeys?.push(key)
       processedPredicates[credential.credentialId].predicates?.push(
         new Predicate({
           ...requestedProofPredicates[key],

@@ -17,6 +17,8 @@ export interface ProofCredentialAttributes {
   schemaId?: string
   credName: string
   attributes?: Attribute[]
+  /** The request's key for each of `attributes`, in order. A card with none can't be narrowed to its own items. */
+  attributeKeys?: string[]
 }
 
 export interface ProofCredentialPredicates {
@@ -27,6 +29,8 @@ export interface ProofCredentialPredicates {
   schemaId?: string
   credName: string
   predicates?: Predicate[]
+  /** The request's key for each of `predicates`, in order. */
+  predicateKeys?: string[]
 }
 
 export interface ProofCredentialItems extends ProofCredentialAttributes, ProofCredentialPredicates {}

@@ -1161,7 +1161,7 @@ describe('useProofRequestViewModel', () => {
       await settle()
     }
 
-    test('keeps the credential another group had when the question was asked', async () => {
+    test('a reply changes the card that was asked about', async () => {
       const data = requestData()
       const library = data.groupedProof[2]
       const ticket = (credId: string, altCredentials: string[]) => ({
@@ -1172,9 +1172,17 @@ describe('useProofRequestViewModel', () => {
         predicates: undefined,
         credExchangeRecord: walletCredential(credId),
       })
+      const { attributes, predicates } = data.retrievedCredentials!
       const withTickets = (order: string[]) => ({
         ...data,
         groupedProof: [...data.groupedProof, ticket('ticket-a', order), ticket('ticket-b', order)],
+        retrievedCredentials: {
+          attributes: {
+            ...attributes,
+            ticket: order.map((credentialId) => ({ ...attributes.colour[0], credentialId })),
+          },
+          predicates,
+        },
       })
       services.getCredentialsForRequest.mockResolvedValue(withTickets(['ticket-a', 'ticket-b']))
       const hook = await mount()
@@ -1185,7 +1193,7 @@ describe('useProofRequestViewModel', () => {
       expect(heldIds(hook)).toEqual(['paint-new', 'library', 'ticket-b'])
       await answer()
 
-      expect(heldIds(hook)).toEqual(['paint-old', 'library', 'ticket-a'])
+      expect(heldIds(hook)).toEqual(['paint-old', 'library', 'ticket-b'])
     })
 
     test('asks during the press', async () => {
@@ -1382,12 +1390,13 @@ describe('useProofRequestViewModel', () => {
       expect(failure()).toMatchObject({ operation: 'load', error: { code: 1043 } })
     })
 
-    test('loads again after another credential is chosen, once the choice has rendered', async () => {
+    test('shows another chosen credential without loading again', async () => {
       const { hook, since } = await mountRecording()
 
       const seen = await since(() => run(hook, ask))
 
-      expect(seen).toEqual(['Share and Decline', 'loading', 'Share and Decline'])
+      expect(seen).toEqual(['Share and Decline'])
+      expect(heldIds(hook)).toEqual(['paint-old', 'library'])
     })
 
     test('is loading from the first render after the wallet changes, until the new lookup answers', async () => {
