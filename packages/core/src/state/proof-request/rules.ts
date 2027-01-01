@@ -181,7 +181,10 @@ export const getCredentialFields = (retrieved: AnonCredsCredentialsForProofReque
 
 // Nothing retrieved means the request cannot be answered.
 export const hasMatchForEveryItem = (retrieved: AnonCredsCredentialsForProofRequest | undefined): boolean =>
-  !!retrieved && Object.values(getCredentialFields(retrieved)).every((c) => c.length > 0)
+  !!retrieved &&
+  [retrieved.attributes, retrieved.predicates].every((items) =>
+    Object.values(items).every((matches) => matches.length > 0)
+  )
 
 // With no predicates there is nothing to fail, so the answer is yes.
 export const arePredicatesSatisfied = (

@@ -461,6 +461,21 @@ describe('hasMatchForEveryItem', () => {
       input: retrievedWith({ email: [match(w3cId)], passport: [] }),
       expected: false,
     },
+    {
+      name: 'an attribute with no match, and a matched predicate under the same key',
+      input: retrievedWith({ k: [] }, { k: [match('a')] }),
+      expected: false,
+    },
+    {
+      name: 'a predicate with no match, and a matched attribute under the same key',
+      input: retrievedWith({ k: [match('a')] }, { k: [] }),
+      expected: false,
+    },
+    {
+      name: 'an attribute and a predicate both matched under the same key',
+      input: retrievedWith({ k: [match('a')] }, { k: [match('a')] }),
+      expected: true,
+    },
   ])('$name: $expected', ({ input, expected }) => {
     expect(hasMatchForEveryItem(input)).toBe(expected)
   })
