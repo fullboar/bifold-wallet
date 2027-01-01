@@ -66,6 +66,7 @@ const fakeServices = () => ({
 describe('useCredentialOfferViewModel, preparing the offer', () => {
   let current: DidCommCredentialExchangeRecord | undefined
   let services: ReturnType<typeof fakeServices>
+  let logger: MockLogger
   let checkNetwork: jest.Mock
   let onAccepted: jest.Mock
   let onDeclined: jest.Mock
@@ -121,6 +122,7 @@ describe('useCredentialOfferViewModel, preparing the offer', () => {
 
   const reports = () => onFailed.mock.calls.map(([failure]) => [failure.operation, failure.error.code])
   const notPrepared = ['load', 1051]
+  const loggedNotPrepared = ['Failed to prepare the credential offer for display', { errorName: 'TypeError' }]
 
   const failPreparing = () => services.getOfferFormatData.mockRejectedValue(new TypeError('private detail'))
   const preparingWorks = () => services.getOfferFormatData.mockResolvedValue({})
@@ -134,10 +136,11 @@ describe('useCredentialOfferViewModel, preparing the offer', () => {
     onAccepted = jest.fn()
     onDeclined = jest.fn()
     onFailed = jest.fn()
+    logger = new MockLogger()
     jest.mocked(useCredentialById).mockImplementation(() => current)
     jest.mocked(useCredentials).mockImplementation(() => ({ records: [], loading: false }))
     jest.mocked(useConnectionById).mockReturnValue(undefined)
-    jest.mocked(useServices).mockReturnValue([new MockLogger()] as never)
+    jest.mocked(useServices).mockReturnValue([logger] as never)
   })
 
   describe('a failure', () => {
@@ -231,6 +234,101 @@ describe('useCredentialOfferViewModel, preparing the offer', () => {
       await act(async () => call.reject(new Error('failed')))
 
       expect(reports()).toEqual([['load', 1035]])
+    })
+  })
+
+  test('leaves a failure that a new record overtakes in the same render to the newer run', async () => {
+    const older = deferred<unknown>()
+    const newer = deferred<unknown>()
+    services.getOfferFormatData.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    const hook = await mount()
+
+    await act(async () => {
+      older.reject(new Error('failed'))
+      // Lets the rejection reach the hook before React renders either change.
+      await new Promise((resolve) => setImmediate(resolve))
+      current = offer()
+      hook.rerender(args())
+    })
+    expect(reports()).toEqual([])
+
+    await act(async () => newer.reject(new Error('failed')))
+
+    expect(reports()).toEqual([notPrepared])
+  })
+
+  test('is not left loading by a record that becomes preparable in place', async () => {
+    const record = offer(DidCommCredentialState.RequestSent)
+    current = record
+    const hook = await mount()
+
+    record.state = DidCommCredentialState.OfferReceived
+    await update(hook)
+
+    expect(hook.result.current.isLoading).toBe(false)
+    expect(hook.result.current.isPrepared).toBe(false)
+    expect(services.getOfferFormatData).not.toHaveBeenCalled()
+  })
+
+  describe('a caller that builds its service functions on every render', () => {
+    let runs: number
+
+    // The four that preparing depends on, new on each call.
+    const rebuilt = () => ({
+      ...services,
+      getOfferFormatData: (credentialId: string) => {
+        runs += 1
+        // A loop without end stops here, so that it fails the test and doesn't hang it.
+        return runs > 50 ? new Promise<never>(() => {}) : services.getOfferFormatData(credentialId)
+      },
+      fillCredentialMetadata: () => services.fillCredentialMetadata(),
+      setOfferAttributes: () => services.setOfferAttributes(),
+      resolveOcaBundle: () => services.resolveOcaBundle(),
+    })
+
+    const settleAll = async () => {
+      for (let i = 0; i < 20; i++) {
+        await settle()
+      }
+    }
+
+    const mountRebuilding = async () => {
+      const hook = renderHook(() => useCredentialOfferViewModel(args({ services: rebuilt() })))
+      await settleAll()
+      return hook
+    }
+
+    beforeEach(() => {
+      runs = 0
+    })
+
+    test.each([
+      ['works', preparingWorks, true, []],
+      ['fails', failPreparing, false, [notPrepared]],
+    ])('prepares a few times and stops loading when preparing %s', async (_, arrange, isPrepared, expected) => {
+      arrange()
+
+      const hook = await mountRebuilding()
+
+      expect(runs).toBe(5)
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(hook.result.current.isPrepared).toBe(isPrepared)
+      expect(reports()).toEqual(expected)
+    })
+
+    test('prepares again for a new record, and for a new language, a few times each', async () => {
+      const hook = await mountRebuilding()
+
+      current = offer()
+      hook.rerender({})
+      await settleAll()
+      expect(runs).toBe(10)
+
+      mockLanguage = 'fr'
+      hook.rerender({})
+      await settleAll()
+      expect(runs).toBe(15)
+      expect(hook.result.current.isLoading).toBe(false)
     })
   })
 
@@ -339,6 +437,7 @@ describe('useCredentialOfferViewModel, preparing the offer', () => {
       await update(hook)
 
       expect(reports()).toEqual([report])
+      expect(logger.error.mock.calls).toEqual([loggedNotPrepared])
       expect(hook.result.current.isPrepared).toBe(false)
     })
 
@@ -359,6 +458,9 @@ describe('useCredentialOfferViewModel, preparing the offer', () => {
       toggleDecline(hook)
 
       expect(reports()).toEqual([['decline', 1025]])
+      expect(logger.error.mock.calls).toEqual([
+        ['Failed to prepare the credential offer for display', { errorName: 'Error' }],
+      ])
     })
 
     test('is not reported after an accept that worked', async () => {
@@ -446,6 +548,51 @@ describe('useCredentialOfferViewModel, preparing the offer', () => {
       toggleDecline(hook)
 
       expect(reports()).toEqual([notPrepared])
+    })
+
+    // A newer run is pending over the failure that is held.
+    const failThenStartAgain = async () => {
+      const hook = await failWithConfirmationOpen()
+      const newer = deferred<unknown>()
+      services.getOfferFormatData.mockReturnValueOnce(newer.promise)
+      await newRecord(hook)
+
+      return { hook, newer }
+    }
+
+    test('is dropped once a newer run starts, so closing the confirmation then reports nothing', async () => {
+      const { hook } = await failThenStartAgain()
+
+      toggleDecline(hook)
+
+      expect(reports()).toEqual([])
+    })
+
+    test.each([
+      ['fails', 'reject', [notPrepared]],
+      ['works', 'resolve', []],
+    ] as const)('leaves the report to a newer run, which %s after the close', async (_, end, expected) => {
+      const { hook, newer } = await failThenStartAgain()
+      toggleDecline(hook)
+      expect(reports()).toEqual([])
+
+      await act(async () => newer[end](end === 'reject' ? new Error('failed') : {}))
+
+      expect(reports()).toEqual(expected)
+    })
+
+    test('is replaced by the failure of a newer run, reported once after the close', async () => {
+      const { hook, newer } = await failThenStartAgain()
+      const second = new BifoldError('title', 'description', 'the second failure', 9999)
+
+      await act(async () => newer.reject(second))
+      expect(reports()).toEqual([])
+      toggleDecline(hook)
+      toggleDecline(hook)
+      toggleDecline(hook)
+
+      expect(reports()).toEqual([['load', 9999]])
+      expect(onFailed.mock.calls[0][0].error).toBe(second)
     })
 
     test('is dropped when a later run works', async () => {
