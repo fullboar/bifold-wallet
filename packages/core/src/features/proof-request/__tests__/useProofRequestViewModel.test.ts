@@ -1137,16 +1137,20 @@ describe('useProofRequestViewModel', () => {
   })
 
   describe.each(['decline', 'cancel'] as const)('%s', (operation) => {
-    test('passes a thrown BifoldError on with its own code', async () => {
+    test('passes a thrown BifoldError on with its own code, and closes what it had open', async () => {
       const thrown = new BifoldError('title', 'description', 'message', 2000)
       services.declineRequest.mockRejectedValue(thrown)
       const hook = await mount()
+      if (operation === 'decline') {
+        act(() => hook.result.current.handleToggleDeclineConfirmation())
+      }
 
       await run(hook, press[operation])
 
       expect(failure().operation).toBe(operation)
       // The same object: `toEqual` compares two errors by message alone.
       expect(failure().error).toBe(thrown)
+      expect(hook.result.current).toMatchObject({ isDeclineConfirmationVisible: false, isCancelledViewVisible: false })
     })
 
     test('closes what it had open before it reports the failure, so an onFailed that throws leaves nothing open', async () => {
