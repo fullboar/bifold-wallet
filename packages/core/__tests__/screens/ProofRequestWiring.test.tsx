@@ -914,12 +914,14 @@ describe('what the proof request screen is wired to', () => {
 
     test('goes home on 1034 while another screen is on top', async () => {
       const focus = jest.spyOn(ReactNavigation, 'useIsFocused').mockReturnValue(false)
-      const tree = await mount()
 
-      await recordGoes(tree)
-
-      await expectReportedAndHomeOnce()
-      focus.mockRestore()
+      try {
+        const tree = await mount()
+        await recordGoes(tree)
+        await expectReportedAndHomeOnce()
+      } finally {
+        focus.mockRestore()
+      }
     })
 
     test('a record that goes during a share is not reported, and the history is still written', async () => {
@@ -1104,6 +1106,7 @@ describe('what the proof request screen is wired to', () => {
         await act(async () => tour.start(BaseTourID.HomeTour))
 
         await expectReportedAndHomeOnce()
+        drawnScreen.mockRestore()
       })
 
       test('another tour is left running when the record goes', async () => {
