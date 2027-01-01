@@ -213,14 +213,37 @@ const useViewJson = (
   return onViewJson ? viewJson : undefined
 }
 
+// Without a record there are no credentials to read, so the proof list's loading counts instead.
+const useRecordLoading = (proof: DidCommProofExchangeRecord | undefined, isCredentialsLoading: boolean) => {
+  const { loading: isListLoading } = useProofs()
+
+  return { isListLoading, isLoading: proof ? isCredentialsLoading : isListLoading }
+}
+
+type BoxVisibility = 'isStateErrorVisible' | 'isShareBlockedDetailsVisible' | 'isDeclineConfirmationVisible'
+
+// A box left open would offer to answer a request that isn't there.
+const getRecordVisibility = (
+  proof: DidCommProofExchangeRecord | undefined,
+  boxes: Pick<ProofRequestViewModel, BoxVisibility>
+) => {
+  const hasRecord = Boolean(proof)
+
+  return {
+    hasRecord,
+    isStateErrorVisible: hasRecord && boxes.isStateErrorVisible,
+    isShareBlockedDetailsVisible: hasRecord && boxes.isShareBlockedDetailsVisible,
+    isDeclineConfirmationVisible: hasRecord && boxes.isDeclineConfirmationVisible,
+  }
+}
+
 export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): ProofRequestViewModel => {
   const { proofId, services, contactNames, workflowInProgress, onFailed } = args
   const proof = useProofById(proofId)
-  const { loading: isListLoading } = useProofs()
   const { contactName, headerContactName, goalCode } = useRequester(proof, contactNames, services)
   const isLocalExit = useRef(false)
   const { askQuestion, abandonQuestion } = useOpenQuestion()
-  const { isReportHeld, holdReport, releaseReport } = useReportHold()
+  const reportHold = useReportHold()
 
   const { isStateErrorVisible, stateErrorMessage, hideStateError } = useStateError(proof, isLocalExit)
   useEndedElsewhereReport({
@@ -229,7 +252,7 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
     contactName,
     isLocalExit,
     abandonQuestion,
-    holdReport,
+    holdReport: reportHold.holdReport,
     onEndedElsewhere: args.onEndedElsewhere,
   })
   const credentials = useCredentialsForRequest({
@@ -241,7 +264,7 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
     askQuestion,
   })
   const { retrievedCredentials, activeCredentials } = credentials
-  const isLoading = proof ? credentials.isLoading : isListLoading
+  const { isListLoading, isLoading } = useRecordLoading(proof, credentials.isLoading)
   const hasSensitiveAttributes = useSensitiveAttributeWarning(activeCredentials, services.resolveOcaBundle)
 
   const responses = useProofRequestResponses({
@@ -254,17 +277,11 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
     descriptorMetadata: credentials.descriptorMetadata,
     abandonQuestion,
     isLocalExit,
-    holdReport,
-    releaseReport,
+    ...reportHold,
   })
   const { handleCancel } = responses
-  useMissingRecordReport({
-    proofId,
-    proof,
-    isListLoading,
-    isHeld: responses.isSendingViewVisible || isReportHeld,
-    onFailed,
-  })
+  const isHeld = responses.isSendingViewVisible || reportHold.isReportHeld
+  useMissingRecordReport({ proofId, proof, isListLoading, isHeld, onFailed })
 
   const handleRetryAfterStateError = useCallback(async () => {
     hideStateError()
@@ -274,10 +291,7 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
   const shareBlock = useShareBlock(proof?.state, credentials)
   const handleViewJson = useViewJson(args.onViewJson, proof, retrievedCredentials)
 
-  const hasRecord = Boolean(proof)
-
   return {
-    hasRecord,
     connectionId: proof?.connectionId,
     isLoading,
     isLoadingViewVisible: isLoading || workflowInProgress,
@@ -289,12 +303,10 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
     hasMatches: !!retrievedCredentials,
     hasSensitiveAttributes,
     showsConnectionAlert: !isLoading && Boolean(contactName) && goalCode === 'aries.vc.verify',
-    isStateErrorVisible: hasRecord && isStateErrorVisible,
     stateErrorMessage,
     ...shareBlock,
-    isShareBlockedDetailsVisible: hasRecord && shareBlock.isShareBlockedDetailsVisible,
     ...responses,
-    isDeclineConfirmationVisible: hasRecord && responses.isDeclineConfirmationVisible,
+    ...getRecordVisibility(proof, { isStateErrorVisible, ...shareBlock, ...responses }),
     handleRetryAfterStateError,
     handleViewJson,
   }
