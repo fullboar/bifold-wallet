@@ -33,7 +33,7 @@ import { testIdWithKey } from '../../src/utils/testable'
 import networkContext from '../contexts/network'
 import { testDefaultState } from '../contexts/store'
 import { CustomBasicAppContext } from '../helpers/app'
-import { collectErrors, idsAskedFor, navigationDoubles, settle } from '../helpers/screen'
+import { collectErrors, expectNowAndLater, idsAskedFor, navigationDoubles, settle } from '../helpers/screen'
 import { wiringContainer } from '../helpers/wiring'
 import {
   anonCredsCredentialsForProofRequest,
@@ -189,6 +189,12 @@ describe('what the proof request screen is wired to', () => {
     )
   }
 
+  // One lookup asks twice: first leaving out revoked credentials, then with them.
+  const credentialLookups = (format: string) =>
+    [true, false].map((filterByNonRevocationRequirements) => [
+      { proofExchangeRecordId: proofId, proofFormats: { [format]: { filterByNonRevocationRequirements } } },
+    ])
+
   const element = () => (
     <CustomBasicAppContext container={context}>
       <StoreContext.Provider value={[state, dispatch]}>
@@ -281,6 +287,8 @@ describe('what the proof request screen is wired to', () => {
   test('works on the record with the id it was given', async () => {
     const tree = await mount()
 
+    expect(getCredentialsForRequest.mock.calls).toStrictEqual(credentialLookups('indy'))
+
     await press(tree, 'Share')
 
     expect(idsAskedFor(useProofById)).toEqual([proofId])
@@ -319,6 +327,8 @@ describe('what the proof request screen is wired to', () => {
   test('reads the format by the proof id alone, and shares an AnonCreds request as anoncreds', async () => {
     request(answerable, 'anoncreds')
     const tree = await mount()
+    expect(getFormatData.mock.calls[0]).toStrictEqual([proofId])
+    expect(getCredentialsForRequest.mock.calls).toStrictEqual(credentialLookups('anoncreds'))
     getFormatData.mockClear()
 
     await press(tree, 'Share')
@@ -352,7 +362,7 @@ describe('what the proof request screen is wired to', () => {
     expect(tree.queryByTestId('alert-stub')).toBeNull()
   })
 
-  test('names a request without a connection after its invitation', async () => {
+  test('shows the invitation name for a request without a connection, and keeps it out of history', async () => {
     current = proofRecord({ connectionId: undefined, parentThreadId: 'invitation-thread' })
     findReceivedInvitation.mockResolvedValue({ outOfBandInvitation: { label: 'Corner Bakery' } } as never)
 
@@ -360,6 +370,10 @@ describe('what the proof request screen is wired to', () => {
 
     expect(idsAskedFor(findReceivedInvitation)).toEqual(['invitation-thread'])
     expect(inHeader(tree).getByText('Corner Bakery')).toBeTruthy()
+
+    await press(tree, 'Share')
+
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationSent, '')]])
   })
 
   test("the user's own name for a contact is in the header, the alert and history", async () => {
@@ -457,9 +471,10 @@ describe('what the proof request screen is wired to', () => {
   })
 
   test('Share does nothing when the network check says no', async () => {
-    jest.mocked(networkContext.assertNetworkConnected).mockReturnValue(false)
     const tree = await mount()
+    expect(networkContext.assertNetworkConnected).not.toHaveBeenCalled()
     getFormatData.mockClear()
+    jest.mocked(networkContext.assertNetworkConnected).mockReturnValue(false)
 
     await press(tree, 'Share')
 
@@ -616,12 +631,17 @@ describe('what the proof request screen is wired to', () => {
 
     expect(declineRequest.mock.calls).toEqual([[{ proofExchangeRecordId: proofId }]])
     expect(errors.errors.map(({ code }) => code)).toEqual(codes)
-    doubles.expectWentNowhere()
+    await expectNowAndLater(() => {
+      doubles.expectWentNowhere()
+      expect(saveHistory).not.toHaveBeenCalled()
+    })
 
     await press(tree, 'Done')
 
-    expectWentHome('prop')
-    expect(saveHistory).not.toHaveBeenCalled()
+    await expectNowAndLater(() => {
+      expectWentHome('prop')
+      expect(saveHistory).not.toHaveBeenCalled()
+    })
   })
 
   test.each([
@@ -689,6 +709,7 @@ describe('what the proof request screen is wired to', () => {
     await confirmDecline(tree)
     tree.unmount()
     expect(saveHistory).not.toHaveBeenCalled()
+    doubles.expectWentNowhere()
 
     decline.resolve(undefined as never)
     await settle()
