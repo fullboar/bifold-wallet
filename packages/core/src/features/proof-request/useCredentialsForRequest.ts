@@ -16,9 +16,8 @@ import {
 } from '../../state/proof-request/rules'
 import { CredentialDataForProof, ProofCredentialItems } from '../../types/proof-items'
 import { evaluatePredicates } from '../../utils/helpers'
-import { errorName } from '../failure'
+import { errorName, toBifoldError } from '../failure'
 
-import { toBifoldError } from './reports'
 import { AskQuestion } from './useOpenQuestion'
 import type { ProofRequestCard, ProofRequestOutcomeActions, ProofRequestServices } from './useProofRequestViewModel'
 

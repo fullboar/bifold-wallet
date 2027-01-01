@@ -4,8 +4,13 @@ import { useTranslation } from 'react-i18next'
 
 import { BifoldError } from '../../types/error'
 
-import { toProofRequestResult } from './reports'
-import type { ProofRequestOutcomeActions } from './useProofRequestViewModel'
+import type { ProofRequestOutcomeActions, ProofRequestResult } from './useProofRequestViewModel'
+
+export const toProofRequestResult = (
+  proofId: string,
+  proof: DidCommProofExchangeRecord | undefined,
+  contactName: string
+): ProofRequestResult => ({ proofId, connectionId: proof?.connectionId, contactName: contactName || undefined })
 
 export const useMissingRecordReport = (
   proof: DidCommProofExchangeRecord | undefined,

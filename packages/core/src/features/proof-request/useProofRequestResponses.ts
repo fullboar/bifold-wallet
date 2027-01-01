@@ -12,10 +12,10 @@ import { TOKENS, useServices } from '../../container-api'
 import { BifoldLogger } from '../../services/logger'
 import { ProofCredentialItems } from '../../types/proof-items'
 import { DescriptorMetadata } from '../../utils/anonCredsProofRequestMapper'
-import { errorName } from '../failure'
+import { errorName, toBifoldError } from '../failure'
 
-import { toBifoldError, toProofRequestResult } from './reports'
 import type { ProofRequestServices, ProofRequestViewModelArgs } from './useProofRequestViewModel'
+import { toProofRequestResult } from './useRecordReports'
 
 type ShareSelection = {
   retrievedCredentials: AnonCredsCredentialsForProofRequest
