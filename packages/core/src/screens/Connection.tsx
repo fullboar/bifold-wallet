@@ -43,7 +43,7 @@ type ScreenState = {
 
 type ScreenEvent = { report: Report; readyProofId?: string; readyCredentialId?: string; isTimeout?: boolean }
 
-const addReport = (state: ScreenState, { isTimeout, ...event }: ScreenEvent): ScreenState => ({
+const applyReport = (state: ScreenState, { isTimeout, ...event }: ScreenEvent): ScreenState => ({
   ...state,
   ...event,
   // With nothing reported before it there is nothing left to show, so the logic is removed and stops matching.
@@ -93,7 +93,7 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
 
   const { t } = useTranslation()
   const [attestationLoading, setAttestationLoading] = useState(false)
-  const [state, dispatch] = useReducer(addReport, { isStoppedByTimeout: false })
+  const [state, dispatch] = useReducer(applyReport, { isStoppedByTimeout: false })
 
   const report = state.report?.oobRecordId === oobRecordId ? state.report : undefined
   const reportedConnectionId = report?.connectionId
@@ -134,7 +134,7 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
   const oobRecordIdRef = useRef(oobRecordId)
   oobRecordIdRef.current = oobRecordId
 
-  const addToReports = useCallback(
+  const recordReport = useCallback(
     ({ connectionId, goalCode }: ConnectionInfo, event?: Omit<ScreenEvent, 'report'>) => {
       dispatch({ ...event, report: { connectionId, goalCode, oobRecordId: oobRecordIdRef.current } })
     },
@@ -147,7 +147,7 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
 
   const onConnected = useCallback<ConnectionActions['onConnected']>(
     ({ connectionId, goalCode }) => {
-      addToReports({ connectionId, goalCode })
+      recordReport({ connectionId, goalCode })
       if (enableChat) {
         navigation.getParent()?.dispatch(
           CommonActions.reset({
@@ -163,23 +163,23 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
         })
       }
     },
-    [addToReports, goHome, navigation, enableChat, t]
+    [recordReport, goHome, navigation, enableChat, t]
   )
 
   const onCancelled = useCallback<ConnectionActions['onCancelled']>(
     (info) => {
-      addToReports(info)
+      recordReport(info)
       goHome()
     },
-    [addToReports, goHome]
+    [recordReport, goHome]
   )
 
   const onTimedOut = useCallback(
     (info: ConnectionInfo) => {
-      addToReports(info, { isTimeout: true })
+      recordReport(info, { isTimeout: true })
       goHome()
     },
-    [addToReports, goHome]
+    [recordReport, goHome]
   )
 
   // A route opened with an id gets its title from the effect below, which follows a language change.
@@ -190,9 +190,9 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
       if (!openedWithId) {
         navigation.setOptions({ title: t('Screens.ProofRequest') })
       }
-      addToReports(info, { readyProofId })
+      recordReport(info, { readyProofId })
     },
-    [addToReports, navigation, t, openedWithId]
+    [recordReport, navigation, t, openedWithId]
   )
 
   const onOfferReady = useCallback<ConnectionActions['onOfferReady']>(
@@ -200,9 +200,9 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
       if (!openedWithId) {
         navigation.setOptions({ title: t('Screens.CredentialOffer') })
       }
-      addToReports(info, { readyCredentialId })
+      recordReport(info, { readyCredentialId })
     },
-    [addToReports, navigation, t, openedWithId]
+    [recordReport, navigation, t, openedWithId]
   )
 
   useEffect(() => {
