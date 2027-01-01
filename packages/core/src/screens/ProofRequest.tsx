@@ -290,16 +290,9 @@ const useProofRequestOutcomes = (navigation: ProofRequestProps['navigation'], pr
   const onFailed = useCallback<ProofRequestOutcomeActions['onFailed']>(
     ({ operation, error }) => {
       DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
-      // A failed decline still leaves as a declined one does (#40).
-      if (operation === 'decline') {
-        leaveDeclined()
-      }
-      if (operation === 'cancel') {
-        noteCancelEnded()
-      }
       leaveIfRecordMissing({ operation, error })
     },
-    [leaveDeclined, noteCancelEnded, leaveIfRecordMissing]
+    [leaveIfRecordMissing]
   )
 
   return {

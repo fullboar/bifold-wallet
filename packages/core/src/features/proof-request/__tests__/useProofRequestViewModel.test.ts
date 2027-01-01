@@ -62,11 +62,26 @@ const press: Record<Operation, (model: ProofRequestViewModel) => Promise<void>> 
 
 type Call = 'getRequestFormatData' | 'acceptRequest' | 'findConnection' | 'sendProblemReport' | 'declineRequest'
 
+// Every call of an operation, in the order it makes them.
 const callsOf: Record<Operation, Call[]> = {
   share: ['getRequestFormatData', 'acceptRequest'],
-  decline: ['findConnection', 'sendProblemReport', 'declineRequest'],
+  decline: ['declineRequest', 'findConnection', 'sendProblemReport'],
   cancel: ['sendProblemReport', 'declineRequest'],
 }
+
+// The calls whose rejection fails the operation. The others are best effort.
+const endingCallsOf: Record<Operation, Call[]> = {
+  share: ['getRequestFormatData', 'acceptRequest'],
+  decline: ['declineRequest'],
+  cancel: ['declineRequest'],
+}
+
+const bestEffortCallsOf: Record<'decline' | 'cancel', Call[]> = {
+  decline: ['findConnection', 'sendProblemReport'],
+  cancel: ['sendProblemReport'],
+}
+
+const verifierNotTold = '[ProofRequest] Failed to tell the verifier the request was declined'
 
 const answers: Partial<Record<Call, unknown>> = {
   getRequestFormatData: { request: { anoncreds: {} } },
@@ -174,10 +189,15 @@ describe('useProofRequestViewModel', () => {
   // A press that is not waited for, for a step that is held back.
   const start = async (hook: Hook, handler: (model: ProofRequestViewModel) => Promise<void> | void) => {
     let pending: Promise<void> | void
+    let hasSettled = false
     await act(async () => {
       pending = handler(hook.result.current)
+      Promise.resolve(pending).then(
+        () => (hasSettled = true),
+        () => (hasSettled = true)
+      )
     })
-    return { settled: () => act(async () => pending) }
+    return { settled: () => act(async () => pending), hasSettled: () => hasSettled }
   }
 
   const ask = (model: ProofRequestViewModel) => model.heldCards[0].handleChooseCredential?.()
@@ -226,7 +246,10 @@ describe('useProofRequestViewModel', () => {
     }
     proofId = 'another-proof-id'
     proof = proofRecord(RequestReceived, { id: proofId, connectionId: 'another-connection' })
-    connection = connectionRecord('another-connection')
+    // The first request's connection is still in the wallet, as the report that follows its decline needs it.
+    const known = [connection, connectionRecord('another-connection')]
+    services.findConnection.mockImplementation(async (id: string) => known.find((record) => record?.id === id))
+    connection = known[1]
     contactNames = { 'another-connection': 'Another Desk' }
     await rerender(hook)
     expect(hook.result.current.contactName).toBe('Another Desk')
@@ -827,25 +850,143 @@ describe('useProofRequestViewModel', () => {
       expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
     })
 
-    test('finds the connection, reports the problem, declines and deletes, in that order', async () => {
+    test('looks for the connection only once the decline has resolved', async () => {
+      const decline = deferred()
+      services.declineRequest.mockReturnValue(decline.promise)
+      const hook = await mount()
+
+      const pending = await start(hook, press.decline)
+      await settle()
+      expect(services.declineRequest.mock.calls).toEqual([['proof-id']])
+      for (const later of [services.findConnection, services.sendProblemReport, callbacks.onDeclined]) {
+        expect(later).not.toHaveBeenCalled()
+      }
+
+      decline.resolve()
+      await pending.settled()
+
+      expect(services.findConnection.mock.calls).toEqual([['connection-id']])
+      expect(callbacks.onDeclined.mock.calls).toEqual([[result]])
+    })
+
+    test('reports the decline and settles while the lookup runs, then sends the report, then removes a one-time connection', async () => {
       goalCode = 'aries.vc.verify.once'
+      const lookup = deferred<unknown>()
+      const report = deferred()
+      services.findConnection.mockReturnValue(lookup.promise)
+      services.sendProblemReport.mockReturnValue(report.promise)
+      const hook = await mount()
+
+      const pending = await start(hook, press.decline)
+      await settle()
+      expect(pending.hasSettled()).toBe(true)
+      expect(callbacks.onDeclined.mock.calls).toEqual([[result]])
+      expect(services.sendProblemReport).not.toHaveBeenCalled()
+      expect(services.deleteConnection).not.toHaveBeenCalled()
+
+      lookup.resolve(connection)
+      await settle()
+      expect(services.sendProblemReport.mock.calls).toEqual([['proof-id', 'ProofRequest.Declined']])
+      expect(services.deleteConnection).not.toHaveBeenCalled()
+
+      report.resolve()
+      await settle()
+      expect(services.deleteConnection.mock.calls).toEqual([['connection-id']])
+      const order = [
+        services.declineRequest,
+        services.findConnection,
+        callbacks.onDeclined,
+        services.sendProblemReport,
+        services.deleteConnection,
+      ].map((fn) => fn.mock.invocationCallOrder[0])
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+    })
+
+    test('an onDeclined that throws stops neither the report nor the removal of a one-time connection', async () => {
+      goalCode = 'aries.vc.verify.once'
+      callbacks.onDeclined.mockImplementation(() => {
+        throw new Error('the app threw')
+      })
+      const hook = await mount()
+
+      await act(async () => {
+        await press.decline(hook.result.current).catch(() => {})
+      })
+      await settle()
+
+      expect(services.sendProblemReport.mock.calls).toEqual([['proof-id', 'ProofRequest.Declined']])
+      expect(services.deleteConnection.mock.calls).toEqual([['connection-id']])
+    })
+
+    test.each([
+      ['another connection record', connectionRecord('looked-up'), 1],
+      ['nothing', undefined, 0],
+    ])('removes the connection the request names when the lookup answers with %s', async (_, found, reports) => {
+      goalCode = 'aries.vc.verify.once'
+      services.findConnection.mockResolvedValue(found)
       const hook = await mount()
 
       await run(hook, press.decline)
 
-      expect(services.findConnection.mock.calls).toEqual([['connection-id']])
-      expect(services.sendProblemReport.mock.calls).toEqual([['proof-id', 'ProofRequest.Declined']])
-      expect(services.declineRequest.mock.calls).toEqual([['proof-id']])
-      const order = [
-        services.findConnection,
-        services.sendProblemReport,
-        services.declineRequest,
-        services.deleteConnection,
-        callbacks.onDeclined,
-      ].map((fn) => fn.mock.invocationCallOrder[0])
-      expect(order).toEqual([...order].sort((a, b) => a - b))
-      expect(callbacks.onDeclined.mock.calls).toEqual([[result]])
+      expect(services.sendProblemReport).toHaveBeenCalledTimes(reports)
+      expect(services.deleteConnection.mock.calls).toEqual([['connection-id']])
     })
+
+    test('finishes with the services it was pressed with after the feature is removed', async () => {
+      goalCode = 'aries.vc.verify.once'
+      const lookup = deferred<unknown>()
+      services.findConnection.mockReturnValue(lookup.promise)
+      const pressedWith = { ...services }
+      const complaints = jest.spyOn(console, 'error').mockImplementation(() => {})
+      const hook = await mount()
+      await start(hook, press.decline)
+      await settle()
+      const reportedBeforeRemoval = callbacks.onDeclined.mock.calls.length
+
+      services = { ...services, sendProblemReport: jest.fn(async () => {}), deleteConnection: jest.fn(async () => {}) }
+      await rerender(hook)
+      hook.unmount()
+      lookup.resolve(connection)
+      await settle()
+      const complained = complaints.mock.calls.length
+      complaints.mockRestore()
+
+      expect(reportedBeforeRemoval).toBe(1)
+      expect(pressedWith.sendProblemReport.mock.calls).toEqual([['proof-id', 'ProofRequest.Declined']])
+      expect(pressedWith.deleteConnection.mock.calls).toEqual([['connection-id']])
+      expect(services.sendProblemReport).not.toHaveBeenCalled()
+      expect(services.deleteConnection).not.toHaveBeenCalled()
+      expect(complained).toBe(0)
+    })
+
+    test.each([
+      ['findConnection', 'rejects'],
+      ['findConnection', 'throws at once'],
+      ['sendProblemReport', 'rejects'],
+      ['sendProblemReport', 'throws at once'],
+    ] as const)(
+      'when %s %s, the decline still counts and the one-time connection is still removed',
+      async (call, how) => {
+        goalCode = 'aries.vc.verify.once'
+        if (how === 'rejects') {
+          services[call].mockRejectedValue(new TypeError(marker))
+        } else {
+          services[call].mockImplementation(() => {
+            throw new TypeError(marker)
+          })
+        }
+        const hook = await mount()
+
+        await run(hook, press.decline)
+
+        expect(callbacks.onDeclined.mock.calls).toEqual([[result]])
+        expect(callbacks.onFailed).not.toHaveBeenCalled()
+        expect(services.sendProblemReport).toHaveBeenCalledTimes(call === 'sendProblemReport' ? 1 : 0)
+        expect(logger.warn.mock.calls).toEqual([[verifierNotTold, { errorName: 'TypeError' }]])
+        expect(loggedText()).not.toContain(marker)
+        expect(services.deleteConnection.mock.calls).toEqual([['connection-id']])
+      }
+    )
 
     test('sends no problem report for a request without a connection', async () => {
       proof = proofRecord(RequestReceived, { connectionId: undefined })
@@ -867,10 +1008,7 @@ describe('useProofRequestViewModel', () => {
       expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
     })
 
-    test.each(['success', 'failure'])('closes an open confirmation on %s', async (ending) => {
-      if (ending === 'failure') {
-        services.declineRequest.mockRejectedValue(new Error('no route'))
-      }
+    test('closes an open confirmation after declining', async () => {
       const hook = await mount()
       act(() => hook.result.current.handleToggleDeclineConfirmation())
 
@@ -879,27 +1017,47 @@ describe('useProofRequestViewModel', () => {
       expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
     })
 
-    test.each(['findConnection', 'sendProblemReport', 'declineRequest'] as const)(
-      'stops at a rejected %s',
-      async (service) => {
-        goalCode = 'aries.vc.verify.once'
-        services[service].mockRejectedValue(new Error('no route'))
-        const hook = await mount()
-
-        await run(hook, press.decline)
-
-        expect(failure()).toMatchObject({
-          operation: 'decline',
-          error: { code: 1028, title: 'Error.Title1028', description: 'Error.Message1028', message: 'no route' },
-        })
-        const later = ['findConnection', 'sendProblemReport', 'declineRequest', 'deleteConnection'] as const
-        for (const name of later.slice(later.indexOf(service) + 1)) {
-          expect(services[name]).not.toHaveBeenCalled()
-        }
-        expect(callbacks.onDeclined).not.toHaveBeenCalled()
-        expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+    test.each([
+      ['open', true],
+      ['closed', false],
+    ])('a rejected decline changes nothing, and a confirmation that was %s is closed', async (_, isOpen) => {
+      goalCode = 'aries.vc.verify.once'
+      services.declineRequest.mockRejectedValue(new Error('no route'))
+      const hook = await mount()
+      if (isOpen) {
+        act(() => hook.result.current.handleToggleDeclineConfirmation())
       }
-    )
+
+      await run(hook, press.decline)
+
+      expect(failure()).toMatchObject({
+        operation: 'decline',
+        error: { code: 1028, title: 'Error.Title1028', description: 'Error.Message1028', message: 'no route' },
+      })
+      for (const name of ['findConnection', 'sendProblemReport', 'deleteConnection'] as const) {
+        expect(services[name]).not.toHaveBeenCalled()
+      }
+      expect(callbacks.onDeclined).not.toHaveBeenCalled()
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+    })
+
+    test('after a failed decline, asking and confirming again declines the request', async () => {
+      services.declineRequest.mockRejectedValueOnce(new Error('no route'))
+      const hook = await mount()
+      act(() => hook.result.current.handleToggleDeclineConfirmation())
+      await run(hook, press.decline)
+      expect(callbacks.onFailed).toHaveBeenCalledTimes(1)
+
+      act(() => hook.result.current.handleToggleDeclineConfirmation())
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+      await run(hook, press.decline)
+
+      expect(services.declineRequest.mock.calls).toEqual([['proof-id'], ['proof-id']])
+      expect(services.sendProblemReport.mock.calls).toEqual([['proof-id', 'ProofRequest.Declined']])
+      expect(callbacks.onDeclined.mock.calls).toEqual([[result]])
+      expect(callbacks.onFailed).toHaveBeenCalledTimes(1)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+    })
   })
 
   describe('cancel', () => {
@@ -922,17 +1080,91 @@ describe('useProofRequestViewModel', () => {
       expect(callbacks.onCancelled.mock.calls).toEqual([[{ proofId: 'proof-id' }]])
     })
 
-    test.each(['sendProblemReport', 'declineRequest'] as const)('stops at a rejected %s', async (service) => {
+    test.each(['rejects', 'throws at once'])('declines when the report %s, and logs it by class name', async (how) => {
       goalCode = 'aries.vc.verify.once'
-      services[service].mockRejectedValue(new Error('no route'))
+      if (how === 'rejects') {
+        services.sendProblemReport.mockRejectedValue(new TypeError(marker))
+      } else {
+        services.sendProblemReport.mockImplementation(() => {
+          throw new TypeError(marker)
+        })
+      }
       const hook = await mount()
 
       await run(hook, press.cancel)
 
+      expect(services.declineRequest.mock.calls).toEqual([['proof-id']])
+      expect(callbacks.onCancelled.mock.calls).toEqual([[result]])
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+      expect(logger.warn.mock.calls).toEqual([[verifierNotTold, { errorName: 'TypeError' }]])
+      expect(loggedText()).not.toContain(marker)
+      expect(services.deleteConnection.mock.calls).toEqual([['connection-id']])
+      expect(hook.result.current.isCancelledViewVisible).toBe(true)
+    })
+
+    test('a rejected decline closes the view, reports 1028 and removes nothing', async () => {
+      goalCode = 'aries.vc.verify.once'
+      const decline = deferred()
+      services.declineRequest.mockReturnValue(decline.promise)
+      const hook = await mount()
+      const pending = await start(hook, press.cancel)
+      expect(hook.result.current.isCancelledViewVisible).toBe(true)
+
+      decline.reject(new Error('no route'))
+      await pending.settled()
+
       expect(failure()).toMatchObject({ operation: 'cancel', error: { code: 1028, message: 'no route' } })
-      expect(services.declineRequest).toHaveBeenCalledTimes(service === 'declineRequest' ? 1 : 0)
+      expect(hook.result.current.isCancelledViewVisible).toBe(false)
+      expect(services.sendProblemReport).toHaveBeenCalledTimes(1)
       expect(services.deleteConnection).not.toHaveBeenCalled()
       expect(callbacks.onCancelled).not.toHaveBeenCalled()
+    })
+
+    test('a second cancel after a failed one opens the view again and declines the request', async () => {
+      services.declineRequest.mockRejectedValueOnce(new Error('no route'))
+      const hook = await mount()
+      await run(hook, press.cancel)
+      expect(callbacks.onFailed).toHaveBeenCalledTimes(1)
+
+      await run(hook, press.cancel)
+
+      expect(hook.result.current.isCancelledViewVisible).toBe(true)
+      expect(services.declineRequest.mock.calls).toEqual([['proof-id'], ['proof-id']])
+      expect(services.sendProblemReport).toHaveBeenCalledTimes(2)
+      expect(callbacks.onCancelled.mock.calls).toEqual([[result]])
+      expect(callbacks.onFailed).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe.each(['decline', 'cancel'] as const)('%s', (operation) => {
+    test('passes a thrown BifoldError on with its own code', async () => {
+      const thrown = new BifoldError('title', 'description', 'message', 2000)
+      services.declineRequest.mockRejectedValue(thrown)
+      const hook = await mount()
+
+      await run(hook, press[operation])
+
+      expect(failure().operation).toBe(operation)
+      // The same object: `toEqual` compares two errors by message alone.
+      expect(failure().error).toBe(thrown)
+    })
+
+    test('closes what it had open before it reports the failure, so an onFailed that throws leaves nothing open', async () => {
+      services.declineRequest.mockRejectedValue(new Error('no route'))
+      callbacks.onFailed.mockImplementationOnce(() => {
+        throw new Error('the app threw')
+      })
+      const hook = await mount()
+      if (operation === 'decline') {
+        act(() => hook.result.current.handleToggleDeclineConfirmation())
+      }
+
+      await act(async () => {
+        await press[operation](hook.result.current).catch(() => {})
+      })
+
+      expect(callbacks.onFailed).toHaveBeenCalledTimes(1)
+      expect(hook.result.current).toMatchObject({ isDeclineConfirmationVisible: false, isCancelledViewVisible: false })
     })
   })
 
@@ -954,6 +1186,7 @@ describe('useProofRequestViewModel', () => {
         expect(services.deleteConnection).not.toHaveBeenCalled()
         held.resolve()
         await pending.settled()
+        await settle()
 
         expect(services.deleteConnection.mock.calls).toEqual([['connection-id']])
       }
@@ -992,6 +1225,7 @@ describe('useProofRequestViewModel', () => {
 
       held.resolve(answers[call])
       await pending.settled()
+      await settle()
 
       expectCallsFor(operation, calls)
       const report = { share: 'onShared', decline: 'onDeclined', cancel: 'onCancelled' } as const
@@ -1000,7 +1234,7 @@ describe('useProofRequestViewModel', () => {
       expectNothingFromTheNewCallbacks()
     })
 
-    test.each(calls)('reports a rejected %s to the callback it was pressed with', async (call) => {
+    test.each(endingCallsOf[operation])('reports a rejected %s to the callback it was pressed with', async (call) => {
       const { held, pending, pressedWith } = await pressAndReplaceDuring(call)
 
       held.reject(new Error('no route'))
@@ -1082,6 +1316,7 @@ describe('useProofRequestViewModel', () => {
       const held = deferred()
       lastCall().mockReturnValue(held.promise)
       const report = ending === 'success' ? outcome() : callbacks.onFailed
+      const complaints = jest.spyOn(console, 'error').mockImplementation(() => {})
       const hook = await mount()
 
       const pending = await start(hook, press[operation])
@@ -1092,8 +1327,11 @@ describe('useProofRequestViewModel', () => {
         held.reject(new Error('no route'))
       }
       await pending.settled()
+      await settle()
 
       expect(report).toHaveBeenCalledTimes(1)
+      expect(complaints).not.toHaveBeenCalled()
+      complaints.mockRestore()
     })
 
     test('calls and reports nothing without a record', async () => {
@@ -1516,7 +1754,7 @@ describe('useProofRequestViewModel', () => {
         expect(callbacks.onFailed).not.toHaveBeenCalled()
       })
 
-      test.each(callsOf[operation])('follows its error when %s fails', async (call) => {
+      test.each(endingCallsOf[operation])('follows its error when %s fails', async (call) => {
         const { hook, held, pending } = await pressAndRemoveDuring(call)
         expect(callbacks.onFailed).not.toHaveBeenCalled()
 
@@ -1581,6 +1819,25 @@ describe('useProofRequestViewModel', () => {
       })
     })
 
+    describe.each(['decline', 'cancel'] as const)('during a %s', (operation) => {
+      test.each(bestEffortCallsOf[operation])('is not reported when %s fails', async (call) => {
+        const held = deferred<unknown>()
+        services[call].mockReturnValue(held.promise)
+        const hook = await mount()
+        const pending = await start(hook, press[operation])
+        await settle()
+        expect(services[call]).toHaveBeenCalledTimes(1)
+        await recordGoes(hook)
+
+        held.reject(new Error('no route'))
+        await pending.settled()
+        await rerender(hook)
+
+        expect(outcome(operation).mock.calls).toEqual([[reportOf[operation]]])
+        expect(callbacks.onFailed).not.toHaveBeenCalled()
+      })
+    })
+
     test('is not reported when the first of two declines fails and the second succeeds', async () => {
       const first = deferred()
       const second = deferred()
@@ -1601,12 +1858,14 @@ describe('useProofRequestViewModel', () => {
       expect(callbacks.onDeclined).toHaveBeenCalledTimes(1)
     })
 
-    test('a failed cancel does not release the hold of a decline that is still running', async () => {
+    test('a cancel whose report and decline both fail releases only its own hold', async () => {
       const decline = deferred()
       services.declineRequest.mockReturnValueOnce(decline.promise).mockRejectedValueOnce(new Error('no route'))
+      services.sendProblemReport.mockRejectedValueOnce(new Error('no route'))
       const hook = await mount()
       const declining = await start(hook, press.decline)
-      await run(hook, press.cancel)
+      await start(hook, press.cancel)
+      await settle()
       await recordGoes(hook)
       expect(codes()).toEqual(['cancel 1028'])
 

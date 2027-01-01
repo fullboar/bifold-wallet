@@ -671,14 +671,7 @@ describe('what the proof request screen is wired to', () => {
     expect(errors.errors).toHaveLength(0)
   })
 
-  // Pins #40 and #44.
-  test.each([
-    { outcome: 'succeeds', failure: undefined, codes: [] },
-    { outcome: 'fails', failure: new Error('decline failed'), codes: [1028] },
-  ])('a decline that $outcome goes home, then writes "information not sent" history', async ({ failure, codes }) => {
-    if (failure) {
-      declineRequest.mockRejectedValue(failure)
-    }
+  test('a decline goes home, then writes "information not sent" history', async () => {
     const message = deferred<never>()
     findRequestMessage.mockReturnValue(message.promise)
     const tree = await mount()
@@ -694,7 +687,32 @@ describe('what the proof request screen is wired to', () => {
 
     expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationNotSent)]])
     expectWentHome('prop')
-    expect(errors.errors.map(({ code }) => code)).toEqual(codes)
+    expect(errors.errors).toHaveLength(0)
+  })
+
+  test('a decline that fails emits 1028 and stays on the request: no history, no navigation, and it can be declined again', async () => {
+    declineRequest.mockRejectedValueOnce(new Error('decline failed'))
+    const tree = await mount()
+
+    await confirmDecline(tree)
+
+    await expectNowAndLater(() => {
+      expect(errors.errors.map(({ code }) => code)).toEqual([1028])
+      doubles.expectWentNowhere()
+      expect(saveHistory).not.toHaveBeenCalled()
+      expect(findRequestMessage).not.toHaveBeenCalled()
+      expect(sendProblemReport).not.toHaveBeenCalled()
+      expect(['ConfirmDeclineButton', 'Share', 'Decline'].filter((key) => has(tree, key))).toEqual(['Share', 'Decline'])
+    })
+
+    await confirmDecline(tree)
+
+    await expectNowAndLater(() => {
+      expect(declineRequest.mock.calls).toEqual(Array(2).fill([{ proofExchangeRecordId: proofId }]))
+      expect(errors.errors.map(({ code }) => code)).toEqual([1028])
+      expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationNotSent)]])
+      expectWentHome('prop')
+    })
   })
 
   test('declining with that event off goes home and writes nothing', async () => {
@@ -707,21 +725,64 @@ describe('what the proof request screen is wired to', () => {
     expect(saveHistory).not.toHaveBeenCalled()
   })
 
+  test('a cancel that fails emits 1028 and stays: its view closes, and a second Cancel declines', async () => {
+    declineRequest.mockRejectedValueOnce(new Error('cancel failed'))
+    request(unanswerable)
+    const tree = await mount()
+
+    await press(tree, 'Cancel')
+
+    await expectNowAndLater(() => {
+      expect(errors.errors.map(({ code }) => code)).toEqual([1028])
+      doubles.expectWentNowhere()
+      expect(saveHistory).not.toHaveBeenCalled()
+      expect(has(tree, 'Done')).toBe(false)
+      expect(has(tree, 'Cancel')).toBe(true)
+    })
+
+    await press(tree, 'Cancel')
+
+    expect(declineRequest.mock.calls).toEqual(Array(2).fill([{ proofExchangeRecordId: proofId }]))
+    expect(errors.errors.map(({ code }) => code)).toEqual([1028])
+    doubles.expectWentNowhere()
+    await press(tree, 'Done')
+    expectWentHome('prop')
+  })
+
+  test('a decline that fails from the loading view stays there without the confirmation, and its Cancel declines again', async () => {
+    getCredentialsForRequest.mockReturnValue(deferred<never>().promise)
+    declineRequest.mockRejectedValueOnce(new Error('decline failed'))
+    const tree = await mount()
+    expect(has(tree, 'ProofRequestLoading')).toBe(true)
+
+    await press(tree, 'Cancel')
+
+    await expectNowAndLater(() => {
+      expect(errors.errors.map(({ code }) => code)).toEqual([1028])
+      doubles.expectWentNowhere()
+      expect(saveHistory).not.toHaveBeenCalled()
+      expect(['ProofRequestLoading', 'Cancel', 'ConfirmDeclineButton'].filter((key) => has(tree, key))).toEqual([
+        'ProofRequestLoading',
+        'Cancel',
+      ])
+    })
+
+    await press(tree, 'Cancel')
+
+    expect(declineRequest.mock.calls).toEqual(Array(2).fill([{ proofExchangeRecordId: proofId }]))
+    expect(errors.errors.map(({ code }) => code)).toEqual([1028])
+    expectWentHome('prop')
+  })
+
   // Pins #44.
-  test.each([
-    { outcome: 'succeeds', failure: undefined, codes: [] },
-    { outcome: 'fails', failure: new Error('cancel failed'), codes: [1028] },
-  ])('a cancel that $outcome writes no history, and only Done goes home', async ({ failure, codes }) => {
-    if (failure) {
-      declineRequest.mockRejectedValue(failure)
-    }
+  test('a cancel writes no history, and only Done goes home', async () => {
     request(unanswerable)
     const tree = await mount()
 
     await press(tree, 'Cancel')
 
     expect(declineRequest.mock.calls).toEqual([[{ proofExchangeRecordId: proofId }]])
-    expect(errors.errors.map(({ code }) => code)).toEqual(codes)
+    expect(errors.errors).toHaveLength(0)
     await expectNowAndLater(() => {
       doubles.expectWentNowhere()
       expect(saveHistory).not.toHaveBeenCalled()
@@ -1028,8 +1089,7 @@ describe('what the proof request screen is wired to', () => {
 
     test.each([
       { name: 'a share', code: 1027, call: acceptRequest, start: (tree: RenderAPI) => press(tree, 'Share'), homes: 1 },
-      // The failed decline has already gone home (#40).
-      { name: 'a decline', code: 1028, call: declineRequest, start: confirmDecline, homes: 2 },
+      { name: 'a decline', code: 1028, call: declineRequest, start: confirmDecline, homes: 1 },
       {
         name: 'a cancel',
         code: 1028,
@@ -1157,6 +1217,7 @@ describe('what the proof request screen is wired to', () => {
     test.each([
       ['load', 1043],
       ['share', 1034],
+      ['decline', 1034],
       ['cancel', 1034],
     ] as const)('emits a %s failure with code %s, and goes nowhere', async (operation, code) => {
       const drawnScreen = jest.spyOn(ProofRequestScreenModule, 'default')
@@ -1212,14 +1273,6 @@ describe('what the proof request screen is wired to', () => {
       start: confirmDecline,
       later: DidCommProofState.Declined,
       failure: undefined,
-      type: HistoryCardType.InformationNotSent,
-    },
-    {
-      outcome: 'a failed decline',
-      call: declineRequest,
-      start: confirmDecline,
-      later: DidCommProofState.Declined,
-      failure: new Error('decline failed'),
       type: HistoryCardType.InformationNotSent,
     },
   ])(
@@ -1299,6 +1352,18 @@ describe('what the proof request screen is wired to', () => {
         await showRecord(tree, proofRecord())
       },
       code: 1043,
+    },
+    {
+      operation: 'cancel',
+      fail: async (tree: RenderAPI) => {
+        request(unanswerable)
+        await showRecord(tree, proofRecord())
+        declineRequest.mockRejectedValueOnce(new Error('cancel failed'))
+        await press(tree, 'Cancel')
+        request(answerable)
+        await showRecord(tree, proofRecord())
+      },
+      code: 1028,
     },
   ])('after a failed $operation, "Back to home" on a new share still uses the hook', async ({ fail, code }) => {
     const tree = await mount()
