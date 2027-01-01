@@ -347,6 +347,8 @@ export const mountRequest = async ({
   /** Presses Share and returns what `acceptRequest` was given. */
   const share = async (shown: ProofRequestViewModel = model()) => {
     services.acceptRequest.mockClear()
+    // The send fails, so that Share can be pressed again.
+    services.acceptRequest.mockRejectedValueOnce(new Error('not sent'))
     await act(async () => shown.handleShare())
     await settle()
     return (services.acceptRequest.mock.calls[0] as unknown as [string, any] | undefined)?.[1]
