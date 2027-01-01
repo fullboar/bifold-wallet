@@ -58,6 +58,7 @@ const press: Record<Operation, (model: ProofRequestViewModel) => Promise<void>> 
 
 describe('useProofRequestViewModel', () => {
   let logger: MockLogger
+  let proofId: string
   let proof: ReturnType<typeof proofRecord> | undefined
   let connection: ReturnType<typeof connectionRecord> | undefined
   let wallet: { records: ReturnType<typeof walletCredential>[] }
@@ -79,6 +80,7 @@ describe('useProofRequestViewModel', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     logger = new MockLogger()
+    proofId = 'proof-id'
     proof = proofRecord()
     connection = connectionRecord()
     wallet = { records: [] }
@@ -116,7 +118,7 @@ describe('useProofRequestViewModel', () => {
   // A new `services` object on every render, as a caller that builds it in place would pass.
   const useHook = () =>
     useProofRequestViewModel({
-      proofId: 'proof-id',
+      proofId,
       services: { ...(services as unknown as ProofRequestViewModelArgs['services']) },
       contactNames,
       workflowInProgress,
@@ -190,9 +192,10 @@ describe('useProofRequestViewModel', () => {
       async (state) => {
         proof = proofRecord(state)
 
-        await mount()
+        const { result: hook } = await mount()
 
         expect(callbacks.onEndedElsewhere.mock.calls).toEqual([[{ ...result, state }]])
+        expect(hook.current.isStateErrorVisible).toBe(false)
       }
     )
 
@@ -230,6 +233,20 @@ describe('useProofRequestViewModel', () => {
       expect(callbacks.onEndedElsewhere).not.toHaveBeenCalled()
     })
 
+    test('reports the end of another request shown in its place', async () => {
+      const hook = await mount()
+      await moveTo(hook, Declined)
+
+      proofId = 'another-proof-id'
+      proof = proofRecord(Declined, { id: proofId })
+      await rerender(hook)
+
+      expect(callbacks.onEndedElsewhere.mock.calls.map(([report]) => report.proofId)).toEqual([
+        'proof-id',
+        'another-proof-id',
+      ])
+    })
+
     test('any other state shows the state error, which stays through declined and hides for a new request', async () => {
       const hook = await mount()
       expect(hook.result.current.isStateErrorVisible).toBe(false)
@@ -263,6 +280,7 @@ describe('useProofRequestViewModel', () => {
         const hook = await mount()
 
         await run(hook, press[operation])
+        await moveTo(hook, Done)
         await moveTo(hook, Declined)
         expect(callbacks.onEndedElsewhere).not.toHaveBeenCalled()
 
@@ -272,20 +290,23 @@ describe('useProofRequestViewModel', () => {
       }
     )
 
-    test('a rebuilt callback during a decline does not lose the mark', async () => {
-      const held = deferred()
-      services.declineRequest.mockReturnValue(held.promise)
-      const hook = await mount()
+    test.each(['decline', 'cancel'] as const)(
+      'a rebuilt callback during its own %s does not lose the mark',
+      async (operation) => {
+        const held = deferred()
+        services.declineRequest.mockReturnValue(held.promise)
+        const hook = await mount()
 
-      const pending = await start(hook, press.decline)
-      callbacks.onEndedElsewhere = jest.fn()
-      await rerender(hook)
-      await moveTo(hook, Declined)
-      held.resolve()
-      await pending.settled()
+        const pending = await start(hook, press[operation])
+        callbacks.onEndedElsewhere = jest.fn()
+        await rerender(hook)
+        await moveTo(hook, Declined)
+        held.resolve()
+        await pending.settled()
 
-      expect(callbacks.onEndedElsewhere).not.toHaveBeenCalled()
-    })
+        expect(callbacks.onEndedElsewhere).not.toHaveBeenCalled()
+      }
+    )
   })
 
   describe('what is shown', () => {
@@ -320,6 +341,17 @@ describe('useProofRequestViewModel', () => {
         isShareBlockedDetailsVisible: false,
         hasSensitiveAttributes: false,
       })
+    })
+
+    test('counts a missing credential too', async () => {
+      const missing = { credId: 'Garden pass', credName: 'Garden pass', altCredentials: ['Garden pass'] }
+      const data = requestData()
+      services.getCredentialsForRequest.mockResolvedValue({ ...data, groupedProof: [data.groupedProof[0], missing] })
+
+      const { result: hook } = await mount()
+
+      expect(hook.current.missingCards).toHaveLength(1)
+      expect(hook.current.credentialCount).toBe(2)
     })
 
     test('names the contact by the given name, the connection, the invitation, then "a contact"', async () => {
@@ -362,17 +394,29 @@ describe('useProofRequestViewModel', () => {
     })
 
     test.each([
-      ['aries.vc.verify', 'connection-id', true],
-      ['aries.vc.verify.once', 'connection-id', false],
-      [undefined, 'connection-id', false],
-      ['aries.vc.verify', 'another-connection', false],
-    ])('the connection alert for goal code %s on %s shows: %s', async (code, connectionId, shown) => {
+      ['aries.vc.verify', true],
+      ['aries.vc.verify.once', false],
+      [undefined, false],
+    ])('the connection alert for goal code %s shows: %s', async (code, shown) => {
       goalCode = code
-      connection = connectionRecord(connectionId)
 
       const { result: hook } = await mount()
 
       expect(hook.current.showsConnectionAlert).toBe(shown)
+    })
+
+    test('no connection alert without a contact name, for a goal code that arrives after the connection has gone', async () => {
+      const lookup = deferred<string>()
+      services.findGoalCode.mockReturnValue(lookup.promise)
+      const hook = await mount()
+
+      connection = undefined
+      await rerender(hook)
+      lookup.resolve('aries.vc.verify')
+      await settle()
+
+      expect(hook.result.current.contactName).toBe('')
+      expect(hook.result.current.showsConnectionAlert).toBe(false)
     })
 
     test('no connection alert while loading', async () => {
@@ -463,9 +507,9 @@ describe('useProofRequestViewModel', () => {
 
   describe('share', () => {
     test.each([
-      ['there is no record', () => (proof = undefined)],
-      ['there is no network', () => callbacks.checkNetwork.mockReturnValue(false)],
-    ])('does nothing when %s, and an open question stays open', async (_, arrange) => {
+      ['there is no record', () => (proof = undefined), 0],
+      ['there is no network', () => callbacks.checkNetwork.mockReturnValue(false), 1],
+    ])('does nothing when %s, and an open question stays open', async (_, arrange, networkChecks) => {
       const reply = deferred<ChooseCredentialReply>()
       callbacks.onChooseCredential?.mockReturnValue(reply.promise)
       const hook = await mount()
@@ -476,6 +520,7 @@ describe('useProofRequestViewModel', () => {
       callbacks.onFailed.mockClear()
       await run(hook, press.share)
 
+      expect(callbacks.checkNetwork).toHaveBeenCalledTimes(networkChecks)
       expect(hook.result.current.isSendingViewVisible).toBe(false)
       expect(services.getRequestFormatData).not.toHaveBeenCalled()
       expect(services.acceptRequest).not.toHaveBeenCalled()
@@ -592,6 +637,7 @@ describe('useProofRequestViewModel', () => {
     test('fails before reading the format data when nothing was retrieved', async () => {
       services.getCredentialsForRequest.mockResolvedValue(undefined)
       const hook = await mount()
+      expect(hook.result.current.hasMatches).toBe(false)
 
       await run(hook, press.share)
 
@@ -759,19 +805,22 @@ describe('useProofRequestViewModel', () => {
     const lastCall = () =>
       ({ share: services.acceptRequest, decline: services.declineRequest, cancel: services.declineRequest })[operation]
 
-    test('deletes a one-time connection, once and by its id, after the exchange has ended', async () => {
-      goalCode = 'aries.vc.verify.once'
-      const held = deferred()
-      lastCall().mockReturnValue(held.promise)
-      const hook = await mount()
+    test.each(['aries.vc.verify.once', 'library.verify.once'])(
+      'deletes a connection with goal code %s, once and by its id, after the exchange has ended',
+      async (code) => {
+        goalCode = code
+        const held = deferred()
+        lastCall().mockReturnValue(held.promise)
+        const hook = await mount()
 
-      const pending = await start(hook, press[operation])
-      expect(services.deleteConnection).not.toHaveBeenCalled()
-      held.resolve()
-      await pending.settled()
+        const pending = await start(hook, press[operation])
+        expect(services.deleteConnection).not.toHaveBeenCalled()
+        held.resolve()
+        await pending.settled()
 
-      expect(services.deleteConnection.mock.calls).toEqual([['connection-id']])
-    })
+        expect(services.deleteConnection.mock.calls).toEqual([['connection-id']])
+      }
+    )
 
     test.each(['aries.vc.verify', undefined])('keeps a connection with goal code %s', async (code) => {
       goalCode = code
@@ -783,13 +832,18 @@ describe('useProofRequestViewModel', () => {
       expect(services.deleteConnection).not.toHaveBeenCalled()
     })
 
-    test('deletes nothing for a request without a connection', async () => {
-      goalCode = 'aries.vc.verify.once'
-      proof = proofRecord(RequestReceived, { connectionId: undefined })
+    test('deletes nothing without a connection, for a goal code that arrives after it has gone', async () => {
+      const lookup = deferred<string>()
+      services.findGoalCode.mockReturnValue(lookup.promise)
       const hook = await mount()
+      proof = proofRecord(RequestReceived, { connectionId: undefined })
+      await rerender(hook)
+      lookup.resolve('aries.vc.verify.once')
+      await settle()
 
       await run(hook, press[operation])
 
+      expect(outcome()).toHaveBeenCalledTimes(1)
       expect(services.deleteConnection).not.toHaveBeenCalled()
     })
 
@@ -809,6 +863,21 @@ describe('useProofRequestViewModel', () => {
         ['[ProofRequest] Failed to delete the one-time connection', { errorName: 'TypeError' }],
       ])
       expect(callbacks.onFailed).not.toHaveBeenCalled()
+    })
+
+    test('reports its outcome when the deletion throws at once', async () => {
+      goalCode = 'aries.vc.verify.once'
+      services.deleteConnection.mockImplementation(() => {
+        throw new TypeError(marker)
+      })
+      const hook = await mount()
+
+      await run(hook, press[operation])
+
+      expect(outcome()).toHaveBeenCalledTimes(1)
+      expect(logger.warn.mock.calls).toEqual([
+        ['[ProofRequest] Failed to delete the one-time connection', { errorName: 'TypeError' }],
+      ])
     })
 
     test.each(['success', 'failure'])('its promise settles only after the report of a %s', async (ending) => {
@@ -835,17 +904,36 @@ describe('useProofRequestViewModel', () => {
       expect(reportsWhenSettled).toBe(1)
     })
 
-    test('reports its outcome once after the feature is removed', async () => {
+    test.each(['success', 'failure'])('reports a %s once after the feature is removed', async (ending) => {
       const held = deferred()
       lastCall().mockReturnValue(held.promise)
+      const report = ending === 'success' ? outcome() : callbacks.onFailed
       const hook = await mount()
 
       const pending = await start(hook, press[operation])
       hook.unmount()
-      held.resolve()
+      if (ending === 'success') {
+        held.resolve()
+      } else {
+        held.reject(new Error('no route'))
+      }
       await pending.settled()
 
-      expect(outcome()).toHaveBeenCalledTimes(1)
+      expect(report).toHaveBeenCalledTimes(1)
+    })
+
+    test('calls and reports nothing without a record', async () => {
+      proof = undefined
+      const hook = await mount()
+      callbacks.onFailed.mockClear()
+
+      await run(hook, press[operation])
+
+      expect(outcome()).not.toHaveBeenCalled()
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+      expect(services.findConnection).not.toHaveBeenCalled()
+      expect(services.sendProblemReport).not.toHaveBeenCalled()
+      expect(lastCall()).not.toHaveBeenCalled()
     })
 
     test('puts nothing of a thrown error in a log', async () => {
@@ -890,14 +978,33 @@ describe('useProofRequestViewModel', () => {
       expect(heldIds(hook)).toEqual(['paint-old', 'library'])
     })
 
+    // The first call of each is left waiting, so the reply arrives while it runs.
     const overtaken: [string, (hook: Hook) => Promise<unknown>][] = [
-      ['Share', (hook) => run(hook, press.share)],
-      ['Decline', (hook) => run(hook, press.decline)],
-      ['Cancel', (hook) => run(hook, press.cancel)],
-      ['the exchange ending', (hook) => moveTo(hook, Abandoned)],
+      [
+        'Share has started',
+        (hook) => {
+          services.getRequestFormatData.mockReturnValue(deferred().promise)
+          return start(hook, press.share)
+        },
+      ],
+      [
+        'Decline has started',
+        (hook) => {
+          services.findConnection.mockReturnValue(deferred().promise)
+          return start(hook, press.decline)
+        },
+      ],
+      [
+        'Cancel has started',
+        (hook) => {
+          services.sendProblemReport.mockReturnValue(deferred().promise)
+          return start(hook, press.cancel)
+        },
+      ],
+      ['the exchange has ended', (hook) => moveTo(hook, Abandoned)],
     ]
 
-    test.each(overtaken)('ignores a reply after %s', async (_, overtake) => {
+    test.each(overtaken)('ignores a reply once %s', async (_, overtake) => {
       const hook = await mount()
       act(() => ask(hook.result.current))
 

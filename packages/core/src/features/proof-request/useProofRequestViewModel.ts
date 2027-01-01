@@ -50,7 +50,10 @@ export type ProofRequestOutcomeActions = {
   onCancelled: (result: ProofRequestResult) => void
   /** At most once for the proof id, however the record changes afterwards. */
   onEndedElsewhere: (result: ProofRequestResult & { state: 'declined' | 'abandoned' }) => void
-  /** Can fire more than once. Keep it stable: a new identity reports a missing record again. */
+  /**
+   * Can fire more than once, and after the feature is removed. Keep it stable: a new identity reports a missing record
+   * again.
+   */
   onFailed: (failure: Failure<'load' | 'share' | 'decline' | 'cancel'>) => void
   /** Without it, no card offers a change. */
   onChooseCredential?: (request: ChooseCredentialRequest) => Promise<ChooseCredentialReply>

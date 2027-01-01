@@ -208,7 +208,7 @@ describe('useCredentialsForRequest', () => {
     expect(replacement).toHaveBeenCalledTimes(1)
   })
 
-  test('a new onFailed does not start another run', async () => {
+  test('a new onFailed does not start another run, and gets the next failure', async () => {
     const hook = await mount()
     const held = hook.result.current.activeCredentials
 
@@ -217,6 +217,11 @@ describe('useCredentialsForRequest', () => {
 
     expect(hook.result.current.activeCredentials).toBe(held)
     expect(getCredentialsForRequest).toHaveBeenCalledTimes(1)
+
+    getCredentialsForRequest.mockRejectedValue(new Error('private-marker'))
+    proof = proofRecord()
+    await rerender(hook)
+    expect(onFailed).toHaveBeenCalledTimes(1)
   })
 
   test('has nothing to look up without a record', async () => {
