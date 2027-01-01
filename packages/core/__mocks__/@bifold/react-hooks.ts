@@ -451,30 +451,8 @@ credential.metadata.add('_anoncreds/credential', {
   credentialDefinitionId: 'QEquAHkM35w4XVT3Ku5yat:3:CL:834668:student_card',
 })
 
-const offerOnExistingConnection = new DidCommCredentialExchangeRecord({
-  id: '8a2e5c17-f3b4-49d0-9e76-1c0b84d3a25f',
-  state: DidCommCredentialState.OfferReceived,
-  role: DidCommCredentialRole.Holder,
-  threadId: 'e7b2a9d4-6c10-4d83-b5f7-91a0c3e84d25',
-  protocolVersion: 'v1',
-  // The connection of the invitation with no goal code.
-  connectionId: '3712d956-7731-428b-bcbb-127c0f6d615d',
-  credentials: [],
-  createdAt: new Date('2024-09-07T18:50:29.771Z'),
-})
-
-const offerWithNoConnection = new DidCommCredentialExchangeRecord({
-  id: '2d7f9b43-a068-4c5e-b31d-f4e9027a8c56',
-  state: DidCommCredentialState.OfferReceived,
-  role: DidCommCredentialRole.Holder,
-  threadId: 'c4a61f08-d952-4e3b-87f0-2b5d9c41a6e8',
-  protocolVersion: 'v1',
-  credentials: [],
-  createdAt: new Date('2024-09-07T18:50:29.771Z'),
-})
-
 const mockCredentialModule = {
-  credentials: [credential, offerOnExistingConnection, offerWithNoConnection],
+  credentials: [credential],
   acceptOffer: jest.fn(),
   declineOffer: jest.fn(),
   sendProblemReport: jest.fn(),

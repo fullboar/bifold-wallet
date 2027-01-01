@@ -230,8 +230,12 @@ describe('useConnectionViewModel', () => {
       protocolVersion: 'v2',
     })
 
-    const openWith = async (goalCode: string | undefined, matched: object) => {
+    beforeEach(() => {
       useListed()
+      listConnections.mockResolvedValue([])
+    })
+
+    const openWith = async (goalCode: string | undefined, matched: object) => {
       findOutOfBandRecord.mockResolvedValue(
         invitation({ goalCode, threadIds: ['a-thread'], reuseConnectionId: 'not-listed' })
       )
@@ -244,7 +248,6 @@ describe('useConnectionViewModel', () => {
       ['a copy of the record', { ...offer }],
     ])('an offer matched by thread, as %s', (_, record) => {
       test.each(goalCodes)('is reported as an offer for goal code %s', async (goalCode) => {
-        listConnections.mockResolvedValue([])
         const { result, rerender } = await openWith(goalCode, record)
 
         rerender(args({ notifications: list({ ...record }) }))
@@ -286,7 +289,6 @@ describe('useConnectionViewModel', () => {
 
     describe.each(Object.entries(notOffers))('%s', (_, matched) => {
       test.each(goalCodes)('is reported as a proof request for goal code %s', async (goalCode) => {
-        listConnections.mockResolvedValue([])
         await openWith(goalCode, matched)
 
         expect(reported()).toEqual([['onProofRequestReady', { goalCode, proofId: 'matched' }]])
@@ -294,7 +296,6 @@ describe('useConnectionViewModel', () => {
     })
 
     test.each(goalCodes)('waits when nothing matches, for goal code %s', async (goalCode) => {
-      listConnections.mockResolvedValue([])
       const { result } = await openWith(goalCode, { ...offer, threadId: 'another' })
 
       expect(reported()).toEqual([])
@@ -305,7 +306,6 @@ describe('useConnectionViewModel', () => {
       ['an offer', offer],
       ['a proof request', notOffers['a proof request on the thread']],
     ])('%s never puts the goal code in the log', async (_, matched) => {
-      listConnections.mockResolvedValue([])
       await openWith('private-marker-goal', matched)
 
       expect(reported()).toHaveLength(1)

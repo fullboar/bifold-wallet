@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useAgent, useConnections, useCredentialById, useProofById } from '@bifold/react-hooks'
+import { DidCommCredentialExchangeRecord, DidCommCredentialRole, DidCommCredentialState } from '@credo-ts/didcomm'
 import { CommonActions, useNavigation } from '@react-navigation/native'
 import { fireEvent, render, waitFor, act } from '@testing-library/react-native'
 import React from 'react'
@@ -90,6 +91,10 @@ describe('Connection Screen', () => {
     const listedConnections = useConnections()
     const getFormatData = agent!.modules.didcomm.proofs.getFormatData as jest.Mock
     const getCredentials = agent!.modules.didcomm.proofs.getCredentialsForRequest as jest.Mock
+    const { credentials } = agent!.modules.didcomm.credentials as unknown as {
+      credentials: DidCommCredentialExchangeRecord[]
+    }
+    const sharedCredentials = [...credentials]
 
     beforeEach(() => {
       // The shared mock's reset returns undefined, which leaves no destination to check.
@@ -102,6 +107,7 @@ describe('Connection Screen', () => {
       jest.mocked(useConnections).mockReturnValue(listedConnections)
       getFormatData.mockReset()
       getCredentials.mockReset()
+      credentials.splice(0, credentials.length, ...sharedCredentials)
     })
 
     afterAll(() => {
@@ -152,6 +158,18 @@ describe('Connection Screen', () => {
       getCredentials.mockImplementation(({ proofExchangeRecordId }) =>
         answer(proofExchangeRecordId, { proofFormats: { indy: { attributes: { email: [match] }, predicates: {} } } })
       )
+    }
+
+    // Added for one test at a time, as every offer in the shared list shows on the home screen too.
+    const receiveOffer = (props: { id: string; threadId: string; connectionId?: string }) => {
+      const offer = new DidCommCredentialExchangeRecord({
+        ...props,
+        state: DidCommCredentialState.OfferReceived,
+        role: DidCommCredentialRole.Holder,
+        protocolVersion: 'v1',
+      })
+      credentials.push(offer)
+      return offer
     }
 
     const connect = async (oobRecordId: string, context?: ReturnType<typeof chatOff>) => {
@@ -312,8 +330,13 @@ describe('Connection Screen', () => {
     test('an offer on a reused connection is shown and goes nowhere', async () => {
       const oobRecordId = '0f4f0b52-7c1a-4a6e-9a55-3a8f0d2c6b14'
       const offerId = '8a2e5c17-f3b4-49d0-9e76-1c0b84d3a25f'
+      // On the connection of the invitation with no goal code.
+      const offer = receiveOffer({
+        id: offerId,
+        threadId: 'e7b2a9d4-6c10-4d83-b5f7-91a0c3e84d25',
+        connectionId: '3712d956-7731-428b-bcbb-127c0f6d615d',
+      })
       const oob = await agent!.modules.didcomm.oob.findById(oobRecordId)
-      const offer = useCredentialById(offerId)!
       const invitations = (records: { outOfBandId?: string }[]) => records.map((record) => record.outOfBandId)
       const earlier = listedConnections.records.find((record) => record.id === offer.connectionId)
 
@@ -339,6 +362,7 @@ describe('Connection Screen', () => {
       let errorSubscription: EmitterSubscription
 
       beforeEach(() => {
+        receiveOffer({ id: offerId, threadId: 'c4a61f08-d952-4e3b-87f0-2b5d9c41a6e8' })
         errorSubscription = DeviceEventEmitter.addListener(EventTypes.ERROR_ADDED, errors)
       })
 
