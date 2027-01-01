@@ -59,7 +59,7 @@ const VerifierCredentialCard: React.FC<VerifierCredentialCardProps> = ({
 }) => {
   const [dimensions, setDimensions] = useState({ cardWidth: 0, cardHeight: 0 })
   // PredicateItem remounts on every render of the card, so the typed text is kept out here.
-  const editedValues = useRef<Record<string, string>>({})
+  const editedValues = useRef(new Map<string, string>())
   const { i18n, t } = useTranslation()
   const { ColorPalette, TextTheme } = useTheme()
   const [bundleResolver] = useServices([TOKENS.UTIL_OCA_RESOLVER])
@@ -163,7 +163,7 @@ const VerifierCredentialCard: React.FC<VerifierCredentialCardProps> = ({
     const ylabel = overlay.bundle?.labelOverlay?.attributeLabels[label] ?? startCase(label)
     const name = item.name || ''
     const inputLabel = item.label || name
-    const [currentValue, setCurrentValue] = useState(editedValues.current[name] ?? `${item.pValue ?? ''}`)
+    const [currentValue, setCurrentValue] = useState(editedValues.current.get(name) ?? `${item.pValue ?? ''}`)
 
     const predicateStyles = StyleSheet.create({
       input: {
@@ -207,7 +207,7 @@ const VerifierCredentialCard: React.FC<VerifierCredentialCardProps> = ({
               keyboardType="numeric"
               style={[TextTheme.bold, predicateStyles.input]}
               onChangeText={(value) => {
-                editedValues.current[name] = value
+                editedValues.current.set(name, value)
                 setCurrentValue(value)
                 onEditValue?.(schemaId, inputLabel, name, value)
               }}
