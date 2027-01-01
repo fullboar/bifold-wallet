@@ -389,6 +389,11 @@ describe('useCredentialsForRequest', () => {
     expect(ids(hook.result.current.heldCards)).toEqual(['paint-new', 'coat-old', 'library'])
   })
 
+  const finish = async (settleLookup: () => void) => {
+    await act(async () => settleLookup())
+    await settle()
+  }
+
   describe('a load that a newer one replaced', () => {
     const newestIds = ['paint-new', 'coat-new', 'library']
     const ignoredFailure = [
@@ -406,11 +411,6 @@ describe('useCredentialsForRequest', () => {
       expect(hook.result.current.isLoading).toBe(true)
 
       return { hook, older, newest }
-    }
-
-    const finish = async (settleLookup: () => void) => {
-      await act(async () => settleLookup())
-      await settle()
     }
 
     test('is ignored when it finishes after the newest one', async () => {
@@ -561,55 +561,55 @@ describe('useCredentialsForRequest', () => {
       expect(hook.result.current.heldCards).toEqual([])
       expect(hook.result.current.isLoading).toBe(false)
     })
+  })
 
-    // With a service that stays the same. The wrapper's service changes with `t`, so there a new `t` is a new lookup.
-    describe('by a run on the same lookup', () => {
-      const translations = jest.requireActual('react-i18next')
+  // With a service that stays the same. The wrapper's service changes with `t`, so there a new `t` is a new lookup.
+  describe('several loads on the newest lookup', () => {
+    const translations = jest.requireActual('react-i18next')
 
-      afterEach(() => jest.restoreAllMocks())
+    afterEach(() => jest.restoreAllMocks())
 
-      const startAnotherRun: Record<string, (hook: Hook) => Promise<void>> = {
-        'a choice': (hook) => choose(hook, 'paint-new', async () => chosen('paint-old')),
-        'a new t': async (hook) => {
-          jest.spyOn(translations, 'useTranslation').mockReturnValue({ t: (key: string) => key })
-          await rerender(hook)
-        },
-      }
+    const startAnotherRun: Record<string, (hook: Hook) => Promise<void>> = {
+      'a choice': (hook) => choose(hook, 'paint-new', async () => chosen('paint-old')),
+      'a new t': async (hook) => {
+        jest.spyOn(translations, 'useTranslation').mockReturnValue({ t: (key: string) => key })
+        await rerender(hook)
+      },
+    }
 
-      test('a choice that arrives while a load is running is kept when the lookup answers', async () => {
+    test('a choice that arrives while a load is running is kept when the lookup answers', async () => {
+      const hook = await mount()
+      const reply = deferred<ChooseCredentialReply>()
+      await choose(hook, 'paint-new', () => reply.promise)
+      const lookup = deferred<CredentialDataForProof>()
+      getCredentialsForRequest.mockReturnValueOnce(lookup.promise)
+      await newWallet(hook)
+      expect(hook.result.current.isLoading).toBe(true)
+
+      await finish(() => reply.resolve(chosen('paint-old')))
+      await finish(() => lookup.resolve(requestData()))
+
+      expect(getCredentialsForRequest).toHaveBeenCalledTimes(2)
+      expect(ids(hook.result.current.heldCards)).toEqual(['paint-old', 'library'])
+      expect(hook.result.current.isLoading).toBe(false)
+    })
+
+    test.each(['a choice', 'a new t'])(
+      'a lookup that fails after %s is reported once and not logged',
+      async (change) => {
         const hook = await mount()
-        const reply = deferred<ChooseCredentialReply>()
-        await choose(hook, 'paint-new', () => reply.promise)
         const lookup = deferred<CredentialDataForProof>()
         getCredentialsForRequest.mockReturnValueOnce(lookup.promise)
         await newWallet(hook)
-        expect(hook.result.current.isLoading).toBe(true)
 
-        await finish(() => reply.resolve(chosen('paint-old')))
-        await finish(() => lookup.resolve(requestData()))
+        await startAnotherRun[change](hook)
+        await finish(() => lookup.reject(new Error('private-marker')))
 
-        expect(getCredentialsForRequest).toHaveBeenCalledTimes(2)
-        expect(ids(hook.result.current.heldCards)).toEqual(['paint-old', 'library'])
+        expect(onFailed).toHaveBeenCalledTimes(1)
+        expect(logger.warn).not.toHaveBeenCalled()
         expect(hook.result.current.isLoading).toBe(false)
-      })
-
-      test.each(['a choice', 'a new t'])(
-        'a lookup that fails after %s is reported once and not logged',
-        async (change) => {
-          const hook = await mount()
-          const lookup = deferred<CredentialDataForProof>()
-          getCredentialsForRequest.mockReturnValueOnce(lookup.promise)
-          await newWallet(hook)
-
-          await startAnotherRun[change](hook)
-          await finish(() => lookup.reject(new Error('private-marker')))
-
-          expect(onFailed).toHaveBeenCalledTimes(1)
-          expect(logger.warn).not.toHaveBeenCalled()
-          expect(hook.result.current.isLoading).toBe(false)
-        }
-      )
-    })
+      }
+    )
   })
 
   test('a new onFailed while a load is running gets its failure, and starts no other load', async () => {
