@@ -27,6 +27,10 @@ export type ConnectionActions = {
   onOfferReady: (result: ConnectionInfo & { credentialId: string }) => void
   /** Fires once, or once for each `proofId` the feature is opened with. */
   onProofRequestReady: (result: ConnectionInfo & { proofId: string }) => void
+  /**
+   * The user pressed Cancel. Nothing is undone: the connection may exist or still complete, and an offer or proof
+   * request may still arrive or stays pending. Nothing follows, unless an id is then given.
+   */
   onCancelled: (result: ConnectionInfo) => void
   /** Nothing has ended. Keep it stable: the loading view restarts its timer when it changes. */
   onTimedOut?: (result: ConnectionInfo) => void
