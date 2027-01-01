@@ -1136,42 +1136,46 @@ describe('useCredentialOfferViewModel', () => {
       expect(onFailed).not.toHaveBeenCalled()
     })
 
-    test.each([
-      ['an accept', 'accept', 1024, 'acceptOffer', 'handleAccept'],
-      ['a decline', 'decline', 1025, 'declineOffer', 'handleConfirmDecline'],
-    ] as const)(
-      'follows the error of %s that fails after the record went',
-      async (_, operation, code, service, handler) => {
-        const call = deferred()
-        services[service].mockReturnValue(call.promise)
-        const hook = await mount()
-        const [running] = await start(hook.result.current[handler])
-
-        await recordGoes(hook)
-        expect(onFailed).not.toHaveBeenCalled()
-
-        await act(async () => {
-          call.reject(new Error('failed'))
-          await running
-        })
-        await update(hook)
-
-        expect(reports()).toEqual([[operation, code], missing])
-      }
-    )
+    const failedAccept = { service: 'acceptOffer', handler: 'handleAccept', report: ['accept', 1024] } as const
+    const failedDecline = {
+      service: 'declineOffer',
+      handler: 'handleConfirmDecline',
+      report: ['decline', 1025],
+    } as const
 
     test.each([
-      ['an accept', 'accept', 1024, () => services.acceptOffer, accept],
-      ['a decline', 'decline', 1025, () => services.declineOffer, decline],
-    ])('is reported when the record goes after %s has failed', async (_, operation, code, service, press) => {
-      service().mockRejectedValue(new Error('failed'))
+      ['an accept', failedAccept],
+      ['a decline', failedDecline],
+    ])('follows the error of %s that fails after the record went', async (_, { service, handler, report }) => {
+      const call = deferred()
+      services[service].mockReturnValue(call.promise)
       const hook = await mount()
-      await press(hook)
-      expect(reports()).toEqual([[operation, code]])
+      const [running] = await start(hook.result.current[handler])
+
+      await recordGoes(hook)
+      expect(onFailed).not.toHaveBeenCalled()
+
+      await act(async () => {
+        call.reject(new Error('failed'))
+        await running
+      })
+      await update(hook)
+
+      expect(reports()).toEqual([report, missing])
+    })
+
+    test.each([
+      ['an accept', failedAccept],
+      ['a decline', failedDecline],
+    ])('is reported when the record goes after %s has failed', async (_, { service, handler, report }) => {
+      services[service].mockRejectedValue(new Error('failed'))
+      const hook = await mount()
+      await act(() => hook.result.current[handler]())
+      expect(reports()).toEqual([report])
 
       await recordGoes(hook)
 
-      expect(reports()).toEqual([[operation, code], missing])
+      expect(reports()).toEqual([report, missing])
     })
 
     test('is reported when the record goes after an accept the network check refused', async () => {

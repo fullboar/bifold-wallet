@@ -43,6 +43,9 @@ const setOfferAttributes = (
   credential.credentialAttributes = attributes.map((item) => new DidCommCredentialPreviewAttribute(item))
 }
 
+const isMissingRecord = ({ operation, error }: Parameters<CredentialOfferOutcomeActions['onFailed']>[0]) =>
+  operation === 'load' && error.code === 1035
+
 const useCredentialOfferServices = (): CredentialOfferServices => {
   const { agent } = useAppAgent()
   const [bundleResolver, logger] = useServices([TOKENS.UTIL_OCA_RESOLVER, TOKENS.UTIL_LOGGER])
@@ -140,7 +143,8 @@ const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentia
       isEnabledByUser: store.tours.enableTours,
       hasBeenSeen: store.tours.seenCredentialOfferTour,
     })
-    if (shouldShowTour && screenIsFocused && credential) {
+    const isOfferOnScreen = screenIsFocused && credential
+    if (shouldShowTour && isOfferOnScreen) {
       start(BaseTourID.CredentialOfferTour)
       dispatch({
         type: DispatchAction.UPDATE_SEEN_CREDENTIAL_OFFER_TOUR,
@@ -214,10 +218,10 @@ const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentia
   )
 
   const onFailed = useCallback<CredentialOfferOutcomeActions['onFailed']>(
-    ({ operation, error }) => {
-      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
+    (failure) => {
+      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, failure.error)
 
-      if (operation === 'load' && error.code === 1035) {
+      if (isMissingRecord(failure)) {
         goHome()
       }
     },

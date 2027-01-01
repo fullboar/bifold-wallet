@@ -128,7 +128,11 @@ const useMissingRecordReport = (
   const reportedFor = useRef<string | undefined>(undefined)
 
   useEffect(() => {
-    if (credential || isListLoading || isHeld || reportedFor.current === credentialId) {
+    if (credential || isListLoading) {
+      return
+    }
+
+    if (isHeld || reportedFor.current === credentialId) {
       return
     }
 
