@@ -7,6 +7,7 @@ import {
 import { CredentialRecordBinding, DidCommCredentialExchangeRecord, DidCommProofState } from '@credo-ts/didcomm'
 import moment from 'moment'
 
+import { CredentialErrors } from '../../types/credentials'
 import { ProofCredentialAttributes, ProofCredentialItems, ProofCredentialPredicates } from '../../types/proof-items'
 import {
   evaluatePredicates,
@@ -188,6 +189,24 @@ export const arePredicatesSatisfied = (
   fields: Fields,
   credId?: string
 ): boolean => activeCredentials.flatMap((item) => evaluatePredicates(fields, credId)(item)).every((p) => p.satisfied)
+
+// A card lists its errors in this order.
+export const getCredentialErrors = (
+  item: ProofCredentialItems,
+  facts: { isMissing: boolean; arePredicatesSatisfied: boolean }
+): CredentialErrors[] => {
+  const errors: CredentialErrors[] = []
+  if (facts.isMissing) {
+    errors.push(CredentialErrors.NotInWallet)
+  }
+  if (item.credExchangeRecord?.revocationNotification?.revocationDate) {
+    errors.push(CredentialErrors.Revoked)
+  }
+  if (!facts.arePredicatesSatisfied) {
+    errors.push(CredentialErrors.PredicateError)
+  }
+  return errors
+}
 
 // With no proof record the state counts as wrong.
 export const getShareBlockers = (facts: ProofRequestShareFacts): ShareBlockers => ({
