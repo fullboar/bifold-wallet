@@ -725,6 +725,7 @@
     "AvailableCards": "Available cards (FR)",
     "SuccessfullyAcceptedProof": "Preuve acceptée avec succès",
     "SensitiveInformation": "Cette requête contient des données sensibles.",
+    "ProofRequestNotFound": "La demande de preuve est introuvable.",
     "RejectingProof": "Rejet de la preuve",
     "ProofAccepted": "Preuve acceptée",
     "ProofRejected": "Preuve rejetée",

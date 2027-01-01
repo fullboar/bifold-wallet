@@ -113,6 +113,9 @@ type ResponseArgs = Pick<
   abandonQuestion: () => void
   /** Set when this screen ends the exchange itself, so the record's new state isn't taken for someone else's. */
   isLocalExit: MutableRefObject<boolean>
+  /** Taken before the first call of a decline or cancel, and released only when it rejects, before `onFailed`. */
+  holdReport: () => void
+  releaseReport: () => void
 }
 
 const useShare = ({
@@ -196,6 +199,8 @@ const useDecline = ({
   onFailed,
   abandonQuestion,
   isLocalExit,
+  holdReport,
+  releaseReport,
 }: ResponseArgs) => {
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
@@ -205,19 +210,23 @@ const useDecline = ({
   const handleToggleDeclineConfirmation = useCallback(() => setDeclineConfirmationVisible((visible) => !visible), [])
 
   const handleConfirmDecline = useCallback(async () => {
+    if (!proof) {
+      return
+    }
+
     isLocalExit.current = true
     abandonQuestion()
+    holdReport()
 
     try {
-      if (proof) {
-        const connectionId = proof.connectionId ?? ''
-        if (await findConnection(connectionId)) {
-          await sendProblemReport(proof.id, t('ProofRequest.Declined'))
-        }
-        await declineRequest(proof.id)
-        deleteOneTimeConnection(connectionId, goalCode, deleteConnection, logger)
+      const connectionId = proof.connectionId ?? ''
+      if (await findConnection(connectionId)) {
+        await sendProblemReport(proof.id, t('ProofRequest.Declined'))
       }
+      await declineRequest(proof.id)
+      deleteOneTimeConnection(connectionId, goalCode, deleteConnection, logger)
     } catch (thrown) {
+      releaseReport()
       handleToggleDeclineConfirmation()
       const error = toBifoldError(thrown, t('Error.Title1028'), t('Error.Message1028'), 1028)
       onFailed({ operation: 'decline', error })
@@ -225,9 +234,7 @@ const useDecline = ({
     }
 
     handleToggleDeclineConfirmation()
-    if (proof) {
-      onDeclined(toProofRequestResult(proofId, proof, contactName))
-    }
+    onDeclined(toProofRequestResult(proofId, proof, contactName))
   }, [
     proofId,
     proof,
@@ -242,6 +249,8 @@ const useDecline = ({
     onFailed,
     abandonQuestion,
     isLocalExit,
+    holdReport,
+    releaseReport,
     logger,
     t,
   ])
@@ -259,6 +268,8 @@ const useCancel = ({
   onFailed,
   abandonQuestion,
   isLocalExit,
+  holdReport,
+  releaseReport,
 }: ResponseArgs) => {
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
@@ -266,17 +277,20 @@ const useCancel = ({
   const { sendProblemReport, declineRequest, deleteConnection } = services
 
   const handleCancel = useCallback(async () => {
-    isLocalExit.current = true
-    abandonQuestion()
-    setCancelledViewVisible((visible) => !visible)
     if (!proof) {
       return
     }
+
+    isLocalExit.current = true
+    abandonQuestion()
+    setCancelledViewVisible((visible) => !visible)
+    holdReport()
 
     try {
       await sendProblemReport(proof.id, t('ProofRequest.Declined'))
       await declineRequest(proof.id)
     } catch (thrown) {
+      releaseReport()
       const error = toBifoldError(thrown, t('Error.Title1028'), t('Error.Message1028'), 1028)
       onFailed({ operation: 'cancel', error })
       return
@@ -296,6 +310,8 @@ const useCancel = ({
     onFailed,
     abandonQuestion,
     isLocalExit,
+    holdReport,
+    releaseReport,
     logger,
     t,
   ])

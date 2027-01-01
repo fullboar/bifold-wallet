@@ -31,10 +31,6 @@ export const useProofRequestAcceptViewModel = ({
   const proof = useProofById(proofId)
   const [isSent, setIsSent] = useState(false)
 
-  if (!proof && !confirmationOnly) {
-    throw new Error('Unable to fetch proof from Credo')
-  }
-
   // Latched: once the view has said "sent", a later state such as `abandoned` doesn't take it back.
   useEffect(() => {
     if (confirmationOnly || wasSent(proof)) {

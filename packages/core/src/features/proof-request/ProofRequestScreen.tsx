@@ -133,7 +133,7 @@ const RequestHeader: React.FC<{ viewModel: ProofRequestViewModel; workflowInProg
   workflowInProgress,
 }) => {
   if (!viewModel.isLoadingViewVisible) {
-    return <RequestSummary viewModel={viewModel} />
+    return viewModel.hasRecord ? <RequestSummary viewModel={viewModel} /> : null
   }
 
   return (
@@ -142,7 +142,7 @@ const RequestHeader: React.FC<{ viewModel: ProofRequestViewModel; workflowInProg
       timeoutDurationInMs={10000}
       loadingProgressPercent={30}
       isCredentialLoading={workflowInProgress}
-      onCancelTouched={viewModel.handleConfirmDecline}
+      onCancelTouched={viewModel.hasRecord ? viewModel.handleConfirmDecline : undefined}
       testID={testIdWithKey('ProofRequestLoading')}
     />
   )
@@ -292,6 +292,7 @@ const ProofRequestScreen: React.FC<ProofRequestScreenProps> = ({
   const styles = useStyles()
   const viewModel = useProofRequestViewModel(args)
   const {
+    hasRecord,
     isLoadingViewVisible,
     missingCards,
     heldCards,
@@ -360,24 +361,28 @@ const ProofRequestScreen: React.FC<ProofRequestScreenProps> = ({
       <ScrollView>
         <View style={styles.pageContent}>
           <RequestHeader viewModel={viewModel} workflowInProgress={args.workflowInProgress} />
-          <CredentialList
-            header={listHeading(t('ProofRequest.MissingCredentials'))}
-            cards={missingCards}
-            footer={
-              showsListHeadings ? (
-                <View
-                  style={{
-                    width: 'auto',
-                    borderWidth: 1,
-                    borderColor: ColorPalette.grayscale.lightGrey,
-                    marginTop: 20,
-                  }}
-                />
-              ) : undefined
-            }
-          />
-          <CredentialList header={listHeading(t('ProofRequest.FromYourWallet'))} cards={heldCards} />
-          <RequestFooter viewModel={viewModel} ConnectionAlert={ConnectionAlert} />
+          {hasRecord && (
+            <>
+              <CredentialList
+                header={listHeading(t('ProofRequest.MissingCredentials'))}
+                cards={missingCards}
+                footer={
+                  showsListHeadings ? (
+                    <View
+                      style={{
+                        width: 'auto',
+                        borderWidth: 1,
+                        borderColor: ColorPalette.grayscale.lightGrey,
+                        marginTop: 20,
+                      }}
+                    />
+                  ) : undefined
+                }
+              />
+              <CredentialList header={listHeading(t('ProofRequest.FromYourWallet'))} cards={heldCards} />
+              <RequestFooter viewModel={viewModel} ConnectionAlert={ConnectionAlert} />
+            </>
+          )}
         </View>
         <ProofRequestAcceptView
           visible={isSendingViewVisible}

@@ -102,13 +102,34 @@ describe('useProofRequestAcceptViewModel', () => {
     expectClosingReports(hook, 'done')
   })
 
-  test('throws without a record', () => {
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined)
-    current = undefined
+  describe('without a record', () => {
+    test('is sending, and closing reports that the user left', () => {
+      current = undefined
+      const hook = mount()
 
-    expect(() => mount()).toThrow('Unable to fetch proof from Credo')
-    expect(onDone).not.toHaveBeenCalled()
-    expect(onLeft).not.toHaveBeenCalled()
-    consoleError.mockRestore()
+      expect(hook.result.current.isSent).toBe(false)
+      expectClosingReports(hook, 'left')
+    })
+
+    test('keeps sending when the record goes', () => {
+      const hook = mount()
+
+      current = undefined
+      hook.rerender({})
+
+      expect(hook.result.current.isSent).toBe(false)
+      expectClosingReports(hook, 'left')
+    })
+
+    test('stays sent when the record goes after it was sent', () => {
+      current = record(DidCommProofState.PresentationSent)
+      const hook = mount()
+
+      current = undefined
+      hook.rerender({})
+
+      expect(hook.result.current.isSent).toBe(true)
+      expectClosingReports(hook, 'done')
+    })
   })
 })

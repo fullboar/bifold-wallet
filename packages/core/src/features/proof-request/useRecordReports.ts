@@ -12,23 +12,45 @@ export const toProofRequestResult = (
   contactName: string
 ): ProofRequestResult => ({ proofId, connectionId: proof?.connectionId, contactName: contactName || undefined })
 
-export const useMissingRecordReport = (
-  proof: DidCommProofExchangeRecord | undefined,
+// A count, as a decline and a cancel can overlap. State, so a release reruns the missing-record report.
+export const useReportHold = () => {
+  const [holds, setHolds] = useState(0)
+  const holdReport = useCallback(() => setHolds((count) => count + 1), [])
+  const releaseReport = useCallback(() => setHolds((count) => count - 1), [])
+
+  return { isReportHeld: holds > 0, holdReport, releaseReport }
+}
+
+type MissingRecordArgs = {
+  proofId: string
+  proof: DidCommProofExchangeRecord | undefined
+  isListLoading: boolean
+  isHeld: boolean
   onFailed: ProofRequestOutcomeActions['onFailed']
-) => {
+}
+
+export const useMissingRecordReport = ({ proofId, proof, isListLoading, isHeld, onFailed }: MissingRecordArgs) => {
   const { t } = useTranslation()
+  const reportedFor = useRef<string | undefined>(undefined)
 
   useEffect(() => {
-    if (!proof) {
-      const error = new BifoldError(
-        t('Error.Title1034'),
-        t('Error.Message1034'),
-        t('ProofRequest.ProofRequestNotFound'),
-        1034
-      )
-      onFailed({ operation: 'load', error })
+    if (proof || isListLoading) {
+      return
     }
-  }, [proof, t, onFailed])
+
+    if (isHeld || reportedFor.current === proofId) {
+      return
+    }
+
+    reportedFor.current = proofId
+    const error = new BifoldError(
+      t('Error.Title1034'),
+      t('Error.Message1034'),
+      t('ProofRequest.ProofRequestNotFound'),
+      1034
+    )
+    onFailed({ operation: 'load', error })
+  }, [proof, proofId, isListLoading, isHeld, t, onFailed])
 }
 
 export const useStateError = (
@@ -68,6 +90,7 @@ type EndedElsewhereArgs = {
   contactName: string
   isLocalExit: MutableRefObject<boolean>
   abandonQuestion: () => void
+  holdReport: () => void
   onEndedElsewhere: ProofRequestOutcomeActions['onEndedElsewhere']
 }
 
@@ -77,6 +100,7 @@ export const useEndedElsewhereReport = ({
   contactName,
   isLocalExit,
   abandonQuestion,
+  holdReport,
   onEndedElsewhere,
 }: EndedElsewhereArgs) => {
   const reportedIds = useRef(new Set<string>())
@@ -91,6 +115,7 @@ export const useEndedElsewhereReport = ({
     }
     reportedIds.current.add(proofId)
     abandonQuestion()
+    holdReport()
     onEndedElsewhere({ ...toProofRequestResult(proofId, proof, contactName), state })
-  }, [proofId, proof, contactName, isLocalExit, abandonQuestion, onEndedElsewhere])
+  }, [proofId, proof, contactName, isLocalExit, abandonQuestion, holdReport, onEndedElsewhere])
 }
