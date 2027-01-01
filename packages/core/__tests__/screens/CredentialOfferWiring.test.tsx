@@ -231,6 +231,7 @@ describe('what the credential offer screen is wired to', () => {
 
     expect(findInvitation.mock.calls).toEqual([['the-invitation']])
     expect(findInvitation.mock.contexts[0]).toBe(oob)
+    expect(findInvitation.mock.invocationCallOrder[0]).toBeLessThan(getFormatData.mock.invocationCallOrder[0])
     expect(tree.getByTestId('alert-stub')).toHaveTextContent('Faber College')
   })
 

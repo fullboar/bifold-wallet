@@ -297,11 +297,11 @@ export const useCredentialOfferViewModel = (args: CredentialOfferViewModelArgs):
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const credential = useCredentialById(credentialId)
+  const goalCode = useGoalCode(credential?.connectionId, services.findGoalCode)
 
   useMissingRecordReport(credential, onFailed)
   const { isLoading, overlay } = usePreparedOffer(credential, services, logger)
   const contactName = useCredentialConnectionLabel(credential, overlay)
-  const goalCode = useGoalCode(credential?.connectionId, services.findGoalCode)
 
   const describeOffer = useCallback(
     (record: DidCommCredentialExchangeRecord) => ({

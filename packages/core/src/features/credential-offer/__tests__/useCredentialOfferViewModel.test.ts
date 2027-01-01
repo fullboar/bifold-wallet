@@ -268,13 +268,16 @@ describe('useCredentialOfferViewModel', () => {
       expect(hook.result.current.isAcceptViewVisible).toBe(true)
     })
 
-    test('reports a thrown value that is not an error as the message', async () => {
-      services.acceptOffer.mockRejectedValue('no route')
+    test.each([
+      ['no route', 'no route'],
+      [undefined, ''],
+    ])('reports a thrown value that is not an error as the message: %s', async (thrown, message) => {
+      services.acceptOffer.mockRejectedValue(thrown)
       const hook = await mount()
 
       await accept(hook)
 
-      expectOneFailure('accept', 'no route')
+      expectOneFailure('accept', message)
     })
 
     test('reports a failed network check as a failed accept', async () => {
@@ -442,6 +445,23 @@ describe('useCredentialOfferViewModel', () => {
       expect(services.declineOffer).toHaveBeenCalledTimes(2)
     })
 
+    test('opens the confirmation again when it was cancelled during the decline', async () => {
+      const call = deferred()
+      services.declineOffer.mockReturnValue(call.promise)
+      const hook = await mount()
+      toggleDecline(hook)
+      const [running] = await start(hook.result.current.handleConfirmDecline)
+
+      toggleDecline(hook)
+      await act(async () => {
+        call.resolve()
+        await running
+      })
+
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+      expect(onDeclined).toHaveBeenCalledTimes(1)
+    })
+
     test('has closed by the time onDeclined runs, and does not report a throwing one as a failure', async () => {
       onDeclined.mockImplementation(() => {
         throw new Error('bug in the app')
@@ -591,6 +611,25 @@ describe('useCredentialOfferViewModel', () => {
       await accept(hook)
 
       expect(onAccepted).toHaveBeenCalledWith({ ...result, credentialName })
+    })
+
+    test.each([
+      ['acceptOffer', 'handleAccept', () => onAccepted],
+      ['declineOffer', 'handleConfirmDecline', () => onDeclined],
+    ] as const)('reads the credential name once %s has resolved', async (service, handler, report) => {
+      unnamedBundle()
+      const call = deferred()
+      services[service].mockReturnValue(call.promise)
+      const hook = await mount()
+      const [running] = await start(hook.result.current[handler])
+
+      current!.metadata.set(metadataKey, { ...identifiers, schemaName: 'Late Name' })
+      await act(async () => {
+        call.resolve()
+        await running
+      })
+
+      expect(report().mock.calls).toEqual([[{ ...result, credentialName: 'Late Name' }]])
     })
 
     test('names the contact by the bundle issuer when the connection has no name', async () => {
@@ -786,15 +825,40 @@ describe('useCredentialOfferViewModel', () => {
       expect(services.resolveOcaBundle.mock.calls.map(([params]) => params.language)).toEqual(['en', 'fr'])
     })
 
-    test('runs again, loading, for a new record object', async () => {
+    test.each([
+      ['is pending', () => new Promise(() => {})],
+      ['fails', () => Promise.reject(new Error('no format data'))],
+    ])('runs again for a new record object, and keeps the fields while that run %s', async (_, formatData) => {
       const hook = await mount()
-      services.getOfferFormatData.mockReturnValue(new Promise(() => {}))
+      services.getOfferFormatData.mockImplementation(formatData)
       current = offer()
 
       await update(hook)
 
       expect(services.getOfferFormatData).toHaveBeenCalledTimes(2)
       expect(hook.result.current.isLoading).toBe(true)
+      expect(values(hook)).toEqual(['Ada'])
+    })
+
+    test('keeps what it prepared, and does not load again, once the offer is accepted', async () => {
+      const hook = await mount()
+      current = offer({ state: DidCommCredentialState.RequestSent })
+
+      await update(hook)
+
+      expect(services.getOfferFormatData).toHaveBeenCalledTimes(1)
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(values(hook)).toEqual(['Ada'])
+    })
+
+    test('runs for a record that already holds its credential', async () => {
+      current = offer({ state: DidCommCredentialState.Done })
+      current.credentials.push({ credentialRecordType: 'anoncreds', credentialRecordId: 'held' })
+
+      const hook = await mount()
+
+      prepareCalls().forEach((call) => expect(call).toHaveBeenCalledTimes(1))
+      expect(hook.result.current.isLoading).toBe(false)
     })
 
     test.each(['getOfferFormatData', 'fillCredentialMetadata', 'setOfferAttributes', 'resolveOcaBundle'] as const)(
