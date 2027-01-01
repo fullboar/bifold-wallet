@@ -3,7 +3,8 @@ import { DidCommRequestPresentationV1Message } from '@credo-ts/anoncreds'
 import { CredoError } from '@credo-ts/core'
 import { DidCommRequestPresentationV2Message } from '@credo-ts/didcomm'
 import { useIsFocused } from '@react-navigation/native'
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { DeviceEventEmitter } from 'react-native'
 
 import { EventTypes } from '../constants'
@@ -20,6 +21,7 @@ import {
   ProofRequestOutcomeActions,
   ProofRequestServices,
 } from '../features/proof-request/useProofRequestViewModel'
+import { AttestationFailureRaisedByParent, toAttestationFailure } from '../hooks/attestation-failure'
 import { useFindCredentialsForProof } from '../hooks/proofs'
 import { HistoryCardType, HistoryRecord } from '../modules/history/types'
 import { isTourDue } from '../state/tours/rules'
@@ -58,6 +60,8 @@ const useProofRequestServices = (): ProofRequestServices => {
 const useAttestationLoading = (): boolean => {
   const [attestationLoading, setAttestationLoading] = useState(false)
   const [attestationMonitor] = useServices([TOKENS.UTIL_ATTESTATION_MONITOR])
+  const raisedByParent = useContext(AttestationFailureRaisedByParent)
+  const { t } = useTranslation()
 
   useEffect(() => {
     if (!attestationMonitor) {
@@ -72,9 +76,11 @@ const useAttestationLoading = (): boolean => {
       setAttestationLoading(false)
     }
 
-    const handleFailedAttestation = (error: BifoldError) => {
+    const handleFailedAttestation = (payload: unknown) => {
       setAttestationLoading(false)
-      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
+      if (!raisedByParent) {
+        DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, toAttestationFailure(payload, t))
+      }
     }
 
     const subscriptions = [
@@ -88,7 +94,7 @@ const useAttestationLoading = (): boolean => {
     return () => {
       subscriptions.forEach((subscription) => subscription.remove())
     }
-  }, [attestationMonitor])
+  }, [attestationMonitor, raisedByParent, t])
 
   return attestationLoading
 }

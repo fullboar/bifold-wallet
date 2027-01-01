@@ -141,7 +141,7 @@ const confirmDecline = async (tree: RenderAPI) => {
   await press(tree, 'ConfirmDeclineButton')
 }
 
-const emit = async (event: string, payload?: BifoldError) => {
+const emit = async (event: string, payload?: unknown) => {
   await act(async () => {
     DeviceEventEmitter.emit(event, payload)
   })
@@ -597,6 +597,30 @@ describe('what the proof request screen is wired to', () => {
     await emit(failed, attestationFailure)
 
     expect(errors.errors).toHaveLength(2)
+  })
+
+  test.each([
+    ['no payload', undefined],
+    ['a plain Error', new Error('made-up detail')],
+  ])('an attestation failure with %s raises error 1052 once, with none of its text', async (_, payload) => {
+    await mount()
+
+    await emit(AttestationEventTypes.FailedHandleProof, payload)
+
+    expect(errors.errors).toHaveLength(1)
+    expect(errors.errors[0]).toBeInstanceOf(BifoldError)
+    const { code, title, description, message } = errors.errors[0]
+    expect([code, title, description, message]).toEqual([1052, 'Error.Unknown', 'Error.Problem', 'Error.Problem'])
+  })
+
+  test('an attestation failure with a title and a message is raised as the same object', async () => {
+    const payload = { title: 'title', message: 'message' }
+    await mount()
+
+    await emit(AttestationEventTypes.FailedHandleProof, payload)
+
+    expect(errors.errors).toHaveLength(1)
+    expect(errors.errors[0]).toBe(payload)
   })
 
   test('after an attestation failure a missing credential still blocks Share', async () => {

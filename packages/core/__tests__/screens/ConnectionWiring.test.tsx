@@ -619,6 +619,21 @@ describe('Connection screen wiring', () => {
     }
   )
 
+  test('a failure with no payload raises error 1052 once and ends loading', async () => {
+    const { errors, stop } = collectErrors()
+    const { tree } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER)] })
+    await emit(Started)
+
+    await emit(FailedHandleProof)
+    stop()
+
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toBeInstanceOf(BifoldError)
+    const { code, title, description, message } = errors[0]
+    expect([code, title, description, message]).toEqual([1052, 'Error.Unknown', 'Error.Problem', 'Error.Problem'])
+    expect(onScreen(tree)).toBe('offer an-offer')
+  })
+
   describe('while a workflow runs', () => {
     type Step = (opened: ReturnType<typeof open>) => Promise<unknown>
 

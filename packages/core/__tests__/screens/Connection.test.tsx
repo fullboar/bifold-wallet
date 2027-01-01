@@ -495,6 +495,57 @@ describe('Connection Screen', () => {
       })
 
       test.each([
+        AttestationEventTypes.FailedHandleProof,
+        AttestationEventTypes.FailedHandleOffer,
+        AttestationEventTypes.FailedRequestCredential,
+      ])('%s with no start raises its error once while the proof request is drawn', async (event) => {
+        const { errors, stop } = collectErrors()
+        const proofId = 'c54dfe4e-925d-4b9a-9f2c-2adeb308c5de'
+        answerProofLookups(proofId)
+        const tree = await connect('bc37583b-cee1-43aa-96f4-b7087b71fbc5', withMonitor().context)
+        expectProofRequest(tree, proofId)
+
+        await emit(event, failure)
+        await later()
+        stop()
+
+        expect(errors).toHaveLength(1)
+        expect(errors[0]).toBe(failure)
+      })
+
+      test.each([
+        ['a start', [], AttestationEventTypes.Started],
+        ['a completion', [AttestationEventTypes.Started], AttestationEventTypes.Completed],
+      ])('%s and a failure in one act raise one error, and the request shares', async (_, before, event) => {
+        const { errors, stop } = collectErrors()
+        const proofId = 'c54dfe4e-925d-4b9a-9f2c-2adeb308c5de'
+        answerProofLookups(proofId)
+        const tree = await connect('bc37583b-cee1-43aa-96f4-b7087b71fbc5', withMonitor().context)
+        for (const earlier of before) {
+          await emit(earlier)
+        }
+
+        await act(async () => {
+          DeviceEventEmitter.emit(event)
+          DeviceEventEmitter.emit(AttestationEventTypes.FailedHandleProof, failure)
+        })
+        await later()
+        stop()
+
+        expect(errors).toHaveLength(1)
+        expect(errors[0]).toBe(failure)
+
+        jest.mocked(networkContext.assertNetworkConnected).mockReturnValueOnce(true)
+        await act(async () => {
+          fireEvent.press(tree.getByTestId(testIdWithKey('Share')))
+        })
+        await later()
+
+        expect(acceptRequest).toHaveBeenCalledTimes(1)
+        expect(acceptRequest).toHaveBeenCalledWith(expect.objectContaining({ proofExchangeRecordId: proofId }))
+      })
+
+      test.each([
         ['completes', AttestationEventTypes.Completed, []],
         ['fails', AttestationEventTypes.FailedHandleProof, [failure]],
       ])(

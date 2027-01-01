@@ -18,8 +18,8 @@ import {
   GoalCodes,
 } from '../features/connection/useConnectionViewModel'
 import { errorName } from '../features/failure'
+import { AttestationFailureRaisedByParent, toAttestationFailure } from '../hooks/attestation-failure'
 import { AttestationEventTypes } from '../types/attestation'
-import { BifoldError } from '../types/error'
 import { EventTypes } from '../constants'
 import Toast from 'react-native-toast-message'
 import { ToastType } from '../components/toast/BaseToast'
@@ -254,9 +254,9 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
       setAttestationLoading(false)
     }
 
-    const handleFailedAttestation = (error: BifoldError) => {
+    const handleFailedAttestation = (payload: unknown) => {
       setAttestationLoading(false)
-      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
+      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, toAttestationFailure(payload, t))
     }
 
     const subscriptions = Array<EmitterSubscription>()
@@ -271,7 +271,7 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
     return () => {
       subscriptions.forEach((subscription) => subscription.remove())
     }
-  }, [attestationMonitor])
+  }, [attestationMonitor, t])
 
   useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => true)
@@ -306,22 +306,24 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
   }
 
   return (
-    <ConnectionView
-      oobRecordId={oobRecordId}
-      credentialId={credentialId}
-      proofId={proofId}
-      notifications={notifications}
-      workflowInProgress={attestationLoading}
-      services={services}
-      timeoutMs={connectionTimerDelay}
-      onConnected={onConnected}
-      onOfferReady={onOfferReady}
-      onProofRequestReady={onProofRequestReady}
-      onCancelled={onCancelled}
-      onTimedOut={autoRedirectConnectionToHome ? onTimedOut : undefined}
-    >
-      {readyRecord()}
-    </ConnectionView>
+    <AttestationFailureRaisedByParent.Provider value={Boolean(attestationMonitor)}>
+      <ConnectionView
+        oobRecordId={oobRecordId}
+        credentialId={credentialId}
+        proofId={proofId}
+        notifications={notifications}
+        workflowInProgress={attestationLoading}
+        services={services}
+        timeoutMs={connectionTimerDelay}
+        onConnected={onConnected}
+        onOfferReady={onOfferReady}
+        onProofRequestReady={onProofRequestReady}
+        onCancelled={onCancelled}
+        onTimedOut={autoRedirectConnectionToHome ? onTimedOut : undefined}
+      >
+        {readyRecord()}
+      </ConnectionView>
+    </AttestationFailureRaisedByParent.Provider>
   )
 }
 
