@@ -1,6 +1,6 @@
 import { useCredentials } from '@bifold/react-hooks'
 import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../../container-api'
@@ -62,10 +62,13 @@ export const useCredentialLookup = ({
   )
   // Not an effect cleanup: a load still running when the feature is removed must still report its failure.
   const latestLookup = useRef(lookup)
+  // A layout effect: an older lookup can settle between the commit and a passive effect.
+  useLayoutEffect(() => {
+    latestLookup.current = lookup
+  }, [lookup])
 
   useEffect(() => {
     setLoading(true)
-    latestLookup.current = lookup
     const showResult = async () => {
       const result = await lookup
       if (lookup !== latestLookup.current) {
