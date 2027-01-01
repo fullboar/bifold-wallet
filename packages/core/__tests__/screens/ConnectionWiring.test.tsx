@@ -1,0 +1,647 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- navigation, route and Credo doubles are partial */
+import { useAgent, useConnections } from '@bifold/react-hooks'
+import { CommonActions } from '@react-navigation/native'
+import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
+import React, { useEffect, useSyncExternalStore } from 'react'
+import { BackHandler, DeviceEventEmitter, Text } from 'react-native'
+import Toast from 'react-native-toast-message'
+import { isDeepStrictEqual } from 'util'
+
+import { TOKENS } from '../../src/container-api'
+import { HistoryCardType } from '../../src/modules/history/types'
+import Connection from '../../src/screens/Connection'
+import { AttestationEventTypes, AttestationMonitor } from '../../src/types/attestation'
+import { Config } from '../../src/types/config'
+import { BifoldError } from '../../src/types/error'
+import { Screens, Stacks, TabStacks } from '../../src/types/navigators'
+import { testIdWithKey } from '../../src/utils/testable'
+import { CustomBasicAppContext } from '../helpers/app'
+import { collectErrors } from '../helpers/screen'
+import { wiringContainer } from '../helpers/wiring'
+
+jest.useFakeTimers({ legacyFakeTimers: true })
+
+// Legacy timers: stepping the loading animation asynchronously makes this file take minutes.
+const settle = (ms = 0) =>
+  act(async () => {
+    jest.advanceTimersByTime(ms)
+  })
+
+const mockDrawn = jest.fn()
+
+// Stand-ins, so these tests don't depend on how an offer or a proof request is drawn.
+const MockRecordScreen = ({ kind, id, navigation }: { kind: string; id: string; navigation: unknown }) => {
+  useEffect(() => {
+    mockDrawn({ kind, id, navigation })
+  }, [kind, id, navigation])
+  return <Text testID="RecordScreen">{`${kind} ${id}`}</Text>
+}
+
+jest.mock('../../src/screens/CredentialOffer', () => ({
+  __esModule: true,
+  default: (props: any) => <MockRecordScreen kind="offer" id={props.credentialId} navigation={props.navigation} />,
+}))
+
+jest.mock('../../src/screens/ProofRequest', () => ({
+  __esModule: true,
+  default: (props: any) => <MockRecordScreen kind="proof" id={props.proofId} navigation={props.navigation} />,
+}))
+
+const OFFER = 'b8aaa6fe-47c9-4ed8-8cb9-96299e4e0109'
+const VERIFY = 'bc37583b-cee1-43aa-96f4-b7087b71fbc5'
+const ONCE = '27cfe0f6-253d-4105-a87e-2d8b1b0234c3'
+const NO_GOAL = 'd1036d48-4b88-4f63-9d7e-b4b0476f8108'
+const NO_CONNECTION = '548ee21c-5b98-4eeb-8fe0-5a5019a5f4a5'
+const UNKNOWN = '979c6c76-2885-4315-842b-2080a76bad13'
+const HOME = [TabStacks.HomeStack, { screen: Screens.Home }]
+const REDIRECT = { autoRedirectConnectionToHome: true }
+const { Started, Completed, FailedHandleProof, FailedHandleOffer, FailedRequestCredential } = AttestationEventTypes
+
+const { agent } = jest.mocked(useAgent)()
+const findOob = jest.mocked(agent!.modules.didcomm.oob.findById)
+const findById = findOob.getMockImplementation()!
+const getAll = jest.mocked(agent!.modules.didcomm.connections.getAll)
+const listed = jest.mocked(useConnections)()
+
+const connectionFor = (oobRecordId: string) => listed.records.find((c) => c.outOfBandId === oobRecordId)!
+const offerFor = (oobRecordId: string, id = 'an-offer') => ({
+  id,
+  type: 'CredentialRecord',
+  connectionId: connectionFor(oobRecordId).id,
+})
+const proofFor = (oobRecordId: string, id = 'a-proof') => ({ ...offerFor(oobRecordId, id), type: 'ProofRecord' })
+const connectionless = { id: 'an-offer', type: 'CredentialRecord', threadId: 'dbc57c37-63b8-40ed-bb14-4b58e86db4ec' }
+const historyFor = (oobRecordId: string) => {
+  const { id, theirLabel, createdAt } = connectionFor(oobRecordId)
+  const type = HistoryCardType.Connection
+  return { type, message: type, createdAt, correspondenceId: id, correspondenceName: theirLabel }
+}
+
+const chat = {
+  index: 1,
+  routes: [{ name: Stacks.TabStack }, { name: Screens.Chat, params: { connectionId: connectionFor(NO_GOAL).id } }],
+}
+const trace: string[] = []
+const traced = (label: string, expected: unknown[]) =>
+  jest.fn((...args: unknown[]) => trace.push(isDeepStrictEqual(args, expected) ? label : JSON.stringify(args)))
+const own = {
+  navigate: jest.fn(() => trace.push('own navigate')),
+  dispatch: jest.fn(() => trace.push('own dispatch')),
+  setOptions: jest.fn(({ title }) => trace.push(`title ${title}`)),
+}
+const parent = { navigate: traced('home', HOME), dispatch: traced('chat', [{ type: 'RESET', payload: chat }]) }
+const navigation = { ...own, getParent: () => parent } as any
+const saveHistory = jest.fn(() => trace.push('history'))
+const showToast = jest.spyOn(Toast, 'show').mockImplementation(() => trace.push('toast'))
+const addBackHandler = jest.spyOn(BackHandler, 'addEventListener')
+
+const observable = <T,>(initial: T) => {
+  let value = initial
+  const listeners = new Set<() => void>()
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  }
+  return {
+    useValue: () => useSyncExternalStore(subscribe, () => value),
+    set: (next: T) =>
+      act(async () => {
+        value = next
+        listeners.forEach((listener) => listener())
+      }),
+  }
+}
+
+type Options = {
+  config?: Partial<Config>
+  history?: boolean
+  logConnection?: boolean
+  items?: object[]
+  monitor?: Partial<AttestationMonitor>
+}
+
+const open = (params: object, options: Options = {}) => {
+  const { config, history = false, logConnection = true, items = [], monitor } = options
+  const list = observable(items)
+  const useNotifications = jest.fn(list.useValue)
+  const wiring = wiringContainer({ config, history: { logConnection } })
+  wiring.saveHistory.mockImplementation(saveHistory)
+  const { context } = wiring
+  context.container.registerInstance(TOKENS.NOTIFICATIONS, { useNotifications })
+  if (!history) {
+    context.container.registerInstance(TOKENS.HISTORY_ENABLED, false)
+  }
+  if (monitor) {
+    context.container.registerInstance(TOKENS.UTIL_ATTESTATION_MONITOR, monitor)
+  }
+
+  const screen = (routeParams: object) => (
+    <CustomBasicAppContext container={context}>
+      <Connection navigation={navigation} route={{ params: routeParams } as any} />
+    </CustomBasicAppContext>
+  )
+  const tree = render(screen(params))
+
+  return {
+    tree,
+    list,
+    useNotifications,
+    loadHistory: context.resolve(TOKENS.FN_LOAD_HISTORY),
+    // Resolved on demand: the app context installs its own logger during the first render.
+    logger: () => context.resolve(TOKENS.UTIL_LOGGER),
+    setParams: (next: object) => tree.rerender(screen(next)),
+  }
+}
+
+const onScreen = (tree: RenderAPI) => {
+  const has = (key: string) => tree.queryByTestId(testIdWithKey(key)) !== null
+  const label = () =>
+    Object.entries({ connecting: 'Connecting', offer: 'CredentialOffer', proof: 'ProofRequest' }).find(
+      ([, key]) => tree.queryAllByText(`LoadingPlaceholder.${key}`).length > 0
+    )?.[0]
+  const loading = has('ConnectionLoading') && `loading ${label()}${has('SlowLoadTitle') ? ', slow' : ''}`
+  const record = tree.queryByTestId('RecordScreen')?.props.children
+
+  return [loading, record].filter(Boolean).join(' + ') || 'blank'
+}
+
+const cancel = async (tree: RenderAPI) => {
+  fireEvent.press(tree.getByTestId(testIdWithKey('Cancel')))
+  await settle()
+}
+
+const emit = (event: string, payload?: object) =>
+  act(async () => {
+    DeviceEventEmitter.emit(event, payload)
+  })
+
+// Calls to the lookup wait until the test releases them, one at a time.
+const hold = (lookup: unknown, answer: (id: string) => unknown) => {
+  const pending: Array<() => void> = []
+  ;(lookup as jest.Mock).mockImplementation(
+    (id: string) => new Promise((resolve) => pending.push(() => resolve(answer(id))))
+  )
+
+  return async (order: 'in call order' | 'in reverse' = 'in call order') => {
+    expect(pending.length).toBeGreaterThan(0)
+    while (pending.length) {
+      const next = order === 'in reverse' ? pending.pop()! : pending.shift()!
+      await act(async () => next())
+    }
+  }
+}
+
+describe('Connection screen wiring', () => {
+  afterAll(() => {
+    showToast.mockRestore()
+    addBackHandler.mockRestore()
+  })
+
+  beforeEach(() => {
+    jest.clearAllTimers()
+    jest.clearAllMocks()
+    trace.length = 0
+    // The shared mock's reset returns undefined.
+    jest.mocked(CommonActions.reset).mockImplementation((state) => ({ type: 'RESET', payload: state }) as any)
+  })
+
+  afterEach(() => {
+    findOob.mockImplementation(findById)
+    getAll.mockReturnValue(Promise.resolve(listed.records) as any)
+    jest.mocked(useConnections).mockReturnValue(listed)
+  })
+
+  test('matches only what the registered notifications hook returns', async () => {
+    const uris = { openIDUri: 'openid://offer', openIDPresentationUri: 'openid://present' }
+    const { tree, list, useNotifications } = open({ oobRecordId: OFFER, ...uris })
+    await settle()
+
+    expect(useNotifications).toHaveBeenLastCalledWith(uris)
+    expect(onScreen(tree)).toBe('loading connecting')
+
+    await list.set([offerFor(OFFER)])
+
+    expect(onScreen(tree)).toBe('offer an-offer')
+  })
+
+  test.each([
+    ['offer an-offer', OFFER, offerFor(OFFER)],
+    ['proof a-proof', VERIFY, proofFor(VERIFY)],
+  ])("draws %s with the screen's own navigation", async (shown, oobRecordId, item) => {
+    const { tree } = open({ oobRecordId }, { items: [item] })
+    await settle()
+
+    expect(onScreen(tree)).toBe(shown)
+    expect(mockDrawn).toHaveBeenCalledTimes(1)
+    expect(mockDrawn.mock.calls[0][0].navigation).toBe(navigation)
+  })
+
+  test.each([
+    ['offer an-offer', { credentialId: 'an-offer' }, 'Screens.CredentialOffer'],
+    ['proof a-proof', { proofId: 'a-proof' }, 'Screens.ProofRequest'],
+  ])('opened with an id, draws %s without a lookup', async (shown, params, title) => {
+    const { tree } = open(params)
+    await settle()
+
+    expect(own.setOptions.mock.calls).toEqual([[{ title }]])
+    expect(onScreen(tree)).toBe(shown)
+    expect(findOob).not.toHaveBeenCalled()
+    expect(getAll).not.toHaveBeenCalled()
+  })
+
+  test('follows a new oobRecordId while connecting', async () => {
+    const { tree, setParams } = open({ oobRecordId: UNKNOWN }, { items: [offerFor(OFFER)] })
+    await settle()
+
+    expect(onScreen(tree)).toBe('loading connecting')
+
+    setParams({ oobRecordId: OFFER })
+    await settle()
+
+    expect(onScreen(tree)).toBe('offer an-offer')
+  })
+
+  test('blocks the Android back button until unmounted', async () => {
+    const remove = jest.fn()
+    addBackHandler.mockReturnValueOnce({ remove })
+    const { tree } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER)] })
+    await settle()
+
+    expect(addBackHandler.mock.calls).toEqual([['hardwareBackPress', expect.any(Function)]])
+    expect(addBackHandler.mock.calls[0][1]({} as any)).toBe(true)
+    expect(remove).not.toHaveBeenCalled()
+
+    tree.unmount()
+
+    expect(remove).toHaveBeenCalledTimes(1)
+  })
+
+  test('cancel goes home once, blanks the screen and stops matching', async () => {
+    const { tree, list } = open({ oobRecordId: OFFER })
+    await settle()
+
+    await cancel(tree)
+    await list.set([offerFor(OFFER)])
+    await settle(30_000)
+
+    expect(parent.navigate.mock.calls).toEqual([HOME])
+    expect(parent.dispatch).not.toHaveBeenCalled()
+    expect(onScreen(tree)).toBe('blank')
+    expect(mockDrawn).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    { name: 'with no redirect says it is slow', config: {}, shown: 'loading connecting, slow', moves: [] },
+    { name: 'with the redirect goes home', config: REDIRECT, shown: 'blank', moves: [HOME] },
+    {
+      name: 'after a custom delay goes home',
+      deadline: 3000,
+      config: { ...REDIRECT, connectionTimerDelay: 3000 },
+      shown: 'blank',
+      moves: [HOME],
+    },
+    {
+      name: 'with a delay of 0 does nothing',
+      config: { ...REDIRECT, connectionTimerDelay: 0 },
+      shown: 'loading connecting',
+      moves: [],
+    },
+  ])('a timeout $name', async ({ deadline = 10_000, config, shown, moves }) => {
+    const { tree } = open({ oobRecordId: UNKNOWN }, { config })
+    await settle(deadline - 1)
+
+    expect(onScreen(tree)).toBe('loading connecting')
+    expect(parent.navigate).not.toHaveBeenCalled()
+
+    await settle(1)
+
+    expect(onScreen(tree)).toBe(shown)
+    expect(parent.navigate.mock.calls).toEqual(moves)
+  })
+
+  test('a timeout redirect while connecting writes history and stops matching', async () => {
+    const { tree, list } = open({ oobRecordId: OFFER }, { config: REDIRECT, history: true })
+    await settle()
+
+    await settle(10_000)
+    await list.set([offerFor(OFFER)])
+
+    expect(trace).toEqual(['home', 'history'])
+    expect(onScreen(tree)).toBe('blank')
+    expect(mockDrawn).not.toHaveBeenCalled()
+  })
+
+  test('draws an offer when only the agent lists the connection', async () => {
+    jest.mocked(useConnections).mockReturnValue({ records: [] } as unknown as typeof listed)
+    const { tree } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER)] })
+    await settle()
+
+    expect(trace).toEqual(['title Screens.CredentialOffer'])
+    expect(onScreen(tree)).toBe('offer an-offer')
+  })
+
+  test('the timer is not restarted when the connection appears', async () => {
+    const connections = observable({ records: [] } as unknown as typeof listed)
+    jest.mocked(useConnections).mockImplementation(connections.useValue)
+    getAll.mockResolvedValue([])
+    open({ oobRecordId: OFFER }, { config: REDIRECT })
+    await settle(6000)
+
+    await connections.set(listed)
+    await settle(3999)
+
+    expect(parent.navigate).not.toHaveBeenCalled()
+
+    await settle(1)
+
+    expect(parent.navigate.mock.calls).toEqual([HOME])
+  })
+
+  test.each([
+    ['connected', NO_GOAL, [], 'chat'],
+    ['an offer', OFFER, [offerFor(OFFER)], 'title Screens.CredentialOffer'],
+    ['a proof request', VERIFY, [proofFor(VERIFY)], 'title Screens.ProofRequest'],
+  ])('writes history after moving on: %s', async (_, oobRecordId, items, move) => {
+    const { loadHistory } = open({ oobRecordId }, { items, history: true })
+    await settle()
+
+    expect(trace).toEqual([move, 'history'])
+    expect(loadHistory).toHaveBeenLastCalledWith(agent)
+    expect(saveHistory.mock.calls).toEqual([[historyFor(oobRecordId)]])
+  })
+
+  test.each([
+    ['for verify.once', ONCE, {}],
+    ['with history off', VERIFY, { history: false }],
+    ['with logConnection off', VERIFY, { logConnection: false }],
+  ])('writes no history %s', async (_, oobRecordId, options) => {
+    open({ oobRecordId }, { items: [proofFor(oobRecordId)], history: true, ...options })
+    await settle()
+
+    expect(own.setOptions).toHaveBeenCalledTimes(1)
+    expect(saveHistory).not.toHaveBeenCalled()
+  })
+
+  test('#57: a proof request with no connection logs a history error', async () => {
+    const { logger } = open({ oobRecordId: NO_CONNECTION }, { items: [connectionless], history: true })
+    await settle()
+
+    expect(saveHistory).not.toHaveBeenCalled()
+    expect(logger().error).toHaveBeenCalledWith(expect.stringContaining('Cannot save history'))
+  })
+
+  test('#57: a new connection object writes history again', async () => {
+    const connections = observable(listed)
+    jest.mocked(useConnections).mockImplementation(connections.useValue)
+    open({ oobRecordId: OFFER }, { items: [offerFor(OFFER)], history: true })
+    await settle()
+
+    await connections.set({ records: listed.records.map((c) => ({ ...c })) } as typeof listed)
+
+    expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)], [historyFor(OFFER)]])
+  })
+
+  test.each([
+    ['verify', 2, VERIFY],
+    ['verify.once', 1, ONCE],
+  ])('#57: %s cancelled before the lookup resolves, history calls: %i', async (_, calls, oobRecordId) => {
+    const resolveLookups = hold(findOob, findById)
+    const { tree } = open({ oobRecordId }, { history: true })
+    await settle()
+
+    await cancel(tree)
+
+    expect(saveHistory).toHaveBeenCalledTimes(1)
+
+    await resolveLookups()
+
+    expect(saveHistory.mock.calls).toEqual(Array(calls).fill([historyFor(oobRecordId)]))
+  })
+
+  describe.each(['in call order', 'in reverse'] as const)('with lookups resolving %s', (order) => {
+    test.each([
+      ['verify', 1, VERIFY],
+      ['verify.once', 0, ONCE],
+    ])('%s, history calls: %i', async (_, calls, oobRecordId) => {
+      const resolveLookups = hold(findOob, findById)
+      const { tree } = open({ oobRecordId }, { items: [proofFor(oobRecordId)], history: true })
+      await settle()
+
+      await resolveLookups(order)
+
+      expect(onScreen(tree)).toBe('proof a-proof')
+      expect(saveHistory.mock.calls).toEqual(Array(calls).fill([historyFor(oobRecordId)]))
+    })
+  })
+
+  // #83: in call order today's screen draws a proof request, so only the reverse order is pinned.
+  test('draws an offer on a reused connection, with lookups resolving in reverse', async () => {
+    const resolveLookups = hold(findOob, async () => ({
+      reuseConnectionId: connectionFor(OFFER).id,
+      outOfBandInvitation: { goalCode: 'aries.vc.issue' },
+      getTags: () => ({}),
+    }))
+    const { tree } = open({ oobRecordId: 'reused' }, { items: [offerFor(OFFER)], history: true })
+    await settle()
+
+    await resolveLookups('in reverse')
+
+    expect(onScreen(tree)).toBe('offer an-offer')
+    expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)]])
+  })
+
+  test('#82: draws the first matching item, whatever its type, and ignores later changes', async () => {
+    const first = proofFor(OFFER, 'first')
+    const second = offerFor(OFFER, 'second')
+    const unrelated = { ...offerFor(OFFER, 'unrelated'), connectionId: 'another' }
+    const message = { ...offerFor(OFFER, 'a-message'), type: 'BasicMessageRecord' }
+    const { tree, list } = open({ oobRecordId: OFFER }, { items: [unrelated, message, first, second] })
+    await settle()
+
+    await list.set([second, first])
+    await list.set([])
+
+    expect(onScreen(tree)).toBe('offer first')
+    expect(mockDrawn).toHaveBeenCalledTimes(1)
+  })
+
+  test('#83: draws a matched item with no connection as a proof request', async () => {
+    const { tree } = open({ oobRecordId: NO_CONNECTION }, { items: [connectionless] })
+    await settle()
+
+    expect(own.setOptions.mock.calls).toEqual([[{ title: 'Screens.ProofRequest' }]])
+    expect(onScreen(tree)).toBe('proof an-offer')
+  })
+
+  test('#135: misses a workflow that started before it opened', async () => {
+    DeviceEventEmitter.emit(Started)
+    const monitor = { attestationWorkflowInProgress: true }
+    const { tree } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER)], monitor })
+    await settle()
+
+    expect(onScreen(tree)).toBe('offer an-offer')
+  })
+
+  test('stops loading on one completion after two starts', async () => {
+    const { tree } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER)] })
+    await emit(Started)
+    await emit(Started)
+
+    expect(onScreen(tree)).toBe('loading offer')
+
+    await emit(Completed)
+
+    expect(onScreen(tree)).toBe('offer an-offer')
+  })
+
+  test.each([FailedHandleProof, FailedHandleOffer, FailedRequestCredential])(
+    '#71: %s raises one error and keeps loading',
+    async (event) => {
+      const { errors, stop } = collectErrors()
+      const error = new BifoldError('title', 'description', 'message', 1)
+      const { tree } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER)] })
+      await emit(Started)
+
+      expect(onScreen(tree)).toBe('loading offer')
+
+      await emit(event, error)
+
+      expect(errors).toHaveLength(1)
+      expect(errors[0]).toBe(error)
+      expect(onScreen(tree)).toBe('loading offer')
+      expect(trace).toEqual(['title Screens.CredentialOffer'])
+
+      tree.unmount()
+      await emit(event, error)
+
+      expect(errors).toHaveLength(1)
+      stop()
+    }
+  )
+
+  describe('while a workflow runs', () => {
+    type Step = (opened: ReturnType<typeof open>) => Promise<unknown>
+
+    const start: Step = () => emit(Started)
+    const complete: Step = () => emit(Completed)
+    // A missing button then shows in the trace instead of throwing here.
+    const pressCancel: Step = async ({ tree }) => tree.queryByTestId(testIdWithKey('Cancel')) && cancel(tree)
+    const wait =
+      (ms: number): Step =>
+      () =>
+        settle(ms)
+    const arrive: Step = ({ list }) => list.set([offerFor(OFFER)])
+    const offerReady = ['title Screens.CredentialOffer', 'history']
+
+    type Row = { name: string; oobRecordId: string; options?: Options; steps: Step[]; shows: string[] }
+
+    test.each<Row>([
+      {
+        name: 'an offer changes the label on the same timer, then is drawn',
+        oobRecordId: OFFER,
+        steps: [start, wait(6000), arrive, wait(3999), wait(1), complete],
+        shows: [
+          'loading connecting',
+          'loading connecting',
+          ...offerReady,
+          'loading offer',
+          'loading offer',
+          'loading offer, slow',
+          'offer an-offer',
+        ],
+      },
+      {
+        name: 'a timeout with no redirect keeps matching',
+        oobRecordId: OFFER,
+        steps: [start, wait(10_000), arrive, complete],
+        shows: [
+          'loading connecting',
+          'loading connecting, slow',
+          ...offerReady,
+          'loading offer, slow',
+          'offer an-offer',
+        ],
+      },
+      {
+        name: '#134: cancel keeps loading, stops matching, and a new start brings loading back',
+        oobRecordId: OFFER,
+        steps: [start, pressCancel, arrive, complete, start],
+        shows: [
+          'loading connecting',
+          'home',
+          'history',
+          'loading connecting',
+          'loading connecting',
+          'blank',
+          'loading connecting',
+        ],
+      },
+      {
+        name: '#134: after connecting, a timeout goes home and loading can return',
+        oobRecordId: NO_GOAL,
+        options: { config: { ...REDIRECT, enableChat: false } },
+        steps: [start, wait(10_000), complete, start],
+        shows: [
+          'home',
+          'toast',
+          'history',
+          'loading connecting',
+          'home',
+          'loading connecting, slow',
+          'blank',
+          'loading connecting',
+        ],
+      },
+      {
+        name: '#134: a ready proof request is set aside, and every cancel goes home',
+        oobRecordId: VERIFY,
+        options: { config: REDIRECT, items: [proofFor(VERIFY)] },
+        steps: [wait(0), start, wait(10_000), pressCancel, pressCancel, complete],
+        shows: [
+          'title Screens.ProofRequest',
+          'history',
+          'proof a-proof',
+          'loading proof',
+          'home',
+          'loading proof, slow',
+          'home',
+          'loading proof, slow',
+          'home',
+          'loading proof, slow',
+          'proof a-proof',
+        ],
+      },
+    ])('$name', async ({ oobRecordId, options, steps, shows }) => {
+      const opened = open({ oobRecordId }, { history: true, ...options })
+
+      for (const step of steps) {
+        await step(opened)
+        trace.push(onScreen(opened.tree))
+      }
+
+      expect(trace).toEqual(shows)
+    })
+  })
+
+  test.each([
+    ['cancel', 'a chat', NO_GOAL, cancel],
+    ['cancel', 'an offer', OFFER, cancel],
+    ['unmount', 'a chat', NO_GOAL, async (tree: RenderAPI) => tree.unmount()],
+    ['unmount', 'an offer', OFFER, async (tree: RenderAPI) => tree.unmount()],
+  ])('after %s, a check still running for %s does nothing', async (_, __, oobRecordId, leave) => {
+    jest.mocked(useConnections).mockReturnValue({ records: [] } as unknown as typeof listed)
+    const resolveChecks = hold(getAll, () => listed.records)
+    const { tree, logger } = open({ oobRecordId }, { items: [offerFor(oobRecordId)], history: true })
+    await settle()
+    await leave(tree)
+    const logs = (['trace', 'debug', 'info', 'warn', 'error'] as const).map((level) => jest.mocked(logger()[level]))
+    // Navigation, toasts and history are all in the trace.
+    const effects = () => [trace.length, ...logs.map((log) => log.mock.calls.length)]
+    const before = effects()
+
+    await resolveChecks()
+
+    expect(effects()).toEqual(before)
+    expect(mockDrawn).not.toHaveBeenCalled()
+  })
+})
