@@ -246,6 +246,7 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
     }
 
     const handleFailedAttestation = (error: BifoldError) => {
+      setAttestationLoading(false)
       DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
     }
 
