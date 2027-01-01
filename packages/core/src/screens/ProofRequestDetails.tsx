@@ -1,6 +1,8 @@
 import { useAgent } from '@bifold/react-hooks'
 import {
   AnonCredsProofRequestTemplatePayloadData,
+  AnonCredsRequestedPredicate,
+  ProofRequestTemplate,
   ProofRequestType,
   linkProofWithTemplate,
   sendProofRequest,
@@ -9,7 +11,7 @@ import { MetaOverlay } from '@bifold/oca'
 import { Field } from '@bifold/oca/build/legacy'
 import { OverlayType } from '@bifold/oca/build/types/TypeEnums'
 import { StackScreenProps } from '@react-navigation/stack'
-import React, { memo, useCallback, useEffect, useState } from 'react'
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -28,14 +30,56 @@ import { ThemedText } from '../components/texts/ThemedText'
 
 const onlyNumberRegex = /^\d+$/
 
+// AnonCreds stores this number as a 32-bit integer, so a holder's wallet can't read a larger one.
+const maxPredicateValue = 2147483647
+
+const isSendablePredicateText = (text: string) => onlyNumberRegex.test(text) && Number(text) <= maxPredicateValue
+
+type PredicateTexts = Map<string, Map<string, { label: string; text: string }>>
+type PredicateValueHandler = (schema: string, label: string, name: string, value: string) => void
+
+const getEditableConditions = (template?: ProofRequestTemplate) =>
+  template?.payload.type === ProofRequestType.AnonCreds
+    ? template.payload.data.flatMap(({ schema, requestedPredicates = [] }) =>
+        requestedPredicates.filter((p) => p.parameterizable).map((predicate) => ({ schema, predicate }))
+      )
+    : []
+
+// A box put back to the template's own default counts as untouched, even a default that can't be typed.
+const getEdit = (texts: PredicateTexts, schema: string, { name, predicateValue }: AnonCredsRequestedPredicate) => {
+  const edit = texts.get(schema)?.get(name)
+  return edit?.text === String(predicateValue) ? undefined : edit
+}
+
+// Goes by the template, so that text recorded for a box that has since left the screen is ignored.
+const readPredicateTexts = (texts: PredicateTexts, template: ProofRequestTemplate) => {
+  const values: Record<string, Record<string, number>> = {}
+  for (const { schema, predicate } of getEditableConditions(template)) {
+    const edit = getEdit(texts, schema, predicate)
+    if (!edit) {
+      continue
+    }
+    if (!isSendablePredicateText(edit.text)) {
+      return { values, invalidLabel: edit.label }
+    }
+    values[schema] = { ...values[schema], [predicate.name]: Number(edit.text) }
+  }
+  return { values, invalidLabel: undefined }
+}
+
 type ProofRequestDetailsProps = StackScreenProps<ProofRequestsStackParams, Screens.ProofRequestDetails>
 
 interface ProofRequestAttributesCardProps {
   data: AnonCredsProofRequestTemplatePayloadData
-  onChangeValue: (schema: string, label: string, name: string, value: string) => void
+  onChangeValue: PredicateValueHandler
+  onEditValue: PredicateValueHandler
 }
 
-const ProofRequestAttributesCard: React.FC<ProofRequestAttributesCardProps> = ({ data, onChangeValue }) => {
+const ProofRequestAttributesCard: React.FC<ProofRequestAttributesCardProps> = ({
+  data,
+  onChangeValue,
+  onEditValue,
+}) => {
   const { ColorPalette } = useTheme()
   const { i18n } = useTranslation()
   const [bundleResolver] = useServices([TOKENS.UTIL_OCA_RESOLVER])
@@ -66,6 +110,7 @@ const ProofRequestAttributesCard: React.FC<ProofRequestAttributesCardProps> = ({
     <View style={{ marginBottom: 15 }}>
       <VerifierCredentialCard
         onChangeValue={onChangeValue}
+        onEditValue={onEditValue}
         displayItems={attributes}
         style={{ backgroundColor: ColorPalette.brand.secondaryBackground }}
         credDefId={credDefId}
@@ -80,12 +125,17 @@ const ProofRequestAttributesCard: React.FC<ProofRequestAttributesCardProps> = ({
 
 interface ProofRequestCardsProps {
   attributes?: AnonCredsProofRequestTemplatePayloadData[]
-  onChangeValue: (schema: string, label: string, name: string, value: string) => void
+  onChangeValue: PredicateValueHandler
+  onEditValue: PredicateValueHandler
 }
 
-const ProofRequestCardsComponent: React.FC<ProofRequestCardsProps> = ({ attributes = [], onChangeValue }) => {
+const ProofRequestCardsComponent: React.FC<ProofRequestCardsProps> = ({
+  attributes = [],
+  onChangeValue,
+  onEditValue,
+}) => {
   return attributes.map((item) => (
-    <ProofRequestAttributesCard key={item.schema} data={item} onChangeValue={onChangeValue} />
+    <ProofRequestAttributesCard key={item.schema} data={item} onChangeValue={onChangeValue} onEditValue={onEditValue} />
   ))
 }
 
@@ -133,12 +183,13 @@ const ProofRequestDetails: React.FC<ProofRequestDetailsProps> = ({ route, naviga
 
   const [meta, setMeta] = useState<MetaOverlay | undefined>(undefined)
   const [attributes, setAttributes] = useState<Array<AnonCredsProofRequestTemplatePayloadData> | undefined>(undefined)
-  const [customPredicateValues, setCustomPredicateValues] = useState<Record<string, Record<string, number>>>({})
-  const [invalidPredicate, setInvalidPredicate] = useState<
-    { visible: boolean; predicate: string | undefined } | undefined
-  >(undefined)
+  const predicateTexts = useRef<PredicateTexts>(new Map())
+  const [invalidPredicate, setInvalidPredicate] = useState<string | undefined>(undefined)
 
   const template = useTemplate(templateId)
+  // Read through a ref so that onChangeValue stays stable, which the memoized cards depend on.
+  const templateRef = useRef(template)
+  templateRef.current = template
 
   useEffect(() => {
     if (!template) {
@@ -166,31 +217,29 @@ const ProofRequestDetails: React.FC<ProofRequestDetailsProps> = ({ route, naviga
     })
   }, [template, bundleResolver, templateId, i18n.language])
 
-  const onChangeValue = useCallback(
-    (schema: string, label: string, name: string, value: string) => {
-      if (!onlyNumberRegex.test(value)) {
-        setInvalidPredicate({ visible: true, predicate: label })
-        return
-      }
-      setInvalidPredicate(undefined)
-      setCustomPredicateValues((prev) => ({
-        ...prev,
-        [schema]: {
-          ...(prev[schema] || {}),
-          [name]: parseInt(value),
-        },
-      }))
-    },
-    [setCustomPredicateValues, setInvalidPredicate]
-  )
+  const onEditValue = useCallback((schema: string, label: string, name: string, value: string) => {
+    const boxes = predicateTexts.current.get(schema) ?? new Map()
+    predicateTexts.current.set(schema, boxes.set(name, { label, text: value }))
+  }, [])
+
+  // Leaving a box records nothing. The recorded text is checked: the card's copy can be a render behind.
+  const onChangeValue = useCallback((schema: string, label: string, name: string) => {
+    const conditions = getEditableConditions(templateRef.current)
+    const condition = conditions.find((c) => c.schema === schema && c.predicate.name === name)
+    const edit = condition && getEdit(predicateTexts.current, schema, condition.predicate)
+    if (edit && !isSendablePredicateText(edit.text)) {
+      setInvalidPredicate(label)
+    }
+  }, [])
 
   const activateProofRequest = useCallback(async () => {
     if (!template) {
       return
     }
 
-    if (invalidPredicate) {
-      setInvalidPredicate({ visible: true, predicate: invalidPredicate.predicate })
+    const { values: customPredicateValues, invalidLabel } = readPredicateTexts(predicateTexts.current, template)
+    if (invalidLabel !== undefined) {
+      setInvalidPredicate(invalidLabel)
       return
     }
 
@@ -207,7 +256,7 @@ const ProofRequestDetails: React.FC<ProofRequestDetailsProps> = ({ route, naviga
       // Else redirect to the screen with connectionless request
       navigation.navigate(Screens.ProofRequesting, { templateId, predicateValues: customPredicateValues })
     }
-  }, [template, invalidPredicate, connectionId, agent, customPredicateValues, templateId, navigation])
+  }, [template, connectionId, agent, templateId, navigation])
 
   const showTemplateUsageHistory = useCallback(async () => {
     navigation.navigate(Screens.ProofRequestUsageHistory, { templateId })
@@ -251,16 +300,16 @@ const ProofRequestDetails: React.FC<ProofRequestDetailsProps> = ({ route, naviga
 
   return (
     <SafeAreaView style={style.container} edges={['left', 'right']}>
-      {invalidPredicate?.visible && (
+      {invalidPredicate !== undefined && (
         <AlertModal
-          title={t('Verifier.InvalidPredicateValueTitle', { predicate: invalidPredicate.predicate })}
+          title={t('Verifier.InvalidPredicateValueTitle', { predicate: invalidPredicate })}
           message={t('Verifier.InvalidPredicateValueDetails')}
-          submit={() => setInvalidPredicate({ visible: false, predicate: invalidPredicate.predicate })}
+          submit={() => setInvalidPredicate(undefined)}
         />
       )}
       <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
         <Header />
-        <ProofRequestCards attributes={attributes} onChangeValue={onChangeValue} />
+        <ProofRequestCards attributes={attributes} onChangeValue={onChangeValue} onEditValue={onEditValue} />
         <Footer />
       </ScrollView>
     </SafeAreaView>
