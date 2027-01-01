@@ -1,4 +1,4 @@
-import React, { createContext, PropsWithChildren, useContext, useEffect, useState } from 'react'
+import React, { createContext, PropsWithChildren, useContext, useEffect, useRef, useState } from 'react'
 
 import { BrandingOverlay } from '@bifold/oca'
 import { BrandingOverlayType, CredentialOverlay, OCABundleResolveAllParams } from '@bifold/oca/build/legacy'
@@ -6,6 +6,7 @@ import { Agent, ClaimFormat, MdocRecord, SdJwtVcRecord, W3cCredentialRecord } fr
 import { recordsAddedByType, recordsRemovedByType } from '@bifold/react-hooks/build/recordUtils'
 import { useTranslation } from 'react-i18next'
 import { TOKENS, useServices } from '../../../container-api'
+import { errorName } from '../../../features/failure'
 import { buildFieldsFromW3cCredsCredential } from '../../../utils/oca'
 import { getCredentialForDisplay } from '../display'
 import { OpenIDCredentialType } from '../types'
@@ -37,15 +38,49 @@ export type OpenIDCredentialRecordState = {
   isLoading: boolean
 }
 
-const addW3cRecord = (record: W3cCredentialRecord, state: OpenIDCredentialRecordState): OpenIDCredentialRecordState => {
-  const newRecordsState = [...state.w3cCredentialRecords]
-  newRecordsState.unshift(record)
+type Change = (state: OpenIDCredentialRecordState) => OpenIDCredentialRecordState
 
-  return {
-    ...state,
-    w3cCredentialRecords: newRecordsState,
+// A read and a save event can carry the same record. A save is a record's first version, so the copy
+// already listed is kept.
+const addRecord = <R extends { id: string }>(record: R, records: R[]): R[] =>
+  records.some((r) => r.id === record.id) ? records : [record, ...records]
+
+// Holds one list's changes until its own read settles, then applies them on top of what it returned,
+// so a change made during the read is not lost.
+// A failed read releases them too, or later changes to that list would never show.
+const holdDuringRead = <R,>(
+  read: Promise<R[]> | undefined,
+  loaded: (records: R[]) => Change,
+  update: (change: Change) => void,
+  failed: (error: unknown) => void
+) => {
+  let held: Change[] | undefined = read ? [] : undefined
+  const release = (first?: Change) => {
+    const changes = [...(first ? [first] : []), ...(held ?? [])]
+    held = undefined
+    if (changes.length) update((state) => changes.reduce((current, change) => change(current), state))
+  }
+  read?.then(
+    (records) => release(loaded(records)),
+    (error: unknown) => {
+      release()
+      failed(error)
+    }
+  )
+
+  return (change: Change) => {
+    if (held) held.push(change)
+    else update(change)
   }
 }
+
+const addW3cRecord = (
+  record: W3cCredentialRecord,
+  state: OpenIDCredentialRecordState
+): OpenIDCredentialRecordState => ({
+  ...state,
+  w3cCredentialRecords: addRecord(record, state.w3cCredentialRecords),
+})
 
 const removeW3cRecord = (
   record: W3cCredentialRecord,
@@ -63,15 +98,10 @@ const removeW3cRecord = (
   }
 }
 
-const addSdJwtRecord = (record: SdJwtVcRecord, state: OpenIDCredentialRecordState): OpenIDCredentialRecordState => {
-  const newRecordsState = [...state.sdJwtVcRecords]
-  newRecordsState.unshift(record)
-
-  return {
-    ...state,
-    sdJwtVcRecords: newRecordsState,
-  }
-}
+const addSdJwtRecord = (record: SdJwtVcRecord, state: OpenIDCredentialRecordState): OpenIDCredentialRecordState => ({
+  ...state,
+  sdJwtVcRecords: addRecord(record, state.sdJwtVcRecords),
+})
 
 const removeSdJwtRecord = (record: SdJwtVcRecord, state: OpenIDCredentialRecordState): OpenIDCredentialRecordState => {
   const newRecordsState = [...state.sdJwtVcRecords]
@@ -86,15 +116,10 @@ const removeSdJwtRecord = (record: SdJwtVcRecord, state: OpenIDCredentialRecordS
   }
 }
 
-const addMdocRecord = (record: MdocRecord, state: OpenIDCredentialRecordState): OpenIDCredentialRecordState => {
-  const newRecordsState = [...state.mdocVcRecords]
-  newRecordsState.unshift(record)
-
-  return {
-    ...state,
-    mdocVcRecords: newRecordsState,
-  }
-}
+const addMdocRecord = (record: MdocRecord, state: OpenIDCredentialRecordState): OpenIDCredentialRecordState => ({
+  ...state,
+  mdocVcRecords: addRecord(record, state.mdocVcRecords),
+})
 
 const removeMdocRecord = (record: MdocRecord, state: OpenIDCredentialRecordState): OpenIDCredentialRecordState => {
   const newRecordsState = [...state.mdocVcRecords]
@@ -144,11 +169,13 @@ export const OpenIDCredentialRecordProvider: React.FC<PropsWithChildren<OpenIDCr
   children,
 }: OpenIDCredentialProviderProps) => {
   const [state, setState] = useState<OpenIDCredentialRecordState>(defaultState)
-  const { isLoading } = state
 
   const { agent } = useAppAgent()
   const [logger, bundleResolver] = useServices([TOKENS.UTIL_LOGGER, TOKENS.UTIL_OCA_RESOLVER])
   const { i18n } = useTranslation()
+  // Read through a ref, so a new logger object doesn't start the reads again.
+  const loggerRef = useRef(logger)
+  loggerRef.current = logger
 
   function getAgent(): Agent {
     if (!agent) {
@@ -241,34 +268,55 @@ export const OpenIDCredentialRecordProvider: React.FC<PropsWithChildren<OpenIDCr
   useEffect(() => {
     if (!agent) return
 
-    agent.w3cCredentials?.getAll().then((w3cCredentialRecords) => {
-      setState((prev) => ({
+    let active = true
+    const update = (change: Change) => {
+      if (active) setState(change)
+    }
+    const stop = () => {
+      active = false
+    }
+    const readFailed = (error: unknown) => {
+      if (!active) return
+      loggerRef.current.error('[OpenIDCredentialRecordProvider] Failed to read stored credentials', {
+        errorName: errorName(error),
+      })
+    }
+
+    // Nothing else runs before the listeners below are added, so no change falls between them and the reads.
+    const changeW3c = holdDuringRead(
+      agent.w3cCredentials?.getAll(),
+      (w3cCredentialRecords) => (prev) => ({
         ...prev,
         w3cCredentialRecords: filterW3CCredentialsOnly(w3cCredentialRecords),
         isLoading: false,
-      }))
-    })
+      }),
+      update,
+      readFailed
+    )
 
-    agent.sdJwtVc?.getAll().then((creds) => {
-      setState((prev) => ({
+    const changeSdJwt = holdDuringRead(
+      agent.sdJwtVc?.getAll(),
+      (creds) => (prev) => ({
         ...prev,
         sdJwtVcRecords: filterSdJwtCredentialsOnly(creds),
         isLoading: false,
-      }))
-    })
+      }),
+      update,
+      readFailed
+    )
 
-    agent.mdoc?.getAll().then((mdocVcRecords) => {
-      setState((prev) => ({
+    const changeMdoc = holdDuringRead(
+      agent.mdoc?.getAll(),
+      (mdocVcRecords) => (prev) => ({
         ...prev,
         mdocVcRecords,
         isLoading: false,
-      }))
-    })
-  }, [agent])
+      }),
+      update,
+      readFailed
+    )
 
-  useEffect(() => {
-    if (isLoading) return
-    if (!agent?.events?.observable) return
+    if (!agent.events?.observable) return stop
 
     const w3c_credentialAdded$ = recordsAddedByType(agent, W3cCredentialRecord).subscribe((record) => {
       //This handler will return ANY creds added to the wallet even DidComm
@@ -278,11 +326,11 @@ export const OpenIDCredentialRecordProvider: React.FC<PropsWithChildren<OpenIDCr
         return
       }
 
-      setState((prev) => addW3cRecord(record, prev))
+      changeW3c((prev) => addW3cRecord(record, prev))
     })
 
     const w3c_credentialRemoved$ = recordsRemovedByType(agent, W3cCredentialRecord).subscribe((record) => {
-      setState((prev) => removeW3cRecord(record, prev))
+      changeW3c((prev) => removeW3cRecord(record, prev))
     })
 
     const sdjwt_credentialAdded$ = recordsAddedByType(agent, SdJwtVcRecord).subscribe((record) => {
@@ -290,22 +338,23 @@ export const OpenIDCredentialRecordProvider: React.FC<PropsWithChildren<OpenIDCr
         return
       }
 
-      setState((prev) => addSdJwtRecord(record, prev))
+      changeSdJwt((prev) => addSdJwtRecord(record, prev))
     })
 
     const sdjwt_credentialRemoved$ = recordsRemovedByType(agent, SdJwtVcRecord).subscribe((record) => {
-      setState((prev) => removeSdJwtRecord(record, prev))
+      changeSdJwt((prev) => removeSdJwtRecord(record, prev))
     })
 
     const mdoc_credentialAdded$ = recordsAddedByType(agent, MdocRecord).subscribe((record) => {
-      setState((prev) => addMdocRecord(record as MdocRecord, prev))
+      changeMdoc((prev) => addMdocRecord(record as MdocRecord, prev))
     })
 
     const mdoc_credentialRemoved$ = recordsRemovedByType(agent, MdocRecord).subscribe((record) => {
-      setState((prev) => removeMdocRecord(record as MdocRecord, prev))
+      changeMdoc((prev) => removeMdocRecord(record as MdocRecord, prev))
     })
 
     return () => {
+      stop()
       w3c_credentialAdded$.unsubscribe()
       w3c_credentialRemoved$.unsubscribe()
       sdjwt_credentialAdded$.unsubscribe()
@@ -313,7 +362,7 @@ export const OpenIDCredentialRecordProvider: React.FC<PropsWithChildren<OpenIDCr
       mdoc_credentialAdded$.unsubscribe()
       mdoc_credentialRemoved$.unsubscribe()
     }
-  }, [isLoading, agent])
+  }, [agent])
 
   return (
     <OpenIDCredentialRecordContext.Provider
