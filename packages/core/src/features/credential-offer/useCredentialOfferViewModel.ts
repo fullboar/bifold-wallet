@@ -231,6 +231,42 @@ type RunCount = { offer?: object; language?: string; runs: number }
 const runsSpent = (count: RunCount, { offer, language }: RunInputs) =>
   count.offer === offer && count.language === language ? count.runs : 0
 
+// The record a new run would prepare: none once the limit for it is spent.
+const offerToRun = (count: RunCount, inputs: RunInputs) =>
+  runsSpent(count, inputs) < MAX_RUNS ? inputs.offer : undefined
+
+// A run is due until one has ended for these inputs, while the limit leaves one.
+const isRunDue = (preparation: Preparation | undefined, count: RunCount, inputs: RunInputs) =>
+  preparation?.inputs !== inputs && Boolean(offerToRun(count, inputs))
+
+// The end of the newest run to finish, and whether one is under way.
+const useNewestRun = () => {
+  const [preparation, setPreparation] = useState<Preparation>()
+  // A boolean, as setting it again for a newer run must not render again.
+  const [isRunning, setRunning] = useState(false)
+  // Not a cleanup: a record that stops being a valid offer starts no run, and the pending one must still end loading.
+  const latestRun = useRef(0)
+
+  const startRun = useCallback((inputs: object) => {
+    latestRun.current += 1
+    const run = latestRun.current
+    setRunning(true)
+
+    // Returns whether the run was still the newest, and so was recorded.
+    return (status: Preparation['status'], thrown?: unknown) => {
+      const isNewest = run === latestRun.current
+      if (isNewest) {
+        setPreparation({ inputs, status, thrown })
+        setRunning(false)
+      }
+
+      return isNewest
+    }
+  }, [])
+
+  return { preparation, isRunning, startRun }
+}
+
 const prepareOffer = async (
   credential: DidCommCredentialExchangeRecord,
   { resolveOcaBundle, language, ...offerServices }: RunInputs
@@ -244,22 +280,18 @@ const usePreparedOffer = (
   services: CredentialOfferServices,
   logger: BifoldLogger
 ) => {
-  const [preparation, setPreparation] = useState<Preparation>()
-  // A boolean, as setting it again for a newer run must not render again.
-  const [isRunning, setRunning] = useState(false)
+  const { preparation, isRunning, startRun } = useNewestRun()
   const [overlay, setOverlay] = useState<Overlay>({ presentationFields: [] })
-  // Not a cleanup: a record that stops being a valid offer starts no run, and the pending one must still end loading.
-  const latestRun = useRef(0)
   const inputs = useRunInputs(credential, services, logger)
   const spent = useRef<RunCount>({ runs: 0 })
 
   useEffect(() => {
-    const { offer, language, logger } = inputs
-    const runs = runsSpent(spent.current, inputs)
-    if (!offer || runs >= MAX_RUNS) {
+    const { language, logger } = inputs
+    const offer = offerToRun(spent.current, inputs)
+    if (!offer) {
       return
     }
-    spent.current = { offer, language, runs: runs + 1 }
+    spent.current = { offer, language, runs: runsSpent(spent.current, inputs) + 1 }
 
     /**
      * FIXME: Formatted data needs to be added to the record in Credo extensions
@@ -267,33 +299,20 @@ const usePreparedOffer = (
      * add attributes (since these are not available in the offer).
      * Once the credential is updated the presentation fields can be correctly resolved
      */
-    latestRun.current += 1
-    const run = latestRun.current
-    setRunning(true)
-    const finish = (status: Preparation['status'], thrown?: unknown) => {
-      setPreparation({ inputs, status, thrown })
-      setRunning(false)
-    }
+    const endRun = startRun(inputs)
     prepareOffer(offer, inputs)
       .then((resolved) => {
-        if (run !== latestRun.current) {
-          return
+        if (endRun('worked')) {
+          setOverlay(resolved)
         }
-
-        setOverlay(resolved)
-        finish('worked')
       })
       .catch((thrown) => {
         logger.error('Failed to prepare the credential offer for display', { errorName: errorName(thrown) })
-        if (run === latestRun.current) {
-          finish('failed', thrown)
-        }
+        endRun('failed', thrown)
       })
-  }, [inputs])
+  }, [inputs, startRun])
 
-  const isRunDue =
-    Boolean(inputs.offer) && preparation?.inputs !== inputs && runsSpent(spent.current, inputs) < MAX_RUNS
-  const isLoading = isRunning || isRunDue
+  const isLoading = isRunning || isRunDue(preparation, spent.current, inputs)
 
   return { isLoading, isPrepared: !isLoading && preparation?.status === 'worked', preparation, overlay }
 }
@@ -384,6 +403,8 @@ const useLoadFailureReport = (
     hasRecord,
     isLoading,
   })
+  // While loading, a newer run is due and reports for itself.
+  const isReportable = hasRecord && !isBusy && !isLoading
 
   useEffect(() => {
     // Looked at once: a failure during an accept or decline is not reported after it.
@@ -391,11 +412,10 @@ const useLoadFailureReport = (
       return
     }
     seen.current = preparation
-    // While loading, a newer run is due and reports for itself.
-    if (hasRecord && !isBusy && !isLoading) {
+    if (isReportable) {
       raise(toLoadError(preparation.thrown, t), isConfirmationOpen)
     }
-  }, [preparation, hasRecord, isLoading, isBusy, isConfirmationOpen, t, raise])
+  }, [preparation, isReportable, isConfirmationOpen, t, raise])
 
   return { releaseHeld: release, dropHeld: drop }
 }
