@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- navigation, route and Credo doubles are partial */
-import { useAgent, useConnections } from '@bifold/react-hooks'
-import { useConnectionById } from '@bifold/react-hooks'
+import { useAgent, useConnectionById, useConnections } from '@bifold/react-hooks'
 import { CommonActions } from '@react-navigation/native'
 import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
 import React, { useEffect, useSyncExternalStore } from 'react'
