@@ -851,18 +851,8 @@ describe('what the proof request screen is wired to', () => {
     let focus: jest.SpyInstance
 
     const secondCard = () => {
-      const record = new DidCommCredentialExchangeRecord({
-        role: DidCommCredentialRole.Holder,
-        threadId: 'second-library-thread',
-        state: DidCommCredentialState.Done,
-        protocolVersion: 'v2',
-        credentials: [{ credentialRecordType: 'anoncreds', credentialRecordId: second.credentialId }],
-      })
-      record.metadata.add('_anoncreds/credential', {
-        schemaId: second.schemaId,
-        credentialDefinitionId: second.credentialDefinitionId,
-      })
-
+      const record = libraryCard()
+      record.credentials = [{ credentialRecordType: 'anoncreds', credentialRecordId: second.credentialId }]
       return record
     }
 
