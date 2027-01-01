@@ -1,5 +1,5 @@
 import { useCredentialById } from '@bifold/react-hooks'
-import { BrandingOverlay, MetaOverlay } from '@bifold/oca'
+import { BrandingOverlay } from '@bifold/oca'
 import { Attribute, CredentialOverlay, Field, OCABundleResolverType } from '@bifold/oca/build/legacy'
 import { DidCommCredentialExchangeRecord, DidCommCredentialPreviewAttributeOptions } from '@credo-ts/didcomm'
 import { useCallback, useEffect, useState } from 'react'
@@ -134,6 +134,39 @@ const useMissingRecordReport = (
   }, [credential, t, onFailed])
 }
 
+const addOfferToRecord = async (
+  credential: DidCommCredentialExchangeRecord,
+  {
+    getOfferFormatData,
+    fillCredentialMetadata,
+    setOfferAttributes,
+  }: Pick<CredentialOfferServices, 'getOfferFormatData' | 'fillCredentialMetadata' | 'setOfferAttributes'>
+) => {
+  const { offer, offerAttributes } = await getOfferFormatData(credential.id)
+  const offerData = offer?.anoncreds ?? offer?.indy
+
+  if (offerData) {
+    await fillCredentialMetadata(credential, { schema_id: offerData.schema_id, cred_def_id: offerData.cred_def_id })
+  }
+
+  if (offerAttributes) {
+    setOfferAttributes(credential, offerAttributes)
+  }
+}
+
+const resolveOverlay = async (
+  credential: DidCommCredentialExchangeRecord,
+  resolveOcaBundle: CredentialOfferServices['resolveOcaBundle'],
+  language: string
+): Promise<Overlay> => {
+  const identifiers = getCredentialIdentifiers(credential)
+  const attributes = buildFieldsFromAnonCredsCredential(credential)
+  const bundle = await resolveOcaBundle({ identifiers, attributes, language })
+  const fields = (bundle?.presentationFields ?? []) as Attribute[]
+
+  return { metaOverlay: bundle?.metaOverlay, presentationFields: fields.filter((field) => field.value) }
+}
+
 const usePreparedOffer = (
   credential: DidCommCredentialExchangeRecord | undefined,
   services: CredentialOfferServices,
@@ -150,32 +183,6 @@ const usePreparedOffer = (
       return
     }
 
-    const updateCredentialPreview = async () => {
-      const { offer, offerAttributes } = await getOfferFormatData(credential.id)
-      const offerData = offer?.anoncreds ?? offer?.indy
-
-      if (offerData) {
-        await fillCredentialMetadata(credential, {
-          schema_id: offerData.schema_id,
-          cred_def_id: offerData.cred_def_id,
-        })
-      }
-
-      if (offerAttributes) {
-        setOfferAttributes(credential, offerAttributes)
-      }
-    }
-
-    const resolvePresentationFields = async () => {
-      const identifiers = getCredentialIdentifiers(credential)
-      const attributes = buildFieldsFromAnonCredsCredential(credential)
-      const bundle = await resolveOcaBundle({ identifiers, attributes, language: i18n.language })
-      const fields = bundle?.presentationFields ?? []
-      const metaOverlay = bundle?.metaOverlay ?? {}
-
-      return { fields, metaOverlay }
-    }
-
     /**
      * FIXME: Formatted data needs to be added to the record in Credo extensions
      * For now the order here matters. The credential preview must be updated to
@@ -183,13 +190,10 @@ const usePreparedOffer = (
      * Once the credential is updated the presentation fields can be correctly resolved
      */
     setLoading(true)
-    updateCredentialPreview()
-      .then(() => resolvePresentationFields())
-      .then(({ fields, metaOverlay }) => {
-        setOverlay({
-          metaOverlay: metaOverlay as MetaOverlay,
-          presentationFields: (fields as Attribute[]).filter((field) => field.value),
-        })
+    addOfferToRecord(credential, { getOfferFormatData, fillCredentialMetadata, setOfferAttributes })
+      .then(() => resolveOverlay(credential, resolveOcaBundle, i18n.language))
+      .then((resolved) => {
+        setOverlay(resolved)
         setLoading(false)
       })
       .catch((error) => {
