@@ -1,6 +1,7 @@
 import { useConnectionById, useCredentials, useProofById } from '@bifold/react-hooks'
 import { DidCommProofState } from '@credo-ts/didcomm'
 import { act, renderHook } from '@testing-library/react-native'
+import { inspect } from 'util'
 
 import { useServices } from '../../../container-api'
 import { MockLogger } from '../../../testing/MockLogger'
@@ -32,13 +33,16 @@ const marker = 'private-marker'
 
 const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 
-const anoncredsShare = (colourId = 'paint-new') => ({
-  anoncreds: {
-    attributes: { colour: expect.objectContaining({ credentialId: colourId }) },
-    predicates: { shelf: expect.objectContaining({ credentialId: 'library' }) },
-    selfAttestedAttributes: {},
-  },
-})
+const anoncredsShare = (colourId = 'paint-new') => {
+  const { attributes, predicates } = requestData().retrievedCredentials!
+  return {
+    anoncreds: {
+      attributes: { colour: attributes.colour.find((match) => match.credentialId === colourId) },
+      predicates: { shelf: predicates.shelf[0] },
+      selfAttestedAttributes: {},
+    },
+  }
+}
 
 const w3cData = (records: string[] = ['paint-new', 'library']): CredentialDataForProof =>
   requestData({
@@ -169,8 +173,14 @@ describe('useProofRequestViewModel', () => {
     return callbacks.onFailed.mock.calls[0][0] as { operation: string; error: BifoldError }
   }
 
+  // `inspect`, because JSON writes an Error as `{}`.
   const loggedText = () =>
-    JSON.stringify([logger.trace, logger.debug, logger.info, logger.warn, logger.error].map((fn) => fn.mock.calls))
+    inspect(
+      Object.values(logger)
+        .filter(jest.isMockFunction)
+        .map((fn) => fn.mock.calls),
+      { depth: Infinity, maxArrayLength: Infinity, maxStringLength: Infinity }
+    )
 
   const result = { proofId: 'proof-id', connectionId: 'connection-id', contactName: 'Library Desk' }
 
@@ -455,7 +465,7 @@ describe('useProofRequestViewModel', () => {
       expect(hook.result.current.isShareBlockedDetailsVisible).toBe(false)
     })
 
-    test('gives the revocation reason for a credential revoked after the time asked about', async () => {
+    test('gives the revocation reason for a credential revoked before the time asked about', async () => {
       const data = requestData()
       data.groupedProof[0].attributes![0].nonRevoked = { to: 4102444800 }
       wallet = { records: [walletCredential('paint-new', { revocationDate: '2025-03-01T00:00:00Z' })] }

@@ -174,7 +174,7 @@ describe('useCredentialsForRequest', () => {
     ])
   })
 
-  test('reports a revocation offense for a credential requested from before it was revoked', async () => {
+  test('reports a revocation offense for a credential revoked before the time asked about', async () => {
     const data = requestData()
     const [paintNew] = data.groupedProof
     const requestedPast = { ...paintNew.attributes![0], nonRevoked: { to: 4102444800 } } as any
