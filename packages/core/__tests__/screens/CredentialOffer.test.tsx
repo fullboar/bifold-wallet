@@ -50,11 +50,12 @@ const parentNavigate = jest.fn()
 const ownNavigate = jest.fn()
 const navigation = { navigate: ownNavigate, getParent: () => ({ navigate: parentNavigate }) }
 
-const renderOffer = async () => {
+const renderOffer = async (beside?: React.ReactNode) => {
   const tree = render(
     <BasicAppContext>
       <NetworkProvider>
         <CredentialOffer credentialId="123" navigation={navigation} />
+        {beside}
       </NetworkProvider>
     </BasicAppContext>
   )
@@ -341,15 +342,7 @@ describe('CredentialOffer Screen', () => {
 
   test('after a failed decline the error box shows by itself and can be dismissed', async () => {
     declineOffer.mockRejectedValueOnce(new Error('decline failed'))
-    const tree = render(
-      <BasicAppContext>
-        <NetworkProvider>
-          <CredentialOffer credentialId="123" navigation={navigation} />
-          <ErrorModal />
-        </NetworkProvider>
-      </BasicAppContext>
-    )
-    await act(async () => {})
+    const tree = await renderOffer(<ErrorModal />)
 
     await press(tree, 'DeclineCredentialOffer')
     expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)

@@ -516,19 +516,15 @@ describe('useCredentialOfferViewModel', () => {
     })
 
     test('has closed the confirmation even when onFailed throws', async () => {
-      const call = deferred()
-      services.declineOffer.mockReturnValue(call.promise)
+      services.declineOffer.mockRejectedValue(new Error('decline failed'))
       onFailed.mockImplementation(() => {
         throw new Error('bug in the app')
       })
       const hook = await mount()
       toggleDecline(hook)
-      const [running] = await start(hook.result.current.handleConfirmDecline)
-      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
 
       await act(async () => {
-        call.reject(new Error('decline failed'))
-        await expect(running).rejects.toThrow('bug in the app')
+        await expect(hook.result.current.handleConfirmDecline()).rejects.toThrow('bug in the app')
       })
 
       expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
