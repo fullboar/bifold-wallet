@@ -347,7 +347,7 @@ export const getCredentialsByOwnership = (
   return { userCredentials, missingCredentials }
 }
 
-type CredentialFieldsById = { [key: string]: Attribute[] & Predicate[] }
+type CredentialFieldsById = { [key: string]: (Attribute | Predicate)[] }
 
 const isLaterThan = (seconds: number | undefined, instant: moment.Moment): boolean =>
   seconds !== undefined && moment.unix(seconds) > instant
@@ -379,7 +379,7 @@ const unpackCredToField = (
   credentials: (ProofCredentialAttributes & ProofCredentialPredicates)[]
 ): CredentialFieldsById => {
   return credentials.reduce((prev, current) => {
-    return { ...prev, [current.credId]: current.attributes ?? current.predicates ?? [] }
+    return { ...prev, [current.credId]: [...(current.attributes ?? []), ...(current.predicates ?? [])] }
   }, {})
 }
 
