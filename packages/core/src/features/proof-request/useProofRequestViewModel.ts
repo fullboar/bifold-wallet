@@ -109,7 +109,7 @@ export type ProofRequestViewModelArgs = {
   /** The user's own names for contacts, by connection id. */
   contactNames: Record<string, string>
   workflowInProgress: boolean
-  /** Asked on each Share press, after the record is found. On `false`, nothing happens and nothing is reported. */
+  /** Asked when a Share press starts, after the record is found. On `false`, nothing happens or is reported. */
   checkNetwork: () => boolean
 } & ProofRequestOutcomeActions
 
@@ -147,11 +147,15 @@ export type ProofRequestViewModel = {
   isCancelledViewVisible: boolean
   isStateErrorVisible: boolean
   stateErrorMessage: string
-  /** Each of these four settles when its outcome has been reported. Give them to the buttons as they are. */
+  /**
+   * Each of these four settles when its outcome has been reported. Give them to the buttons as they are. While Share,
+   * Decline or Cancel is running, or has succeeded, a call of any of the three does nothing and settles at once.
+   */
   handleShare: () => Promise<void>
   handleConfirmDecline: () => Promise<void>
   handleCancel: () => Promise<void>
   handleRetryAfterStateError: () => Promise<void>
+  /** Closes an open confirmation. Opens a closed one, unless Share, Decline or Cancel is running or has succeeded. */
   handleToggleDeclineConfirmation: () => void
   handleShowShareBlockedDetails: () => void
   handleHideShareBlockedDetails: () => void

@@ -5,7 +5,7 @@ import {
 } from '@credo-ts/anoncreds'
 import { ClaimFormat, DifPexInputDescriptorToCredentials, SubmissionEntryCredential } from '@credo-ts/core'
 import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
-import { MutableRefObject, useCallback, useState } from 'react'
+import { MutableRefObject, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../../container-api'
@@ -129,6 +129,11 @@ type ResponseArgs = Pick<
   releaseReport: () => void
 }
 
+type GuardedArgs = ResponseArgs & {
+  /** Set at the press of Share, Decline or Cancel, and cleared when that press ends without a success. */
+  isResponding: MutableRefObject<boolean>
+}
+
 const useShare = ({
   proofId,
   proof,
@@ -142,20 +147,23 @@ const useShare = ({
   onShared,
   onFailed,
   abandonQuestion,
-}: ResponseArgs) => {
+  isResponding,
+}: GuardedArgs) => {
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const [isSendingViewVisible, setSendingViewVisible] = useState(false)
   const { getRequestFormatData, acceptRequest, deleteConnection } = services
 
   const handleShare = useCallback(async () => {
-    if (!proof) {
+    if (!proof || isResponding.current) {
       return
     }
+    isResponding.current = true
 
     let format: ReturnType<typeof getShare>['format']
     try {
       if (!checkNetwork()) {
+        isResponding.current = false
         return
       }
 
@@ -170,6 +178,7 @@ const useShare = ({
       await acceptRequest(proof.id, share.proofFormats)
       format = share.format
     } catch (thrown) {
+      isResponding.current = false
       setSendingViewVisible(false)
       const error = toBifoldError(thrown, t('Error.Title1027'), t('Error.Message1027'), 1027)
       onFailed({ operation: 'share', error })
@@ -193,11 +202,23 @@ const useShare = ({
     onShared,
     onFailed,
     abandonQuestion,
+    isResponding,
     logger,
     t,
   ])
 
   return { isSendingViewVisible, handleShare }
+}
+
+const useDeclineConfirmation = (isResponding: MutableRefObject<boolean>) => {
+  const [isDeclineConfirmationVisible, setDeclineConfirmationVisible] = useState(false)
+  // Set from what the pressed view showed, so a press handled after the confirmation has closed can't open it again.
+  const handleToggleDeclineConfirmation = useCallback(
+    () => setDeclineConfirmationVisible(!isDeclineConfirmationVisible && !isResponding.current),
+    [isDeclineConfirmationVisible, isResponding]
+  )
+
+  return { isDeclineConfirmationVisible, setDeclineConfirmationVisible, handleToggleDeclineConfirmation }
 }
 
 const useDecline = ({
@@ -212,19 +233,20 @@ const useDecline = ({
   isLocalExit,
   holdReport,
   releaseReport,
-}: ResponseArgs) => {
+  isResponding,
+}: GuardedArgs) => {
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
-  const [isDeclineConfirmationVisible, setDeclineConfirmationVisible] = useState(false)
+  const { isDeclineConfirmationVisible, setDeclineConfirmationVisible, handleToggleDeclineConfirmation } =
+    useDeclineConfirmation(isResponding)
   const { findConnection, sendProblemReport, declineRequest, deleteConnection } = services
 
-  const handleToggleDeclineConfirmation = useCallback(() => setDeclineConfirmationVisible((visible) => !visible), [])
-
   const handleConfirmDecline = useCallback(async () => {
-    if (!proof) {
+    if (!proof || isResponding.current) {
       return
     }
 
+    isResponding.current = true
     isLocalExit.current = true
     abandonQuestion()
     holdReport()
@@ -232,6 +254,7 @@ const useDecline = ({
     try {
       await declineRequest(proof.id)
     } catch (thrown) {
+      isResponding.current = false
       releaseReport()
       // Closed before the failure is reported: iOS shows no second modal over one that is open.
       setDeclineConfirmationVisible(false)
@@ -251,7 +274,8 @@ const useDecline = ({
       deleteOneTimeConnection(proof.connectionId, goalCode, deleteConnection, logger)
     )
 
-    handleToggleDeclineConfirmation()
+    // Set, not toggled: Cancel on the loading view declines with the confirmation closed.
+    setDeclineConfirmationVisible(false)
     onDeclined(toProofRequestResult(proofId, proof, contactName))
   }, [
     proofId,
@@ -262,13 +286,14 @@ const useDecline = ({
     sendProblemReport,
     declineRequest,
     deleteConnection,
-    handleToggleDeclineConfirmation,
     onDeclined,
     onFailed,
     abandonQuestion,
     isLocalExit,
     holdReport,
     releaseReport,
+    isResponding,
+    setDeclineConfirmationVisible,
     logger,
     t,
   ])
@@ -288,17 +313,19 @@ const useCancel = ({
   isLocalExit,
   holdReport,
   releaseReport,
-}: ResponseArgs) => {
+  isResponding,
+}: GuardedArgs) => {
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const [isCancelledViewVisible, setCancelledViewVisible] = useState(false)
   const { sendProblemReport, declineRequest, deleteConnection } = services
 
   const handleCancel = useCallback(async () => {
-    if (!proof) {
+    if (!proof || isResponding.current) {
       return
     }
 
+    isResponding.current = true
     isLocalExit.current = true
     abandonQuestion()
     setCancelledViewVisible((visible) => !visible)
@@ -309,6 +336,7 @@ const useCancel = ({
     try {
       await declineRequest(proof.id)
     } catch (thrown) {
+      isResponding.current = false
       releaseReport()
       // Closed before the failure is reported, as the decline confirmation is.
       setCancelledViewVisible(false)
@@ -333,6 +361,7 @@ const useCancel = ({
     isLocalExit,
     holdReport,
     releaseReport,
+    isResponding,
     logger,
     t,
   ])
@@ -340,8 +369,10 @@ const useCancel = ({
   return { isCancelledViewVisible, handleCancel }
 }
 
-export const useProofRequestResponses = (args: ResponseArgs) => ({
-  ...useShare(args),
-  ...useDecline(args),
-  ...useCancel(args),
-})
+export const useProofRequestResponses = (args: ResponseArgs) => {
+  // One for the three, and a ref: two presses can come before a render.
+  const isResponding = useRef(false)
+  const guarded = { ...args, isResponding }
+
+  return { ...useShare(guarded), ...useDecline(guarded), ...useCancel(guarded) }
+}

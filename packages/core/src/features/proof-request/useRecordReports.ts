@@ -12,7 +12,8 @@ export const toProofRequestResult = (
   contactName: string
 ): ProofRequestResult => ({ proofId, connectionId: proof?.connectionId, contactName: contactName || undefined })
 
-// A count, as a decline and a cancel can overlap. State, so a release reruns the reports it held back.
+// A count: the ended report keeps its hold while a later decline or cancel takes and releases its own. State, so a
+// release reruns the reports it held back.
 export const useReportHold = () => {
   const [holds, setHolds] = useState(0)
   const holdReport = useCallback(() => setHolds((count) => count + 1), [])
@@ -53,6 +54,14 @@ export const useMissingRecordReport = ({ proofId, proof, isListLoading, isHeld, 
   }, [proof, proofId, isListLoading, isHeld, t, onFailed])
 }
 
+// The request was answered or has ended, so there is nothing to try again.
+const statesWithoutStateError = [
+  DidCommProofState.PresentationSent,
+  DidCommProofState.Done,
+  DidCommProofState.Declined,
+  DidCommProofState.Abandoned,
+]
+
 export const useStateError = (
   proof: DidCommProofExchangeRecord | undefined,
   isLocalExit: MutableRefObject<boolean>
@@ -70,7 +79,7 @@ export const useStateError = (
       isLocalExit.current = false
       return
     }
-    if (proof.state !== DidCommProofState.Declined && proof.state !== DidCommProofState.Abandoned) {
+    if (!statesWithoutStateError.includes(proof.state)) {
       setStateErrorVisible(true)
     }
   }, [proof, isLocalExit])

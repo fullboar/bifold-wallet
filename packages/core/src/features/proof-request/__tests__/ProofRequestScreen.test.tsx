@@ -14,6 +14,11 @@ import { ProofRequestCard, ProofRequestViewModel, useProofRequestViewModel } fro
 
 jest.mock('../useProofRequestViewModel', () => ({ useProofRequestViewModel: jest.fn() }))
 
+// The preset's mock drops a hidden modal's children, which iOS keeps until it is dismissed.
+jest.unmock('react-native/Libraries/Modal/Modal')
+// Loaded now, as `resetAllMocks` empties the mock its host component is made from.
+require('react-native/Libraries/Modal/Modal')
+
 const mockCard = jest.fn()
 jest.mock('../../../components/misc/CredentialCardGen', () => ({
   __esModule: true,
@@ -340,6 +345,18 @@ describe('ProofRequestScreen', () => {
     await press(tree, key)
 
     expect(calledHandlers()).toEqual([`${handler} x1`])
+  })
+
+  test('the confirmation still on screen after it has closed calls nothing', async () => {
+    given({ isDeclineConfirmationVisible: true })
+    const tree = render(screen())
+    given({ isDeclineConfirmationVisible: false })
+    tree.rerender(screen())
+
+    await press(tree, 'CancelDeclineButton')
+    await press(tree, 'Close')
+
+    expect(calledHandlers()).toEqual([])
   })
 
   test.each([false, true])('says the user cannot respond only when Share is blocked: %s', (isShareBlocked) => {

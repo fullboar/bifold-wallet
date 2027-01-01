@@ -219,7 +219,7 @@ describe('a proof request in the delivery stack', () => {
     {
       name: 'a failed "Try again" on a request that has moved on',
       fail: async (tree: RenderAPI) => {
-        await act(async () => records.set(proofRecord(DidCommProofState.PresentationSent)))
+        await act(async () => records.set(proofRecord(DidCommProofState.PresentationReceived)))
         await settle(1_000)
         await press(tree, 'Global.TryAgain')
       },
