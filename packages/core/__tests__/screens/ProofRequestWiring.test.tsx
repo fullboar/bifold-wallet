@@ -341,7 +341,7 @@ describe('what the proof request screen is wired to', () => {
       getCredentialsForRequest.mockReset()
     })
 
-    // The first lookup waits for its format data, so its two credential queries come after the newer lookup's two.
+    // The first lookup waits for its format data, so a newer one that answers gets the first two queued matches.
     const startBoth = async (newer: 'answers' | 'waits') => {
       const first = deferred<object>()
       holding([])
