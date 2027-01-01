@@ -3,7 +3,7 @@ import { BrandingOverlay } from '@bifold/oca'
 import { Attribute, CredentialOverlay, Field, OCABundleResolverType } from '@bifold/oca/build/legacy'
 import { DidCommCredentialExchangeRecord, DidCommCredentialPreviewAttributeOptions } from '@credo-ts/didcomm'
 import { TFunction } from 'i18next'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../../container-api'
@@ -104,7 +104,8 @@ export type CredentialOfferViewModel = {
 
 type Overlay = CredentialOverlay<BrandingOverlay> & { presentationFields: Field[] }
 
-type Preparation = { inputs: object; status: 'worked' | 'failed'; thrown?: unknown }
+// `muted`: failed while an accept or decline was running, so it is never reported.
+type Preparation = { inputs: object; status: 'worked' | 'failed' | 'muted'; thrown?: unknown }
 
 // Per record object and language. Each result renders again, so functions rebuilt on every render never settle.
 const MAX_RUNS = 5
@@ -240,29 +241,33 @@ const isRunDue = (preparation: Preparation | undefined, count: RunCount, inputs:
   preparation?.inputs !== inputs && Boolean(offerToRun(count, inputs))
 
 // The end of the newest run to finish, and whether one is under way.
-const useNewestRun = () => {
+const useNewestRun = (busy: RefObject<boolean>) => {
   const [preparation, setPreparation] = useState<Preparation>()
   // A boolean, as setting it again for a newer run must not render again.
   const [isRunning, setRunning] = useState(false)
   // Not a cleanup: a record that stops being a valid offer starts no run, and the pending one must still end loading.
   const latestRun = useRef(0)
 
-  const startRun = useCallback((inputs: object) => {
-    latestRun.current += 1
-    const run = latestRun.current
-    setRunning(true)
+  const startRun = useCallback(
+    (inputs: object) => {
+      latestRun.current += 1
+      const run = latestRun.current
+      setRunning(true)
 
-    // Returns whether the run was still the newest, and so was recorded.
-    return (status: Preparation['status'], thrown?: unknown) => {
-      const isNewest = run === latestRun.current
-      if (isNewest) {
-        setPreparation({ inputs, status, thrown })
-        setRunning(false)
+      // Returns whether the run was still the newest, and so was recorded.
+      return (end: 'worked' | 'failed', thrown?: unknown) => {
+        const isNewest = run === latestRun.current
+        if (isNewest) {
+          const status = end === 'failed' && busy.current ? 'muted' : end
+          setPreparation({ inputs, status, thrown })
+          setRunning(false)
+        }
+
+        return isNewest
       }
-
-      return isNewest
-    }
-  }, [])
+    },
+    [busy]
+  )
 
   return { preparation, isRunning, startRun }
 }
@@ -278,9 +283,10 @@ const prepareOffer = async (
 const usePreparedOffer = (
   credential: DidCommCredentialExchangeRecord | undefined,
   services: CredentialOfferServices,
-  logger: BifoldLogger
+  logger: BifoldLogger,
+  busy: RefObject<boolean>
 ) => {
-  const { preparation, isRunning, startRun } = useNewestRun()
+  const { preparation, isRunning, startRun } = useNewestRun(busy)
   const [overlay, setOverlay] = useState<Overlay>({ presentationFields: [] })
   const inputs = useRunInputs(credential, services, logger)
   const spent = useRef<RunCount>({ runs: 0 })
@@ -320,7 +326,7 @@ const usePreparedOffer = (
 const toLoadError = (thrown: unknown, t: TFunction) =>
   toBifoldError(
     // Preparing handles the offer's values, so a thrown message stays out of the error.
-    thrown instanceof BifoldError ? thrown : errorName(thrown),
+    thrown instanceof BifoldError ? thrown : errorName(thrown) || 'Error',
     t('Error.Title1051'),
     t('Error.Message1051'),
     1051
@@ -392,9 +398,9 @@ const useLoadFailureReport = (
   {
     hasRecord,
     isLoading,
-    isBusy,
+    isDeclining,
     isConfirmationOpen,
-  }: { hasRecord: boolean; isLoading: boolean; isBusy: boolean; isConfirmationOpen: boolean }
+  }: { hasRecord: boolean; isLoading: boolean; isDeclining: boolean; isConfirmationOpen: boolean }
 ) => {
   const { t } = useTranslation()
   const seen = useRef<Preparation | undefined>(undefined)
@@ -403,8 +409,8 @@ const useLoadFailureReport = (
     hasRecord,
     isLoading,
   })
-  // While loading, a newer run is due and reports for itself.
-  const isReportable = hasRecord && !isBusy && !isLoading
+  // While loading, a newer run is due and reports for itself. `isDeclining` catches a press since the run ended.
+  const isReportable = hasRecord && !isDeclining && !isLoading
 
   useEffect(() => {
     // Looked at once: a failure during an accept or decline is not reported after it.
@@ -543,7 +549,14 @@ export const useCredentialOfferViewModel = (args: CredentialOfferViewModelArgs):
   const { loading: isListLoading } = useCredentials()
   const goalCode = useGoalCode(credential?.connectionId, services.findGoalCode)
 
-  const { isLoading: isPreparing, preparation, overlay, ...prepared } = usePreparedOffer(credential, services, logger)
+  // Whether an accept or decline was running at the last render.
+  const busy = useRef(false)
+  const {
+    isLoading: isPreparing,
+    preparation,
+    overlay,
+    ...prepared
+  } = usePreparedOffer(credential, services, logger, busy)
   const isPrepared = Boolean(credential) && prepared.isPrepared
   const contactName = useCredentialConnectionLabel(credential, overlay)
 
@@ -557,11 +570,14 @@ export const useCredentialOfferViewModel = (args: CredentialOfferViewModelArgs):
   const accept = useAcceptOffer(args, credential, isPrepared, describeOffer)
   const { isDeclineHeld, ...decline } = useDeclineOffer(args, credential, describeOffer, logger)
   const isBusy = accept.isAcceptViewVisible || isDeclineHeld
+  useLayoutEffect(() => {
+    busy.current = isBusy
+  }, [isBusy])
   useMissingRecordReport(args, credential, isListLoading, isBusy)
   const { releaseHeld, dropHeld } = useLoadFailureReport(args.onFailed, preparation, {
     hasRecord: Boolean(credential),
     isLoading: isPreparing,
-    isBusy,
+    isDeclining: isDeclineHeld,
     isConfirmationOpen: decline.isDeclineConfirmationVisible,
   })
 

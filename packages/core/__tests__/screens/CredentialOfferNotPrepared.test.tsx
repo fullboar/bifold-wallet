@@ -91,6 +91,7 @@ describe('the credential offer screen with an offer that cannot be prepared', ()
 
     expect(tree.queryByText('Error.Title1051')).toBeNull()
     expect(tree.queryByTestId('offer-card')).toBeNull()
+    expect(tree.queryByTestId(testIdWithKey('RecordLoading'))).toBeNull()
     expect(tree.queryByTestId(testIdWithKey('HeaderText'))).toBeTruthy()
     expect(button(tree, 'AcceptCredentialOffer').props.accessibilityState.disabled).toBe(true)
     expect(button(tree, 'DeclineCredentialOffer').props.accessibilityState?.disabled).toBeFalsy()
@@ -129,6 +130,7 @@ describe('the credential offer screen with an offer that cannot be prepared', ()
 
     const tree = await mount()
 
+    expect(tree.queryByTestId(testIdWithKey('RecordLoading'))).not.toBeNull()
     expect(tree.queryByTestId('offer-card')).toBeNull()
     expect(button(tree, 'AcceptCredentialOffer').props.accessibilityState.disabled).toBe(true)
     expect(errors.errors).toEqual([])

@@ -187,6 +187,17 @@ describe('useCredentialOfferViewModel, preparing the offer', () => {
       })
     })
 
+    test('that throws an error of an anonymous class still has a technical message', async () => {
+      class Anonymous extends Error {}
+      // The test transform names every class, so the name is taken away by hand.
+      Object.defineProperty(Anonymous, 'name', { value: '' })
+      services.getOfferFormatData.mockRejectedValue(new Anonymous('private detail'))
+
+      await mount()
+
+      expect(onFailed.mock.calls[0][0].error.message).toBe('Error')
+    })
+
     test('that throws a BifoldError is reported as that same error', async () => {
       const thrown = new BifoldError('title', 'description', 'message', 9999)
       services.getOfferFormatData.mockRejectedValue(thrown)
@@ -461,6 +472,62 @@ describe('useCredentialOfferViewModel, preparing the offer', () => {
       expect(logger.error.mock.calls).toEqual([
         ['Failed to prepare the credential offer for display', { errorName: 'Error' }],
       ])
+    })
+
+    test.each([
+      { service: 'acceptOffer', handler: 'handleAccept', report: ['accept', 1024], first: 'preparing' },
+      { service: 'acceptOffer', handler: 'handleAccept', report: ['accept', 1024], first: 'operation' },
+      { service: 'declineOffer', handler: 'handleConfirmDecline', report: ['decline', 1025], first: 'preparing' },
+      { service: 'declineOffer', handler: 'handleConfirmDecline', report: ['decline', 1025], first: 'operation' },
+    ] as const)(
+      'is only logged when it fails in one batch with $service, the $first failing first',
+      async ({ service, handler, report, first }) => {
+        const call = deferred()
+        services[service].mockReturnValue(call.promise)
+        const hook = await mount()
+        const [running] = await start(hook.result.current[handler])
+        const preparing = deferred<unknown>()
+        services.getOfferFormatData.mockReturnValueOnce(preparing.promise)
+        await newRecord(hook)
+        const ends = first === 'preparing' ? [preparing, call] : [call, preparing]
+
+        await act(async () => {
+          for (const end of ends) {
+            end.reject(new TypeError('private detail'))
+            // Lets one rejection reach the hook before the other, with no render between them.
+            await new Promise((resolve) => setImmediate(resolve))
+          }
+          await running
+        })
+
+        expect(reports()).toEqual([report])
+
+        failPreparing()
+        await newRecord(hook)
+        expect(reports()).toEqual([report, notPrepared])
+      }
+    )
+
+    test('is only logged when it fails in the batch that starts a decline', async () => {
+      const preparing = deferred<unknown>()
+      const declining = deferred()
+      services.getOfferFormatData.mockReturnValue(preparing.promise)
+      services.declineOffer.mockReturnValue(declining.promise)
+      const hook = await mount()
+      let running!: Promise<void>
+
+      await act(async () => {
+        running = hook.result.current.handleConfirmDecline()
+        preparing.reject(new Error('failed'))
+        await new Promise((resolve) => setImmediate(resolve))
+      })
+      expect(reports()).toEqual([])
+      await act(async () => {
+        declining.reject(new Error('failed'))
+        await running
+      })
+
+      expect(reports()).toEqual([['decline', 1025]])
     })
 
     test('is not reported after an accept that worked', async () => {
