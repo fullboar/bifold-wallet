@@ -108,19 +108,16 @@ describe('getChosenCredentialIds', () => {
     {
       name: 'takes the first alternative of each item in grouped order',
       items: [item('c', { altCredentials: ['c', 'd'] }), item('a', { altCredentials: ['a', 'b'] })],
-      selected: [],
       expected: ['c', 'a'],
     },
     {
       name: 'lists a shared first alternative once',
       items: [item('a', { altCredentials: ['a'] }), item('b', { altCredentials: ['a', 'b'] })],
-      selected: [],
       expected: ['a'],
     },
     {
       name: 'takes the first alternative, not the item id',
       items: [item('b', { altCredentials: ['a', 'b'] })],
-      selected: [],
       expected: ['a'],
     },
     {
@@ -131,24 +128,16 @@ describe('getChosenCredentialIds', () => {
         item('c', { altCredentials: [''] }),
         item('d', { altCredentials: ['d'] }),
       ],
-      selected: [],
       expected: ['d'],
     },
     {
       name: 'takes the name of a credential that is not held',
       items: [item('Passport', { altCredentials: ['Passport'] })],
-      selected: [],
       expected: ['Passport'],
     },
-    { name: 'is empty with no items', items: [], selected: [], expected: [] },
-    {
-      name: 'returns a selection as it is, even ids that match no item',
-      items: [item('a', { altCredentials: ['a', 'b'] })],
-      selected: ['z', 'b'],
-      expected: ['z', 'b'],
-    },
-  ])('$name', ({ items, selected, expected }) => {
-    expect(getChosenCredentialIds(items, selected)).toEqual(expected)
+    { name: 'is empty with no items', items: [], expected: [] },
+  ])('$name', ({ items, expected }) => {
+    expect(getChosenCredentialIds(items)).toEqual(expected)
   })
 })
 
@@ -672,8 +661,8 @@ describe('a presentation exchange request, from matches to blockers', () => {
     })
   )
 
-  const followThrough = (matches: AnonCredsCredentialsForProofRequest, selected: string[]) => {
-    const ids = getChosenCredentialIds(grouped, selected)
+  const followThrough = (matches: AnonCredsCredentialsForProofRequest) => {
+    const ids = getChosenCredentialIds(grouped)
     const chosen = getChosenMatches(matches, ids)
     const active = getActiveCredentials(grouped, ids)
     const owned = getCredentialsByOwnership(active, wallet)
@@ -697,29 +686,19 @@ describe('a presentation exchange request, from matches to blockers', () => {
     {
       name: 'the default choice can be shared',
       matches: retrieved,
-      selected: [],
       id: w3cId,
       errors: {},
       blocked: false,
     },
     {
-      name: 'the other choice fails the predicate',
-      matches: retrieved,
-      selected: [otherW3cId],
-      id: otherW3cId,
-      errors: { hasSatisfiedPredicateError: true },
-      blocked: true,
-    },
-    {
       name: 'an input descriptor with no match is reported as missing',
       matches: { ...retrieved, attributes: { ...retrieved.attributes, passport: [] } },
-      selected: [],
       id: w3cId,
       errors: { hasCredentialError: true },
       blocked: true,
     },
-  ])('$name', ({ matches, selected, id, errors, blocked }) => {
-    expect(followThrough(matches, selected)).toEqual({
+  ])('$name', ({ matches, id, errors, blocked }) => {
+    expect(followThrough(matches)).toEqual({
       ids: [id],
       active: [id],
       held: [id],

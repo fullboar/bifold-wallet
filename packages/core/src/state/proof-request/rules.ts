@@ -37,22 +37,15 @@ export type ShareBlockers = {
   hasProofStateReceivedError: boolean
 }
 
-// An empty selection means the user has not picked, so default to one credential per item.
-export const getChosenCredentialIds = (
-  groupedProof: ProofCredentialItems[],
-  selectedCredentialIds: string[]
-): string[] => {
-  let credList: string[] = []
-  if (selectedCredentialIds.length > 0) {
-    credList = selectedCredentialIds
-  } else {
-    groupedProof.forEach((item) => {
-      const credId = item.altCredentials?.[0]
-      if (credId && !credList.includes(credId)) {
-        credList.push(credId)
-      }
-    })
-  }
+// The default list: the first credential each card offers.
+export const getChosenCredentialIds = (groupedProof: ProofCredentialItems[]): string[] => {
+  const credList: string[] = []
+  groupedProof.forEach((item) => {
+    const credId = item.altCredentials?.[0]
+    if (credId && !credList.includes(credId)) {
+      credList.push(credId)
+    }
+  })
   return credList
 }
 
@@ -114,6 +107,7 @@ export type RequestUnit = {
   credentialIds: (string | undefined)[]
   /** The only credentials that can be chosen. */
   candidates: string[]
+  isChosen: boolean
   descriptorId: string | undefined
   recordId: string | undefined
 }
@@ -176,6 +170,7 @@ const assignUnit = (
     itemIds: items.map((item) => item.id),
     credentialIds: items.map((item) => (pick && hasMatch(item.matches, pick) ? pick : getDefault(item.matches))),
     candidates,
+    isChosen: chosen !== undefined,
     descriptorId,
     recordId: recordIds && pick,
   }
@@ -186,22 +181,21 @@ const getUnitCredentialIds = (units: RequestUnit[]): string[] =>
 
 /** Gives each requested item the one credential it is sent from. Defaults never look at the choices. */
 export const assignCredentials = (data: CredentialDataForProof, choices: CredentialChoices) => {
-  const defaultIds = getChosenCredentialIds(data.groupedProof, [])
+  const defaultIds = getChosenCredentialIds(data.groupedProof)
   const groups = groupRequestItems(data)
-  const assign = (chosen: CredentialChoices) =>
-    groups.map((items) => assignUnit(items, data.descriptorMetadata, defaultIds, chosen))
-  const units = assign(choices)
+  const units = groups.map((items) => assignUnit(items, data.descriptorMetadata, defaultIds, choices))
   const assignedIds = getUnitCredentialIds(units)
-  const defaultAssignedIds = getUnitCredentialIds(assign({}))
-  const matchedIds = groups.flat().flatMap((item) => item.matches.map((match) => match.credentialId))
+  const getMatchedIds = (items: RequestItem[]) =>
+    items.flatMap((item) => item.matches.map((match) => match.credentialId))
+  const matchedIds = getMatchedIds(groups.flat())
+  const replacedIds = new Set(getMatchedIds(groups.filter((_, index) => units[index].isChosen).flat()))
 
   return {
     units,
     byItem: new Map(units.flatMap((unit) => unit.itemIds.map((id, index) => [id, unit.credentialIds[index]] as const))),
     // A card for items the wallet has no match for is no match itself, and stays.
     shownIds: [...assignedIds, ...defaultIds.filter((id) => !matchedIds.includes(id))],
-    // Also the defaults that no choice has replaced.
-    checkedIds: [...assignedIds, ...defaultIds.filter((id) => !defaultAssignedIds.includes(id))],
+    checkedIds: [...new Set([...assignedIds, ...defaultIds.filter((id) => !replacedIds.has(id))])],
   }
 }
 

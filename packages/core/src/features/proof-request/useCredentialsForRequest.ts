@@ -58,7 +58,6 @@ const deriveShown = (shown: ShownResult | undefined, choices: CredentialChoices)
     activeCredentials,
     heldCredentials: userCredentials,
     missingCredentials,
-    // Uses the full cards, not the narrowed ones.
     hasRevocationOffense: hasRevocationOffense(
       fullCredentials,
       checkedIds,
