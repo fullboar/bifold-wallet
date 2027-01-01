@@ -1049,5 +1049,55 @@ describe('what the proof request screen is wired to', () => {
       expect(replies).toStrictEqual([{ status: 'cancelled' }])
       drawn.mockRestore()
     })
+
+    test('a question opened between the return of focus and the passive effects keeps its choice', async () => {
+      const drawn = jest.spyOn(ProofRequestScreenModule, 'default')
+      const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+      let redraw!: () => void
+      let onCommit = () => {}
+      const Host = () => {
+        const [, setDrawn] = React.useState(0)
+        redraw = () => setDrawn((count) => count + 1)
+        React.useLayoutEffect(() => onCommit())
+        return element()
+      }
+      const tree = render(<Host />)
+      await settle()
+      const ask = drawn.mock.lastCall![0].onChooseCredential!
+      isFocused = false
+      tree.rerender(<Host />)
+      await settle()
+      const replies: unknown[] = []
+
+      // Outside act, React leaves passive effects for a later task, so a microtask from the commit runs first.
+      const wasActEnvironment = environment.IS_REACT_ACT_ENVIRONMENT
+      environment.IS_REACT_ACT_ENVIRONMENT = false
+      await new Promise<void>((asked) => {
+        onCommit = () => {
+          onCommit = () => {}
+          Promise.resolve().then(() => {
+            ask({
+              proofId,
+              selectedCredentialId: library.credentialId,
+              alternativeCredentialIds: [library.credentialId, second.credentialId],
+            }).then((reply) => replies.push(reply))
+            asked()
+          })
+        }
+        isFocused = true
+        redraw()
+      })
+      environment.IS_REACT_ACT_ENVIRONMENT = wasActEnvironment
+      // React runs any pending passive effects before it renders again.
+      tree.rerender(<Host />)
+      await settle()
+      await answer(
+        lodash.last(jest.mocked(propParentNavigate()).mock.calls as any[])[1].params.onCredChange,
+        second.credentialId
+      )
+
+      expect(replies).toStrictEqual([{ status: 'chosen', credentialId: second.credentialId }])
+      drawn.mockRestore()
+    })
   })
 })

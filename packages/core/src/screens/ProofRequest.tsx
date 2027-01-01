@@ -3,7 +3,7 @@ import { DidCommRequestPresentationV1Message } from '@credo-ts/anoncreds'
 import { CredoError } from '@credo-ts/core'
 import { DidCommRequestPresentationV2Message } from '@credo-ts/didcomm'
 import { useIsFocused } from '@react-navigation/native'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DeviceEventEmitter } from 'react-native'
 
 import { EventTypes } from '../constants'
@@ -377,7 +377,8 @@ const usePickerQuestion = (
   const { openQuestion, settle } = useOpenPickerQuestion()
   const isFocused = useIsFocused()
 
-  useEffect(() => {
+  // Layout, so it finishes during the commit, before another press can open a question.
+  useLayoutEffect(() => {
     if (isFocused) {
       settle({ status: 'cancelled' })
     }
