@@ -8,8 +8,9 @@ import { errorName } from './failure'
 export type FindGoalCode = (outOfBandId: string) => Promise<string | undefined>
 
 /**
- * The goal code of the invitation behind a connection. `undefined` until the first lookup settles, without an
- * invitation, or after a failed lookup. While another lookup is pending it keeps the previous result.
+ * The goal code of the invitation behind a connection. `undefined` if there is none, none yet, or the lookup failed.
+ * It can be an earlier connection's: the last result stays while a new lookup is pending, and an older lookup that
+ * settles late still sets it, even after the connection has gone.
  */
 export const useGoalCode = (connectionId: string | undefined, findGoalCode: FindGoalCode): string | undefined => {
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
@@ -22,7 +23,7 @@ export const useGoalCode = (connectionId: string | undefined, findGoalCode: Find
       return
     }
 
-    // Nothing cancels an older lookup, as in `useOutOfBandById`: whichever settles last wins.
+    // An older lookup isn't cancelled, to match `useOutOfBandById`.
     findGoalCode(outOfBandId)
       .then(setGoalCode)
       .catch((error) => {
