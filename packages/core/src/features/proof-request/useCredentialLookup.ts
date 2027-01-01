@@ -17,11 +17,11 @@ const logReplacedFailure = (
   result: LookupResult | undefined,
   handledFailures: WeakSet<LookupResult>,
   logger: BifoldLogger,
-  logPrefix: string
+  logTag: string
 ) => {
   if (result?.isFailed && !handledFailures.has(result)) {
     handledFailures.add(result)
-    logger.warn(`${logPrefix} Ignored a failed credential lookup that a newer one replaced`, {
+    logger.warn(`${logTag} Ignored a failed credential lookup that a newer one replaced`, {
       errorName: errorName(result.thrown),
     })
   }
@@ -32,7 +32,7 @@ type UseLookupArgs = {
   selectedIds: string[]
   getCredentialsForRequest: ProofRequestServices['getCredentialsForRequest']
   onFailed: (failure: Failure<'load'>) => void
-  logPrefix: string
+  logTag: string
 }
 
 export const useCredentialLookup = ({
@@ -40,7 +40,7 @@ export const useCredentialLookup = ({
   selectedIds,
   getCredentialsForRequest,
   onFailed,
-  logPrefix,
+  logTag,
 }: UseLookupArgs) => {
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
@@ -69,7 +69,7 @@ export const useCredentialLookup = ({
     const showResult = async () => {
       const result = await lookup
       if (lookup !== latestLookup.current) {
-        logReplacedFailure(result, reportedFailures.current, logger, logPrefix)
+        logReplacedFailure(result, reportedFailures.current, logger, logTag)
         return
       }
       setLoading(false)
@@ -89,7 +89,7 @@ export const useCredentialLookup = ({
     }
 
     showResult()
-  }, [lookup, selectedIds, t, logger, logPrefix])
+  }, [lookup, selectedIds, t, logger, logTag])
 
   return { isLoading, shown, isFinished: finishedLookup === lookup }
 }

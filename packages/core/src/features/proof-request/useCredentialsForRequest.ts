@@ -82,6 +82,8 @@ type UseCredentialsForRequestArgs = {
   askQuestion: AskQuestion
 }
 
+const logTag = '[ProofRequest]'
+
 export const useCredentialsForRequest = ({
   proofId,
   proof,
@@ -92,13 +94,7 @@ export const useCredentialsForRequest = ({
 }: UseCredentialsForRequestArgs) => {
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const { selectedIds, setSelectedIds, unlessFinished } = useSelection(proof)
-  const { isLoading, shown } = useCredentialLookup({
-    proof,
-    selectedIds,
-    getCredentialsForRequest,
-    onFailed,
-    logPrefix: '[ProofRequest]',
-  })
+  const { isLoading, shown } = useCredentialLookup({ proof, selectedIds, getCredentialsForRequest, onFailed, logTag })
   const current = useMemo(() => deriveShown(shown), [shown])
 
   const chooseCredential = useCallback(

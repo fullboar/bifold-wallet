@@ -62,7 +62,7 @@ export const useCredentialPickerViewModel = ({
     selectedIds: NO_SELECTION,
     getCredentialsForRequest: services.getCredentialsForRequest,
     onFailed,
-    logPrefix: '[CredentialPicker]',
+    logTag: '[CredentialPicker]',
   })
   const isWaitingForAnswer = proof?.state === DidCommProofState.RequestReceived
   // Until this render's lookup has finished: a record that has just arrived must not look empty for one render.
