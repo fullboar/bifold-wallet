@@ -69,6 +69,8 @@ export const useCredentialOfferViewModel = (args: CredentialOfferViewModelArgs) 
 
 The example is cut down. [`feature-actions.md`](feature-actions.md#credential-offer) has the full list of actions.
 
+**One mounting handles one record.** To show another record, mount the feature again. Each default View does this with a `key` of its id, so every proof request, offer, picker and new invitation starts with a fresh screen. Give a component of your own that calls a ViewModel a `key` of the id too.
+
 ## Replacing the view
 
 An app that wants its own screen calls the ViewModel from its own component. An app that wants the default passes callbacks to the default View. Both use the same logic, and both wire the callbacks to their own navigation.
@@ -137,6 +139,7 @@ Review has to catch:
 
 - [ ] The ViewModel has no JSX, styles or theme values, and the View has no agent or service calls.
 - [ ] The ViewModel imports nothing from a navigation library and no route names.
+- [ ] The View keys its content by the record id: one mounting handles one record.
 - [ ] Everything the ViewModel depends on is in its arguments, apart from the logger, translations and records read through `@bifold/react-hooks`. No new registry entry was added. `yarn lint` rejects an unlisted lookup and CI rejects an added exception line; check by eye for a new token.
 - [ ] Each callback that reports an outcome fires once, when its result is final. One that can fire again, such as a question or a failed attempt, says so.
 - [ ] Writes to app-owned state go through a callback, and a failure is shown to the user once.
