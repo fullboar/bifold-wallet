@@ -1054,6 +1054,19 @@ describe('useCredentialOfferViewModel', () => {
     const bundleWith = (value: string) => ({ presentationFields: [{ name: 'given_name', value }] })
     const preparingFailed = ['Failed to prepare the credential offer for display', { errorName: 'TypeError' }]
 
+    // Both runs are left pending at the bundle lookup.
+    const startTwoRuns = async () => {
+      const older = deferred<unknown>()
+      const newer = deferred<unknown>()
+      services.resolveOcaBundle.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+      const hook = await mount()
+      current = offer()
+      await update(hook)
+      expect(services.resolveOcaBundle).toHaveBeenCalledTimes(2)
+
+      return { hook, older, newer }
+    }
+
     test.each([
       ['a new record object', () => (current = offer()), ['en', 'en']],
       ['a new language', () => (mockLanguage = 'fr'), ['en', 'fr']],
@@ -1083,13 +1096,7 @@ describe('useCredentialOfferViewModel', () => {
     })
 
     test('stays loading until the newest run finishes', async () => {
-      const older = deferred<unknown>()
-      const newer = deferred<unknown>()
-      services.resolveOcaBundle.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
-      const hook = await mount()
-      current = offer()
-      await update(hook)
-      expect(services.resolveOcaBundle).toHaveBeenCalledTimes(2)
+      const { hook, older, newer } = await startTwoRuns()
 
       await act(async () => older.resolve(bundleWith('Older')))
 
@@ -1120,13 +1127,7 @@ describe('useCredentialOfferViewModel', () => {
     })
 
     test('an older run that fails while the newest is pending leaves it to finish', async () => {
-      const older = deferred<unknown>()
-      const newer = deferred<unknown>()
-      services.resolveOcaBundle.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
-      const hook = await mount()
-      current = offer()
-      await update(hook)
-      expect(services.resolveOcaBundle).toHaveBeenCalledTimes(2)
+      const { hook, older, newer } = await startTwoRuns()
 
       await act(async () => older.reject(new TypeError('private detail')))
 
@@ -1143,14 +1144,8 @@ describe('useCredentialOfferViewModel', () => {
     })
 
     test('an older run that succeeds after the newest one failed changes nothing', async () => {
-      const older = deferred<unknown>()
-      const newest = deferred<unknown>()
-      services.resolveOcaBundle.mockReturnValueOnce(older.promise).mockReturnValueOnce(newest.promise)
-      const hook = await mount()
-      current = offer()
-      await update(hook)
-      expect(services.resolveOcaBundle).toHaveBeenCalledTimes(2)
-      await act(async () => newest.reject(new TypeError('private detail')))
+      const { hook, older, newer } = await startTwoRuns()
+      await act(async () => newer.reject(new TypeError('private detail')))
       expect(logger.error.mock.calls).toEqual([preparingFailed])
 
       await act(async () => older.resolve(bundleWith('Older')))
