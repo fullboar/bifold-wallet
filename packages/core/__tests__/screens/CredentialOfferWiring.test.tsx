@@ -591,7 +591,7 @@ describe('what the credential offer screen is wired to', () => {
     expect(findInvitation).toHaveBeenCalledTimes(1)
   })
 
-  // The screen is told to keep its services stable, and `onFailed` is among the report effect's inputs.
+  // A new service function would prepare the offer again.
   test('gives the screen the same services and onFailed on every render', async () => {
     const tree = await mount()
     tree.rerender(element())
