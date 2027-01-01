@@ -2,7 +2,7 @@
 
 Read before building a new screen or feature in a package. New work uses MVVM. When editing existing code, follow the pattern in the file you're in; migrate to MVVM only when the issue asks for it.
 
-Reference implementation: [`features/credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/), with [`screens/CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx) as its old-screen wrapper. For a full flow, with services and outcomes, see [`features/credential-offer/`](../../packages/core/src/features/credential-offer/) and [`screens/CredentialOffer.tsx`](../../packages/core/src/screens/CredentialOffer.tsx). The proof request is another: [`features/proof-request/`](../../packages/core/src/features/proof-request/), with [`screens/ProofRequest.tsx`](../../packages/core/src/screens/ProofRequest.tsx).
+Reference implementation: [`features/credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/), with [`screens/CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx) as its old-screen wrapper. For a full flow, with services and outcomes, see [`features/credential-offer/`](../../packages/core/src/features/credential-offer/) and [`screens/CredentialOffer.tsx`](../../packages/core/src/screens/CredentialOffer.tsx). The proof request is another: [`features/proof-request/`](../../packages/core/src/features/proof-request/), with [`screens/ProofRequest.tsx`](../../packages/core/src/screens/ProofRequest.tsx). For a feature that answers another's question, see [`features/credential-picker/`](../../packages/core/src/features/credential-picker/), with [`screens/ProofChangeCredential.tsx`](../../packages/core/src/screens/ProofChangeCredential.tsx).
 
 ## Layout
 
@@ -44,7 +44,7 @@ Conclusions computed from state (`isExpired`, a phase, which notice to show) do 
 - **Ambient services are the exception.** A ViewModel may get the logger and translations from their hooks, and a View may get the theme from its hook. A View may also translate and announce its own fixed labels; text built from data comes from the ViewModel. Every feature needs these and none of them changes what the feature does, so passing them through every signature adds noise without adding information. A ViewModel may also read Credo records through the `@bifold/react-hooks` hooks that read them by id or as a list. That covers those hooks only: the agent, services and app state are still passed in. The list is these four. To add to it, change this guide. The logger's hook today is `useServices([TOKENS.UTIL_LOGGER])`, which lint allows anywhere.
 - **It never navigates.** It does not take `navigation` and does not import a route name. When something happens that the app may act on, it calls a callback: `onAccepted`, `onDeclined`, `onFailed`, `onOpenCredentialDetails`. See [`navigation.md`](navigation.md).
 - **It says when its result is final.** If the view shows progress before an operation finishes, the "accepted" callback fires when the operation has finished, not when the button was pressed.
-- **Where it needs an answer back, it asks and waits.** A step that returns a value into the feature, such as choosing a different credential, is a callback that returns a promise, not a navigation. The answer can be "cancelled", and it can arrive after the feature has finished; handle both.
+- **Where it needs an answer back, it asks and waits.** A step that returns a value into the feature, such as choosing a different credential, is a callback that returns a promise, not a navigation. The answer can be "cancelled", and it can arrive after the feature has finished; handle both. The feature that answers only reports what was chosen, and the app settles the promise. See [answering a question](#answering-a-question).
 - **It writes app-owned state through a callback.** If the feature changes a value the app owns, such as a "tour seen" flag, it takes the value as an argument and reports the change. It does not dispatch to a store the app may not have.
 - **It does not show its own failures if it reports them.** One layer presents a failure. See [`error-handling.md`](error-handling.md).
 - A view that draws another feature's view passes that feature's actions through under the same names.
@@ -74,6 +74,31 @@ The example is cut down. [`feature-actions.md`](feature-actions.md#credential-of
 An app that wants its own screen calls the ViewModel from its own component. An app that wants the default passes callbacks to the default View. Both use the same logic, and both wire the callbacks to their own navigation.
 
 A wallet can also replace the offer or proof screen and keep Bifold's connection view. See [replacing the offer or proof screen](feature-actions.md#connection).
+
+## Answering a question
+
+The asking feature takes a promise-returning callback. The answering feature takes the question's fields as arguments and reports a plain action, so it knows nothing about the promise. A wallet joins them, in a sheet or route of its own:
+
+```tsx
+const onChooseCredential = (request: ChooseCredentialRequest) =>
+  new Promise<ChooseCredentialReply>((resolve) => {
+    sheet.open({
+      content: (
+        <CredentialPickerScreen
+          {...request}
+          services={services}
+          onChosen={(credentialId) => {
+            resolve({ status: 'chosen', credentialId })
+            sheet.close()
+          }}
+          onFailed={showFailure}
+        />
+      ),
+      // A promise settles once, so this does nothing after a choice.
+      onClose: () => resolve({ status: 'cancelled' }),
+    })
+  })
+```
 
 ## Keeping the old screen working
 
@@ -106,6 +131,7 @@ Review has to catch:
 - **ViewModel:** `renderHook`, passing fakes for its services and callbacks. Cover every handler, every branch of each returned value, and every callback: when it fires and with what. No container, store provider or navigator is needed; if a test needs one, a dependency is being reached for, not passed in. For a ViewModel that reads records, mock the `@bifold/react-hooks` module; it needs no provider. For a ViewModel that logs, mock `useServices` from `container-api` to return a fake logger.
 - **View:** mock the ViewModel module (`jest.mock('../use<Feature>ViewModel', ...)`) and assert rendering, `testID`s and that controls call the handlers. Stub a shared component that looks up the container. Business logic is tested in the ViewModel, not here.
 - **Wrapper:** for a reworked screen, the tests that pinned the old behaviour still pass unchanged.
+- **A question that crosses two screens:** one test with both real screens in real navigators, for what happens while the answering screen is open: the user backs out, the screens are removed, the exchange ends. See [`ProofRequestPickerOpen.test.tsx`](../../packages/core/__tests__/screens/ProofRequestPickerOpen.test.tsx).
 
 ## Checklist
 

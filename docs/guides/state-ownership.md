@@ -4,7 +4,7 @@ Read before reworking a pilot screen, or passing a feature state it used to read
 
 A reworked feature is given the app's state. It doesn't read it from Bifold's store. This lists the saved and shared state the pilot screens use, who reads and writes each piece, and who owns it.
 
-**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `a4bca648`, plus the changes that reworked the connection screen ([#95](https://github.com/fullboar/bifold-wallet/issues/95)) and the proof request ([#97](https://github.com/fullboar/bifold-wallet/issues/97)).
+**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `a4bca648`, plus the changes that reworked the connection screen ([#95](https://github.com/fullboar/bifold-wallet/issues/95)), the proof request ([#97](https://github.com/fullboar/bifold-wallet/issues/97)) and the credential picker ([#98](https://github.com/fullboar/bifold-wallet/issues/98)).
 
 To rework a screen, find it under [By screen](#by-screen), then read the entries it names and the [owner decisions](#owner-decisions).
 
@@ -150,7 +150,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
   - Out-of-band record: `Connection`, `CredentialOffer`, `ProofRequest`.
   - Credential exchange record: `CredentialOffer` and `CredentialOfferAccept` read one. `ProofRequest` and `ProofChangeCredential` read all of them. `Connection` reads offers through the notification list.
   - Proof exchange record: `ProofRequest`, `ProofRequestAccept`, `ProofChangeCredential`, and `Connection` through the notification list.
-  - Stored credential record: `ProofRequest`, through `useFindCredentialsForProof`, and `ProofChangeCredential`, through `useAllCredentialsForProof`, to match the request. `ProofRequest` submits the chosen ones.
+  - Stored credential record: `ProofRequest` and `ProofChangeCredential`, through `useFindCredentialsForProof`, to match the request. `ProofRequest` submits the chosen ones.
 - **Written by (pilot):** `CredentialOffer` accepts or declines the offer. `ProofRequest` accepts or declines the request, and deletes the connection when the goal code ends in `verify.once`. Declining can also send a problem report. No pilot screen writes a stored credential record itself. [Entry 8](#8-cached-credential-metadata) covers metadata.
 - **Read and written elsewhere:** throughout the package and by apps. This list doesn't follow these records beyond the pilot screens.
 - **Owner and reason:** Credo. This is the protocol layer.
@@ -254,7 +254,7 @@ git grep -nE "AttestationEventTypes\.|CredentialProvisioningEventTypes\.|[Ww]ork
 git grep -nE "onCredChange|jsonBlob|Screens\.Connection" -- packages/core/src ':!*__tests__*'
 
 # Shared hooks and the OpenID registry
-git grep -nE "useNotifications|useAllCredentialsForProof|getCredentialsForRequest|getDescriptorMetadata|useCredentialErrorsFromRegistry|credentialRegistry|confirmationOnly" -- packages/core/src ':!*__tests__*'
+git grep -nE "useNotifications|useFindCredentialsForProof|getCredentialsForRequest|getDescriptorMetadata|useCredentialErrorsFromRegistry|credentialRegistry|confirmationOnly" -- packages/core/src ':!*__tests__*'
 
 # Anything saved outside the store, and module-level state
 git grep -nE "AsyncStorage\.|createJSONStorage|PersistentStorage\.(store|fetch|remove)ValueForKey" -- packages/core/src
