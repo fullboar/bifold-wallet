@@ -273,7 +273,8 @@ describe('what the credential picker is wired to', () => {
     expectFailed()
   })
 
-  test('a refresh that fails ends loading and keeps the cards, which still answer', async () => {
+  // Lists both cards, then fails the lookup that a new credential list starts.
+  const failARefresh = async () => {
     const tree = await mount()
     expectLoaded(tree)
     const held = deferred<never>()
@@ -286,6 +287,11 @@ describe('what the credential picker is wired to', () => {
 
     held.reject(new Error('the store is closed'))
     await settle()
+    return tree
+  }
+
+  test('a refresh that fails ends loading and keeps the cards, which still answer', async () => {
+    const tree = await failARefresh()
 
     const expectFailed = () => {
       expect(errors.errors).toEqual([expect.objectContaining({ code: 1043, message: 'the store is closed' })])
@@ -295,6 +301,15 @@ describe('what the credential picker is wired to', () => {
     expectFailed()
     await waitForLateCalls()
     expectFailed()
+    expectNothingDone()
+
+    choose(tree, 'paint-old')
+
+    expect(calls).toEqual([['onCredChange', 'paint-old'], ['goBack']])
+  })
+
+  test('a lookup after a failed refresh replaces the cards, and reports no second error', async () => {
+    const tree = await failARefresh()
 
     getCredentialsForRequest.mockImplementation(async () => credentialsAnswer(onlyOldPaint()) as never)
     wallet = { records: paintWallet() }
@@ -305,10 +320,6 @@ describe('what the credential picker is wired to', () => {
     expect(getFormatData).toHaveBeenCalledTimes(3)
     expect(errors.errors).toHaveLength(1)
     expectNothingDone()
-
-    choose(tree, 'paint-old')
-
-    expect(calls).toEqual([['onCredChange', 'paint-old'], ['goBack']])
   })
 
   test.each([DidCommProofState.PresentationSent, DidCommProofState.Done, DidCommProofState.Declined])(
