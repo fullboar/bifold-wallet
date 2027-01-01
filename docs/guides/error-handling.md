@@ -32,7 +32,7 @@ Reference implementation: [`features/credential-offer/`](../../packages/core/src
 
 Most screens in `@bifold/core` emit `EventTypes.ERROR_ADDED`, and `ErrorModal` shows it. That keeps working. In a reworked feature, only the old-screen wrapper emits the event, from `onFailed`. [Until fixed](feature-actions.md#until-fixed) lists where the pilot screens still differ.
 
-Some screens also draw errors of their own. `ProofRequest` emits `ERROR_ADDED` when sharing fails, and draws its own error when the proof's state changes unexpectedly. Check for both before you move a screen's error handling.
+Some screens also draw errors of their own. The proof request's wrapper emits `ERROR_ADDED` when sharing fails, and its view draws its own error when the proof's state changes unexpectedly. Check for both before you move a screen's error handling.
 
 ## Testing
 

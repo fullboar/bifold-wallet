@@ -83,7 +83,7 @@ Review has to catch:
 - an enum reached through a namespace import (`nav.Screens.Chat`), a dynamic import, a type-level `import()` or `export *`;
 - a new name added to `Screens`, `Stacks` or `TabStacks`.
 
-One case of navigation reached through another module is allowed: `useCredentialOfferAcceptNavigation` in [`screens/CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx), so that the old wrappers share one copy of today's navigation. Only an old-screen wrapper in `screens/` imports it, nothing under `features/` may, and it goes when the wrappers do.
+Two cases of navigation reached through another module are allowed: `useCredentialOfferAcceptNavigation` in [`screens/CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx) and `useProofRequestAcceptNavigation` in [`screens/ProofRequestAccept.tsx`](../../packages/core/src/screens/ProofRequestAccept.tsx), so that the old wrappers share one copy of today's navigation. Only an old-screen wrapper in `screens/` imports them, nothing under `features/` may, and they go when the wrappers do.
 
 ## Testing
 
