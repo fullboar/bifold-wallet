@@ -628,19 +628,25 @@ describe('useProofRequestViewModel', () => {
     const newerRecord = (id: string) => ({ record: { id, revision: 2 } as any })
 
     test.each([
-      ['anoncreds', { anoncreds: {} }, requestData(), preferOldPaint(requestData()), anoncredsShare('paint-new')],
-      [
-        'presentation exchange',
-        { presentationExchange: {} },
-        w3cData(),
-        {
+      {
+        name: 'anoncreds',
+        request: { anoncreds: {} },
+        shownAtPress: requestData(),
+        shownLater: preferOldPaint(requestData()),
+        sent: anoncredsShare('paint-new'),
+      },
+      {
+        name: 'presentation exchange',
+        request: { presentationExchange: {} },
+        shownAtPress: w3cData(),
+        shownLater: {
           ...preferOldPaint(w3cData()),
           descriptorMetadata: {
             colour: [newerRecord('paint-old'), newerRecord('paint-new')],
             shelf: [newerRecord('library')],
           },
         },
-        {
+        sent: {
           presentationExchange: {
             credentials: {
               colour: [{ claimFormat: 'jwt_vc', credentialRecord: { id: 'paint-new' } }],
@@ -648,10 +654,10 @@ describe('useProofRequestViewModel', () => {
             },
           },
         },
-      ],
+      },
     ])(
-      'sends what was shown at the press when the cards change before the %s format data arrives',
-      async (_, request, shownAtPress, shownLater, sent) => {
+      'sends what was shown at the press when the cards change before the $name format data arrives',
+      async ({ request, shownAtPress, shownLater, sent }) => {
         services.getCredentialsForRequest.mockResolvedValue(shownAtPress)
         const held = deferred<unknown>()
         services.getRequestFormatData.mockReturnValue(held.promise)
@@ -924,39 +930,53 @@ describe('useProofRequestViewModel', () => {
       findConnection: connectionRecord(),
     }
 
-    test.each(calls.flatMap((call) => ['success', 'failure'].map((ending) => [call, ending] as const)))(
-      'keeps what it was pressed with when another request takes its place during %s, ending in %s',
-      async (call, ending) => {
-        const held = deferred<unknown>()
-        services[call].mockReturnValue(held.promise)
-        const hook = await mount()
-        const pending = await start(hook, press[operation])
+    // Holds one call of the press, and puts another request on the screen while it waits.
+    const pressAndReplaceDuring = async (call: Call) => {
+      const held = deferred<unknown>()
+      services[call].mockReturnValue(held.promise)
+      const hook = await mount()
+      const pending = await start(hook, press[operation])
 
-        const pressedWith = await showAnotherRequest(hook)
-        if (ending === 'success') {
-          held.resolve(answers[call])
-        } else {
-          held.reject(new Error('no route'))
-        }
-        await pending.settled()
+      return { held, pending, pressedWith: await showAnotherRequest(hook) }
+    }
 
-        const made = ending === 'success' ? calls : calls.slice(0, calls.indexOf(call) + 1)
-        for (const name of calls) {
-          const id = name === 'findConnection' ? 'connection-id' : 'proof-id'
-          expect(services[name].mock.calls.map(([first]) => first)).toEqual(made.includes(name) ? [id] : [])
-        }
-        const report = { share: 'onShared', decline: 'onDeclined', cancel: 'onCancelled' } as const
-        expect(pressedWith[report[operation]].mock.calls).toEqual(
-          ending === 'success' ? [[operation === 'share' ? { ...result, format: 'anoncreds' } : result]] : []
-        )
-        expect(pressedWith.onFailed.mock.calls).toEqual(
-          ending === 'success' ? [] : [[{ operation, error: expect.any(BifoldError) }]]
-        )
-        for (const later of [callbacks.onShared, callbacks.onDeclined, callbacks.onCancelled, callbacks.onFailed]) {
-          expect(later).not.toHaveBeenCalled()
-        }
+    const expectCallsFor = (made: Call[]) => {
+      for (const name of calls) {
+        const id = name === 'findConnection' ? 'connection-id' : 'proof-id'
+        expect(services[name].mock.calls.map(([first]) => first)).toEqual(made.includes(name) ? [id] : [])
       }
-    )
+    }
+
+    const expectNothingFromTheNewCallbacks = () => {
+      for (const later of [callbacks.onShared, callbacks.onDeclined, callbacks.onCancelled, callbacks.onFailed]) {
+        expect(later).not.toHaveBeenCalled()
+      }
+    }
+
+    test.each(calls)('keeps what it was pressed with when another request takes its place during %s', async (call) => {
+      const { held, pending, pressedWith } = await pressAndReplaceDuring(call)
+
+      held.resolve(answers[call])
+      await pending.settled()
+
+      expectCallsFor(calls)
+      const report = { share: 'onShared', decline: 'onDeclined', cancel: 'onCancelled' } as const
+      const expected = { share: { ...result, format: 'anoncreds' }, decline: result, cancel: result }
+      expect(pressedWith[report[operation]].mock.calls).toEqual([[expected[operation]]])
+      expect(pressedWith.onFailed).not.toHaveBeenCalled()
+      expectNothingFromTheNewCallbacks()
+    })
+
+    test.each(calls)('reports a rejected %s to the callback it was pressed with', async (call) => {
+      const { held, pending, pressedWith } = await pressAndReplaceDuring(call)
+
+      held.reject(new Error('no route'))
+      await pending.settled()
+
+      expectCallsFor(calls.slice(0, calls.indexOf(call) + 1))
+      expect(pressedWith.onFailed.mock.calls).toEqual([[{ operation, error: expect.any(BifoldError) }]])
+      expectNothingFromTheNewCallbacks()
+    })
 
     test('deletes nothing for a request without a connection', async () => {
       goalCode = 'aries.vc.verify.once'
