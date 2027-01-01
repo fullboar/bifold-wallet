@@ -135,7 +135,10 @@ describe('useCredentialsForRequest', () => {
   test('splits the held and missing credentials and lists each card its errors in order', async () => {
     const data = requestData()
     const [paintNew, , library] = data.groupedProof
-    const revoked = { ...paintNew, credExchangeRecord: walletCredential('paint-new', '2025-03-01T00:00:00Z') }
+    const revoked = {
+      ...paintNew,
+      credExchangeRecord: walletCredential('paint-new', { revocationDate: '2025-03-01T00:00:00Z' }),
+    }
     const missing = {
       credId: 'Garden pass',
       credName: 'Garden pass',
@@ -175,7 +178,7 @@ describe('useCredentialsForRequest', () => {
     const data = requestData()
     const [paintNew] = data.groupedProof
     const requestedPast = { ...paintNew.attributes![0], nonRevoked: { to: 4102444800 } } as any
-    wallet = { records: [walletCredential('paint-new', '2025-03-01T00:00:00Z')] }
+    wallet = { records: [walletCredential('paint-new', { revocationDate: '2025-03-01T00:00:00Z' })] }
     getCredentialsForRequest.mockImplementation(async (_, fullCredentials) => ({
       ...data,
       groupedProof: [{ ...paintNew, attributes: [requestedPast] }],

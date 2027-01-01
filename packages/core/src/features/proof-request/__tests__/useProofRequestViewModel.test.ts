@@ -410,7 +410,7 @@ describe('useProofRequestViewModel', () => {
     test('gives the revocation reason for a credential revoked after the time asked about', async () => {
       const data = requestData()
       data.groupedProof[0].attributes![0].nonRevoked = { to: 4102444800 }
-      wallet = { records: [walletCredential('paint-new', '2025-03-01T00:00:00Z')] }
+      wallet = { records: [walletCredential('paint-new', { revocationDate: '2025-03-01T00:00:00Z' })] }
       services.getCredentialsForRequest.mockImplementation(async (_, fullCredentials) => ({
         ...data,
         fullCredentials,

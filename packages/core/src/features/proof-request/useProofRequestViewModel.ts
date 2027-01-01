@@ -1,5 +1,6 @@
-import { useConnectionById, useProofById } from '@bifold/react-hooks'
+import { useProofById } from '@bifold/react-hooks'
 import { Attribute, Predicate } from '@bifold/oca/build/legacy'
+import { AnonCredsCredentialsForProofRequest } from '@credo-ts/anoncreds'
 import {
   AcceptProofRequestOptions,
   DidCommCredentialExchangeRecord,
@@ -7,10 +8,9 @@ import {
   DidCommProofState,
 } from '@credo-ts/didcomm'
 import { TFunction } from 'i18next'
-import { MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { TOKENS, useServices } from '../../container-api'
 import {
   arePredicatesSatisfied,
   getCredentialFields,
@@ -20,17 +20,16 @@ import {
   ShareBlockers,
 } from '../../state/proof-request/rules'
 import { CredentialErrors } from '../../types/credentials'
-import { BifoldError } from '../../types/error'
 import { CredentialDataForProof, ProofCredentialItems } from '../../types/proof-items'
-import { getConnectionName } from '../../utils/helpers'
-import { errorName, Failure } from '../failure'
-import { FindGoalCode, useGoalCode } from '../useGoalCode'
+import { Failure } from '../failure'
+import { FindGoalCode } from '../useGoalCode'
 import { ResolveOcaBundle, useSensitiveAttributeWarning } from './useSensitiveAttributeWarning'
 
-import { toProofRequestResult } from './reports'
 import { useCredentialsForRequest } from './useCredentialsForRequest'
 import { useOpenQuestion } from './useOpenQuestion'
 import { useProofRequestResponses } from './useProofRequestResponses'
+import { useEndedElsewhereReport, useMissingRecordReport, useStateError } from './useRecordReports'
+import { useRequester } from './useRequester'
 
 export type ProofRequestResult = { proofId: string; connectionId?: string; contactName?: string }
 
@@ -139,105 +138,6 @@ export type ProofRequestViewModel = {
   handleViewJson?: () => void
 }
 
-const useMissingRecordReport = (
-  proof: DidCommProofExchangeRecord | undefined,
-  onFailed: ProofRequestOutcomeActions['onFailed']
-) => {
-  const { t } = useTranslation()
-
-  useEffect(() => {
-    if (!proof) {
-      const error = new BifoldError(
-        t('Error.Title1034'),
-        t('Error.Message1034'),
-        t('ProofRequest.ProofRequestNotFound'),
-        1034
-      )
-      onFailed({ operation: 'load', error })
-    }
-  }, [proof, t, onFailed])
-}
-
-type RecordStateArgs = Pick<ProofRequestViewModelArgs, 'proofId' | 'onEndedElsewhere'> & {
-  proof: DidCommProofExchangeRecord | undefined
-  contactName: string
-  isLocalExit: MutableRefObject<boolean>
-  abandonQuestion: () => void
-}
-
-const useRecordState = ({
-  proofId,
-  proof,
-  contactName,
-  isLocalExit,
-  abandonQuestion,
-  onEndedElsewhere,
-}: RecordStateArgs) => {
-  const [isStateErrorVisible, setStateErrorVisible] = useState(false)
-  const reportedIds = useRef(new Set<string>())
-
-  // Keyed on the record alone: running again for the same record would clear the mark in the middle of a decline.
-  useEffect(() => {
-    if (!proof) {
-      return
-    }
-    if (proof.state === DidCommProofState.RequestReceived) {
-      setStateErrorVisible(false)
-      isLocalExit.current = false
-      return
-    }
-    if (proof.state !== DidCommProofState.Declined && proof.state !== DidCommProofState.Abandoned) {
-      setStateErrorVisible(true)
-    }
-  }, [proof, isLocalExit])
-
-  useEffect(() => {
-    const state = proof?.state
-    if (state !== DidCommProofState.Declined && state !== DidCommProofState.Abandoned) {
-      return
-    }
-    if (isLocalExit.current || reportedIds.current.has(proofId)) {
-      return
-    }
-    reportedIds.current.add(proofId)
-    abandonQuestion()
-    onEndedElsewhere({ ...toProofRequestResult(proofId, proof, contactName), state })
-  }, [proofId, proof, contactName, isLocalExit, abandonQuestion, onEndedElsewhere])
-
-  const hideStateError = useCallback(() => setStateErrorVisible(false), [])
-
-  return { isStateErrorVisible, hideStateError }
-}
-
-const useInvitationLabel = (
-  receivedInvitationId: string,
-  findInvitation: ProofRequestServices['findInvitation']
-): string | undefined => {
-  const [logger] = useServices([TOKENS.UTIL_LOGGER])
-  const [invitation, setInvitation] = useState<{ label?: string }>()
-
-  useEffect(() => {
-    let isMounted = true
-    if (invitation) return
-
-    if (!receivedInvitationId) return
-
-    findInvitation(receivedInvitationId)
-      .then((found) => {
-        if (isMounted && found) setInvitation(found)
-      })
-      .catch((thrown) =>
-        logger.warn('[ProofRequest] Failed to look up the invitation', { errorName: errorName(thrown) })
-      )
-
-    return () => {
-      isMounted = false
-    }
-  }, [findInvitation, receivedInvitationId, invitation, logger])
-
-  return invitation?.label
-}
-
 const getShareBlockedMessage = (
   t: TFunction<'translation', undefined>,
   blockers: ShareBlockers,
@@ -257,18 +157,67 @@ const getShareBlockedMessage = (
   return `${t('ProofRequest.YouCantRespondReasons')}\n${bullets}\n\n${t('ProofRequest.PleaseAddress')}`
 }
 
-export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): ProofRequestViewModel => {
-  const { proofId, services, contactNames, workflowInProgress, onFailed, onViewJson } = args
+const useShareBlock = (
+  proofState: DidCommProofState | undefined,
+  {
+    retrievedCredentials,
+    activeCredentials,
+    hasRevocationOffense,
+  }: {
+    retrievedCredentials: AnonCredsCredentialsForProofRequest | undefined
+    activeCredentials: ProofCredentialItems[]
+    hasRevocationOffense: boolean
+  }
+) => {
   const { t } = useTranslation()
+  const [isShareBlockedDetailsVisible, setShareBlockedDetailsVisible] = useState(false)
+  const handleShowShareBlockedDetails = useCallback(() => setShareBlockedDetailsVisible(true), [])
+  const handleHideShareBlockedDetails = useCallback(() => setShareBlockedDetailsVisible(false), [])
+
+  const blockers = getShareBlockers({
+    hasMatchForEveryItem: hasMatchForEveryItem(retrievedCredentials),
+    arePredicatesSatisfied: arePredicatesSatisfied(activeCredentials, getCredentialFields(retrievedCredentials)),
+    hasRevocationOffense,
+    proofState,
+  })
+
+  return {
+    isShareBlocked: isShareBlocked(blockers),
+    shareBlockedMessage: getShareBlockedMessage(t, blockers, proofState),
+    isShareBlockedDetailsVisible,
+    handleShowShareBlockedDetails,
+    handleHideShareBlockedDetails,
+  }
+}
+
+const useViewJson = (
+  onViewJson: ProofRequestOutcomeActions['onViewJson'],
+  proof: DidCommProofExchangeRecord | undefined,
+  retrievedCredentials: AnonCredsCredentialsForProofRequest | undefined
+) => {
+  const viewJson = useCallback(
+    () =>
+      onViewJson?.(
+        '"proof":' +
+          JSON.stringify(proof, null, 2) +
+          '\n"retrievedCredentials":' +
+          JSON.stringify(retrievedCredentials, null, 2)
+      ),
+    [onViewJson, proof, retrievedCredentials]
+  )
+
+  return onViewJson ? viewJson : undefined
+}
+
+export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): ProofRequestViewModel => {
+  const { proofId, services, contactNames, workflowInProgress, onFailed } = args
   const proof = useProofById(proofId)
-  const connection = useConnectionById(proof?.connectionId ?? '')
-  const contactName = useMemo(() => getConnectionName(connection, contactNames), [connection, contactNames])
-  const goalCode = useGoalCode(proof?.connectionId, services.findGoalCode)
-  const invitationLabel = useInvitationLabel(proof?.parentThreadId ?? '', services.findInvitation)
+  const { contactName, headerContactName, goalCode } = useRequester(proof, contactNames, services)
   const isLocalExit = useRef(false)
   const { askQuestion, abandonQuestion } = useOpenQuestion()
 
-  const { isStateErrorVisible, hideStateError } = useRecordState({
+  const { isStateErrorVisible, stateErrorMessage, hideStateError } = useStateError(proof, isLocalExit)
+  useEndedElsewhereReport({
     proofId,
     proof,
     contactName,
@@ -306,49 +255,26 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
     await handleCancel()
   }, [hideStateError, handleCancel])
 
-  const [isShareBlockedDetailsVisible, setShareBlockedDetailsVisible] = useState(false)
-  const handleShowShareBlockedDetails = useCallback(() => setShareBlockedDetailsVisible(true), [])
-  const handleHideShareBlockedDetails = useCallback(() => setShareBlockedDetailsVisible(false), [])
-
-  const viewJson = useCallback(
-    () =>
-      onViewJson?.(
-        '"proof":' +
-          JSON.stringify(proof, null, 2) +
-          '\n"retrievedCredentials":' +
-          JSON.stringify(retrievedCredentials, null, 2)
-      ),
-    [onViewJson, proof, retrievedCredentials]
-  )
-
-  const blockers = getShareBlockers({
-    hasMatchForEveryItem: hasMatchForEveryItem(retrievedCredentials),
-    arePredicatesSatisfied: arePredicatesSatisfied(activeCredentials, getCredentialFields(retrievedCredentials)),
-    hasRevocationOffense: credentials.hasRevocationOffense,
-    proofState: proof?.state,
-  })
+  const shareBlock = useShareBlock(proof?.state, credentials)
+  const handleViewJson = useViewJson(args.onViewJson, proof, retrievedCredentials)
 
   return {
     connectionId: proof?.connectionId,
     isLoading,
     isLoadingViewVisible: isLoading || workflowInProgress,
-    headerContactName: contactName || invitationLabel || t('ContactDetails.AContact'),
+    headerContactName,
     contactName,
     credentialCount: activeCredentials.length,
     missingCards: credentials.missingCards,
     heldCards: credentials.heldCards,
     hasMatches: !!retrievedCredentials,
-    isShareBlocked: isShareBlocked(blockers),
-    shareBlockedMessage: getShareBlockedMessage(t, blockers, proof?.state),
-    isShareBlockedDetailsVisible,
     hasSensitiveAttributes,
     showsConnectionAlert: !isLoading && Boolean(contactName) && goalCode === 'aries.vc.verify',
     isStateErrorVisible,
-    stateErrorMessage: t('ProofRequest.ProofRequestStateError', { state: proof?.state }),
+    stateErrorMessage,
+    ...shareBlock,
     ...responses,
     handleRetryAfterStateError,
-    handleShowShareBlockedDetails,
-    handleHideShareBlockedDetails,
-    handleViewJson: onViewJson ? viewJson : undefined,
+    handleViewJson,
   }
 }

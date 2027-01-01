@@ -36,7 +36,7 @@ export const connectionRecord = (id = 'connection-id') =>
     state: DidCommDidExchangeState.Completed,
   })
 
-export const walletCredential = (name: string, revocationDate?: string) => {
+export const walletCredential = (name: string, { revocationDate }: { revocationDate?: string } = {}) => {
   const record = new DidCommCredentialExchangeRecord({
     id: `${name}-exchange`,
     role: DidCommCredentialRole.Holder,
@@ -67,7 +67,7 @@ const heldItem = (credId: string, overrides: Partial<ProofCredentialItems>): Pro
   ...overrides,
 })
 
-const paintItem = (credId: string, colour: string) =>
+const paintItem = ({ credId, colour }: { credId: string; colour: string }) =>
   heldItem(credId, {
     altCredentials: ['paint-new', 'paint-old'],
     attributes: [{ name: 'colour', value: colour, credentialId: credId } as any],
@@ -80,8 +80,8 @@ const paintItem = (credId: string, colour: string) =>
 export const requestData = (overrides: Partial<CredentialDataForProof> = {}): CredentialDataForProof =>
   ({
     groupedProof: [
-      paintItem('paint-new', 'green'),
-      paintItem('paint-old', 'blue'),
+      paintItem({ credId: 'paint-new', colour: 'green' }),
+      paintItem({ credId: 'paint-old', colour: 'blue' }),
       heldItem('library', {
         predicates: [{ name: 'shelf', pType: '>=', pValue: 3, credentialId: 'library' } as any],
       }),
