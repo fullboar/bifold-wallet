@@ -157,16 +157,23 @@ const useOutOfBandRecord = (
 }
 
 // A failed reuse creates a new connection but leaves `reuseConnectionId` on the record, so the
-// invitation's own connection comes first.
-const useInvitationConnection = (oobRecordId: string | undefined, reuseConnectionId: string | undefined) => {
+// invitation's own connection, listed or queried, comes first. A queried one can be for an earlier id.
+const useInvitationConnection = (
+  oobRecordId: string | undefined,
+  reuseConnectionId: string | undefined,
+  queriedConnection: DidCommConnectionRecord | undefined
+) => {
   const { records: connections } = useConnections()
 
-  return useMemo(
-    () =>
-      connections.find((connection: DidCommConnectionRecord) => connection.outOfBandId === (oobRecordId ?? '')) ??
-      connections.find((connection: DidCommConnectionRecord) => connection.id === reuseConnectionId),
-    [connections, oobRecordId, reuseConnectionId]
-  )
+  return useMemo(() => {
+    const isOwn = (connection: DidCommConnectionRecord) => connection.outOfBandId === (oobRecordId ?? '')
+
+    return (
+      connections.find(isOwn) ??
+      (queriedConnection && isOwn(queriedConnection) ? queriedConnection : undefined) ??
+      connections.find((connection: DidCommConnectionRecord) => connection.id === reuseConnectionId)
+    )
+  }, [connections, oobRecordId, reuseConnectionId, queriedConnection])
 }
 
 const useOpenedWithId = (
@@ -258,14 +265,14 @@ const useInvitationDecision = (
   { oobRecord, connection, state, logger, onConnected, onOfferReady, onProofRequestReady }: DecisionArgs,
   dispatch: Dispatch<Partial<State>>
 ) => {
-  const { isConnecting, matchedItem, queriedConnection } = state
+  const { isConnecting, matchedItem } = state
 
   useEffect(() => {
     if (!oobRecord || !isConnecting) {
       return
     }
 
-    const connectionId = (connection || queriedConnection)?.id
+    const connectionId = connection?.id
     const { goalCode } = oobRecord.outOfBandInvitation
     const outcome = getInvitationOutcome({
       goalCode,
@@ -282,7 +289,6 @@ const useInvitationDecision = (
     oobRecord,
     isConnecting,
     connection,
-    queriedConnection,
     matchedItem,
     logger,
     onConnected,
@@ -387,20 +393,11 @@ const useInvitationMatching = (
       return
     }
 
-    checkNotifications(
-      {
-        oobRecordId,
-        oobRecord,
-        connection: connection || queriedConnection,
-        notifications,
-        listConnections,
-        logger,
-      },
-      dispatch
-    )
+    checkNotifications({ oobRecordId, oobRecord, connection, notifications, listConnections, logger }, dispatch)
   }, [
     isConnecting,
     matchedItem,
+    // A newly queried connection starts another check, even when `connection` stays the same.
     queriedConnection,
     notifications,
     logger,
@@ -447,8 +444,8 @@ export const useConnectionViewModel = ({
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const { findOutOfBandRecord, listConnections } = services
   const oobRecord = useOutOfBandRecord(oobRecordId, findOutOfBandRecord, logger)
-  const connection = useInvitationConnection(oobRecordId, oobRecord?.reuseConnectionId)
   const [state, dispatch] = useReducer(merge, initialState)
+  const connection = useInvitationConnection(oobRecordId, oobRecord?.reuseConnectionId, state.queriedConnection)
 
   useOpenedWithId({ proofId, credentialId, onProofRequestReady, onOfferReady }, dispatch)
   useInvitationDecision(
@@ -459,7 +456,7 @@ export const useConnectionViewModel = ({
 
   const handlers = useLoadingHandlers(
     {
-      connectionId: (connection || state.queriedConnection)?.id,
+      connectionId: connection?.id,
       goalCode: oobRecord?.outOfBandInvitation?.goalCode,
     },
     { onCancelled, onTimedOut },

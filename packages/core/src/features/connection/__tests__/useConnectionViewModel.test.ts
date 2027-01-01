@@ -192,9 +192,10 @@ describe('useConnectionViewModel', () => {
     ])
   })
 
-  test('finds the reused connection', async () => {
+  test('finds the reused connection when the agent has none for the invitation', async () => {
     const reused = { id: 'reused', outOfBandId: 'an-earlier-invitation' } as DidCommConnectionRecord
     useListed(reused)
+    listConnections.mockResolvedValue([reused])
     findOutOfBandRecord.mockResolvedValue(invitation({ reuseConnectionId: reused.id }))
     await open()
 
@@ -211,6 +212,37 @@ describe('useConnectionViewModel', () => {
     await open()
 
     expect(reported()).toEqual([['onConnected', { connectionId: connection.id, goalCode: undefined }]])
+  })
+
+  test('takes a connection the agent found over the reused one the hook lists', async () => {
+    const reused = { id: 'reused', outOfBandId: 'an-earlier-invitation' } as DidCommConnectionRecord
+    useListed(reused)
+    listConnections.mockResolvedValue([reused, connection])
+    let resolveInvitation: (found: DidCommOutOfBandRecord) => void = () => {}
+    findOutOfBandRecord.mockReturnValue(new Promise((resolve) => (resolveInvitation = resolve)))
+    await open()
+
+    expect(listConnections).toHaveBeenCalled()
+    expect(reported()).toEqual([])
+
+    await act(async () => resolveInvitation(invitation({ reuseConnectionId: reused.id })))
+
+    expect(reported()).toEqual([['onConnected', { connectionId: connection.id, goalCode: undefined }]])
+  })
+
+  test('uses a queried connection only for the invitation it belongs to', async () => {
+    const reused = { id: 'reused', outOfBandId: 'an-earlier-invitation' } as DidCommConnectionRecord
+    useListed(reused)
+    listConnections.mockResolvedValue([reused, connection])
+    findOutOfBandRecord.mockImplementation((id: string) =>
+      id === INVITATION ? new Promise(() => {}) : Promise.resolve(invitation({ reuseConnectionId: reused.id }))
+    )
+    const { rerender } = await open()
+
+    rerender(args({ oobRecordId: 'another-invitation' }))
+    await settle()
+
+    expect(reported()).toEqual([['onConnected', { connectionId: reused.id, goalCode: undefined }]])
   })
 
   test('matches only the list passed in, and asks the container only for the logger', async () => {
