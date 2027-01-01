@@ -792,15 +792,12 @@ describe('useConnectionViewModel', () => {
       })
     })
 
-    test.each([
-      ['created', connection, undefined],
-      ['reused by handshake', contact, contact.id],
-    ])('needs no answer once the hook lists the connection as %s', async (_, record, reuseConnectionId) => {
-      useListed(record)
-      findOutOfBandRecord.mockResolvedValue(invitation({ goalCode: OFFER, reuseConnectionId, threadIds: ['a-thread'] }))
-      await open({ notifications: onThread(record.id) })
+    test('needs no answer once the hook lists the created connection', async () => {
+      useListed(connection)
+      findOutOfBandRecord.mockResolvedValue(invitation({ goalCode: OFFER, threadIds: ['a-thread'] }))
+      await open({ notifications: onThread(connection.id) })
 
-      expect(reported()).toEqual(offered(record.id, OFFER))
+      expect(reported()).toEqual(offered(connection.id, OFFER))
     })
 
     test.each([
@@ -1030,6 +1027,213 @@ describe('useConnectionViewModel', () => {
 
     expect(listConnections.mock.calls.length).toBeGreaterThan(0)
     expect(listConnections.mock.calls.length).toBeLessThan(5)
+  })
+
+  describe('a reused connection while the agent has not answered', () => {
+    const reused = connectionWith('reused')
+    const onReused = { connectionId: reused.id }
+    const connectedTo = (connectionId: string) => [['onConnected', { connectionId, goalCode: undefined }]]
+    let answer: ReturnType<typeof held<DidCommConnectionRecord[]>>
+
+    // Each ask gets its own answer, so that a test can settle one and leave another waiting.
+    const holdEachAsk = () => {
+      const asks: ReturnType<typeof held<DidCommConnectionRecord[]>>[] = []
+      listConnections.mockImplementation(() => {
+        asks.push(held<DidCommConnectionRecord[]>())
+        return asks[asks.length - 1].promise
+      })
+      return asks
+    }
+
+    beforeEach(() => {
+      useListed(reused)
+      answer = held<DidCommConnectionRecord[]>()
+      listConnections.mockImplementation(() => answer.promise)
+    })
+
+    describe.each([
+      {
+        outcome: 'connected',
+        options: {},
+        items: list(),
+        withReused: connectedTo(reused.id),
+        withCreated: connectedTo(connection.id),
+      },
+      {
+        outcome: 'an offer for the goal code',
+        options: { goalCode: OFFER },
+        items: list(offer('matched', onReused)),
+        withReused: [['onOfferReady', { connectionId: reused.id, goalCode: OFFER, credentialId: 'matched' }]],
+        withCreated: [],
+      },
+      ...[VERIFY, ONCE].map((goalCode) => ({
+        outcome: `a proof request for ${goalCode}`,
+        options: { goalCode },
+        items: list(proof('matched', onReused)),
+        withReused: [['onProofRequestReady', { connectionId: reused.id, goalCode, proofId: 'matched' }]],
+        withCreated: [],
+      })),
+    ])('$outcome', ({ options, items, withReused, withCreated }) => {
+      test.each([
+        ['answers with the reused one', () => answer.resolve([reused]), withReused],
+        ['answers with none', () => answer.resolve([]), withReused],
+        ['rejects', () => answer.reject(new Error('no agent')), withReused],
+        ['answers with the created one', () => answer.resolve([reused, connection]), withCreated],
+      ])('is held until the agent %s', async (_, respond, expected) => {
+        findOutOfBandRecord.mockResolvedValue(invitation({ ...options, reuseConnectionId: reused.id }))
+        const { result } = await open({ notifications: items })
+
+        expect(reported()).toEqual([])
+        expect(result.current.isLoading).toBe(true)
+
+        await act(async () => respond())
+
+        expect(reported()).toEqual(expected)
+      })
+    })
+
+    test('is used when asking the agent throws instead of rejecting', async () => {
+      listConnections.mockImplementation(() => {
+        throw new Error('no agent')
+      })
+      findOutOfBandRecord.mockResolvedValue(invitation({ reuseConnectionId: reused.id }))
+      await open()
+
+      expect(reported()).toEqual(connectedTo(reused.id))
+    })
+
+    test('is used when the first ask fails while a later one is unanswered', async () => {
+      const asks = holdEachAsk()
+      findOutOfBandRecord.mockResolvedValue(invitation({ reuseConnectionId: reused.id }))
+      await open()
+
+      expect(asks.length).toBeGreaterThan(1)
+      expect(reported()).toEqual([])
+
+      await act(async () => asks[0].reject(new Error('no agent')))
+
+      expect(reported()).toEqual(connectedTo(reused.id))
+    })
+
+    test.each([
+      ['an older ask fails after a newer one answered', 1, 0],
+      ['a newer ask fails after an older one answered', 0, 1],
+    ])('reports the created connection once when %s', async (_, answers, fails) => {
+      const asks = holdEachAsk()
+      findOutOfBandRecord.mockResolvedValue(invitation({ reuseConnectionId: reused.id }))
+      await open()
+
+      await act(async () => asks[answers].resolve([reused, connection]))
+
+      expect(reported()).toEqual(connectedTo(connection.id))
+
+      await act(async () => asks[fails].reject(new Error('no agent')))
+
+      expect(reported()).toEqual(connectedTo(connection.id))
+    })
+
+    test('cancel reports the reused connection, and a late answer reports nothing', async () => {
+      findOutOfBandRecord.mockResolvedValue(invitation({ reuseConnectionId: reused.id }))
+      const { result } = await open()
+
+      act(() => result.current.handleCancel())
+      await act(async () => answer.resolve([reused, connection]))
+
+      expect(reported()).toEqual([['onCancelled', { connectionId: reused.id, goalCode: undefined }]])
+    })
+
+    test('a timeout reports the reused connection, and the answer is still used', async () => {
+      const timedOut = ['onTimedOut', { connectionId: reused.id, goalCode: undefined }]
+      findOutOfBandRecord.mockResolvedValue(invitation({ reuseConnectionId: reused.id }))
+      const { result } = await open()
+
+      act(() => result.current.handleTimedOut!())
+
+      expect(reported()).toEqual([timedOut])
+
+      await act(async () => answer.resolve([reused, connection]))
+
+      expect(reported()).toEqual([...connectedTo(connection.id), timedOut])
+    })
+
+    test('a new agent is asked, and its answer releases the reused connection', async () => {
+      findOutOfBandRecord.mockResolvedValue(invitation({ reuseConnectionId: reused.id }))
+      const { rerender } = await open()
+      const another = jest.fn().mockResolvedValue([reused])
+
+      expect(reported()).toEqual([])
+
+      rerender(args({ services: { findOutOfBandRecord, listConnections: another } }))
+      await settle()
+
+      expect(reported()).toEqual(connectedTo(reused.id))
+    })
+  })
+
+  test('asks the agent again when an item arrives while only a reused connection is known', async () => {
+    const reused = connectionWith('reused')
+    useListed(reused)
+    listConnections.mockRejectedValue(new Error('no agent'))
+    findOutOfBandRecord.mockResolvedValue(invitation({ goalCode: OFFER, reuseConnectionId: reused.id }))
+    const { rerender } = await open()
+    const asks = listConnections.mock.calls.length
+
+    expect(reported()).toEqual([])
+
+    listConnections.mockResolvedValue([reused, connection])
+    rerender(args({ notifications: list(offer('matched')) }))
+    await settle()
+
+    expect(listConnections).toHaveBeenCalledTimes(asks + 1)
+    expect(reported()).toEqual([
+      ['onOfferReady', { connectionId: connection.id, goalCode: OFFER, credentialId: 'matched' }],
+    ])
+  })
+
+  test.each([
+    ['answers', () => Promise.resolve([connectionWith('reused')])],
+    ['rejects', () => Promise.reject(new Error('no agent'))],
+  ])(
+    'with only a reused connection, a list new on every render asks a bounded number of times when the agent %s',
+    async (_, respond) => {
+      useListed(connectionWith('reused'))
+      findOutOfBandRecord.mockResolvedValue(invitation({ goalCode: OFFER, reuseConnectionId: 'reused' }))
+      listConnections.mockImplementation(() =>
+        listConnections.mock.calls.length < 20 ? respond() : new Promise(() => {})
+      )
+      renderHook(() => useConnectionViewModel(args({ notifications: list() })))
+      await settle()
+      await settle()
+
+      expect(reported()).toEqual([])
+      expect(listConnections.mock.calls.length).toBeGreaterThan(1)
+      expect(listConnections.mock.calls.length).toBeLessThan(6)
+    }
+  )
+
+  test.each([
+    ['answer', (ask: ReturnType<typeof held<DidCommConnectionRecord[]>>) => ask.resolve([])],
+    ['failure', (ask: ReturnType<typeof held<DidCommConnectionRecord[]>>) => ask.reject(new Error('late'))],
+  ])("keeps this agent's failed ask when a late %s arrives from an earlier agent", async (_, arrive) => {
+    const earlier = held<DidCommConnectionRecord[]>()
+    const failed = held<DidCommConnectionRecord[]>()
+    const items = list(offer('matched', { connectionId: undefined, threadId: 'a-thread' }))
+    useListed()
+    listConnections.mockImplementation(() => earlier.promise)
+    findOutOfBandRecord.mockResolvedValue(invitation({ goalCode: OFFER, threadIds: ['a-thread'] }))
+    const { rerender } = await open()
+    const another = jest.fn(() => failed.promise)
+    const services = { findOutOfBandRecord, listConnections: another }
+    rerender(args({ services }))
+    await settle()
+
+    await act(async () => failed.reject(new Error('no agent')))
+    await act(async () => arrive(earlier))
+    another.mockImplementation(() => new Promise<never>(() => {}))
+    rerender(args({ services, notifications: items }))
+    await settle()
+
+    expect(reported()).toEqual([['onOfferReady', { goalCode: OFFER, credentialId: 'matched' }]])
   })
 
   describe('an invitation that cannot be read', () => {
