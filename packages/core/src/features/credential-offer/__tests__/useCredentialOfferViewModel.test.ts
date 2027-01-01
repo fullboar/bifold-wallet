@@ -600,6 +600,9 @@ describe('useCredentialOfferViewModel', () => {
       async (handler, service, report) => {
         const call = deferred()
         services[service].mockReturnValue(call.promise)
+        // Without a bundle name, the credential name comes from the record.
+        services.resolveOcaBundle.mockResolvedValueOnce({ presentationFields: [], metaOverlay: {} })
+        current = offer({ metadata: { credDefTag: 'First Tag' } })
         const hook = await mount()
         const [running] = await start(hook.result.current[handler])
 
@@ -608,7 +611,7 @@ describe('useCredentialOfferViewModel', () => {
           presentationFields: [{ name: 'course', value: 'Maths' }],
           metaOverlay: { name: 'Other Bundle' },
         })
-        current = offer({ id: 'next-offer' })
+        current = offer({ id: 'next-offer', metadata: { credDefTag: 'Next Tag' } })
         await update(hook, { credentialId: 'next-offer' })
         expect(hook.result.current.contactName).toBe('Other College')
         expect(values(hook)).toEqual(['Maths'])
@@ -618,7 +621,7 @@ describe('useCredentialOfferViewModel', () => {
           await running
         })
 
-        expect(report().mock.calls).toEqual([[result]])
+        expect(report().mock.calls).toEqual([[{ ...result, credentialName: 'First Tag' }]])
       }
     )
   })

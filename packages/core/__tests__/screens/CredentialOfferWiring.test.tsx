@@ -146,6 +146,10 @@ describe('what the credential offer screen is wired to', () => {
   // The helper swaps both while rendering, so they are only the screen's afterwards.
   const logger = () => context.resolve(TOKENS.UTIL_LOGGER)
   const resolver = () => context.resolve(TOKENS.UTIL_OCA_RESOLVER)
+  const logged = () =>
+    (['test', 'trace', 'debug', 'info', 'warn', 'error', 'fatal', 'report'] as const).flatMap((level) =>
+      jest.mocked(logger()[level]).mock.calls.map((call) => [level, ...call])
+    )
 
   const propParent = () => jest.mocked(doubles.navigation.getParent().navigate)
   let hookParentNavigate: jest.Mock
@@ -268,7 +272,7 @@ describe('what the credential offer screen is wired to', () => {
     expect(findInvitation.mock.calls).toEqual([['the-invitation']])
     expect(tree.getByText('Ada')).toBeTruthy()
     expect(tree.queryByTestId('alert-stub')).toBeNull()
-    expect(logger().warn).not.toHaveBeenCalled()
+    expect(logged()).toEqual([])
     expect(errors.errors).toHaveLength(0)
   })
 
@@ -279,9 +283,7 @@ describe('what the credential offer screen is wired to', () => {
 
     expect(tree.getByText('Ada')).toBeTruthy()
     expect(tree.queryByTestId('alert-stub')).toBeNull()
-    expect(jest.mocked(logger().warn).mock.calls).toEqual([
-      ['Failed to look up the goal code', { errorName: 'TypeError' }],
-    ])
+    expect(logged()).toEqual([['warn', 'Failed to look up the goal code', { errorName: 'TypeError' }]])
     expect(errors.errors).toHaveLength(0)
   })
 
