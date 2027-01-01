@@ -210,6 +210,17 @@ const useShare = ({
   return { isSendingViewVisible, handleShare }
 }
 
+const useDeclineConfirmation = (isResponding: MutableRefObject<boolean>) => {
+  const [isDeclineConfirmationVisible, setDeclineConfirmationVisible] = useState(false)
+  // Set from what the pressed view showed, so a press handled after the confirmation has closed can't open it again.
+  const handleToggleDeclineConfirmation = useCallback(
+    () => setDeclineConfirmationVisible(!isDeclineConfirmationVisible && !isResponding.current),
+    [isDeclineConfirmationVisible, isResponding]
+  )
+
+  return { isDeclineConfirmationVisible, setDeclineConfirmationVisible, handleToggleDeclineConfirmation }
+}
+
 const useDecline = ({
   proofId,
   proof,
@@ -226,14 +237,9 @@ const useDecline = ({
 }: GuardedArgs) => {
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
-  const [isDeclineConfirmationVisible, setDeclineConfirmationVisible] = useState(false)
+  const { isDeclineConfirmationVisible, setDeclineConfirmationVisible, handleToggleDeclineConfirmation } =
+    useDeclineConfirmation(isResponding)
   const { findConnection, sendProblemReport, declineRequest, deleteConnection } = services
-
-  // Set from what the pressed view showed, so a press handled after the confirmation has closed can't open it again.
-  const handleToggleDeclineConfirmation = useCallback(
-    () => setDeclineConfirmationVisible(!isDeclineConfirmationVisible && !isResponding.current),
-    [isDeclineConfirmationVisible, isResponding]
-  )
 
   const handleConfirmDecline = useCallback(async () => {
     if (!proof || isResponding.current) {
@@ -287,6 +293,7 @@ const useDecline = ({
     holdReport,
     releaseReport,
     isResponding,
+    setDeclineConfirmationVisible,
     logger,
     t,
   ])
