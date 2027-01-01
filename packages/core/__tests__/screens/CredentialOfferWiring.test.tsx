@@ -315,9 +315,15 @@ describe('what the credential offer screen is wired to', () => {
   })
 
   test('draws the registered animations, while loading and through the accept', async () => {
-    getFormatData.mockReturnValue(new Promise(() => {}) as never)
+    let prepare!: () => void
+    getFormatData.mockReturnValue(
+      new Promise((resolve) => (prepare = () => resolve({ offer: { anoncreds: offerIds }, offerAttributes }))) as never
+    )
     const tree = await mount()
     expect(tree.getByTestId('record-loading-stub')).toBeTruthy()
+    prepare()
+    await settle()
+    expect(tree.queryByTestId('record-loading-stub')).toBeNull()
 
     await press(tree, 'AcceptCredentialOffer')
     expect(tree.getByTestId('pending-stub')).toBeTruthy()

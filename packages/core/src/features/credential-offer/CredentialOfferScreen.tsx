@@ -42,6 +42,7 @@ const CredentialOfferScreen: React.FC<CredentialOfferScreenProps> = ({
   const {
     credential,
     isLoading,
+    isPrepared,
     fields,
     contactName,
     headerContactName,
@@ -76,7 +77,7 @@ const CredentialOfferScreen: React.FC<CredentialOfferScreenProps> = ({
             <ThemedText>{headerContactName}</ThemedText> {t('CredentialOffer.IsOfferingYouACredential')}
           </ThemedText>
         </View>
-        {!isLoading && credential && (
+        {isPrepared && credential && (
           <View style={{ marginHorizontal: 15, marginBottom: 16 }}>
             <CredentialCardGen credential={credential} />
           </View>
@@ -104,6 +105,7 @@ const CredentialOfferScreen: React.FC<CredentialOfferScreenProps> = ({
             testID={testIdWithKey('AcceptCredentialOffer')}
             buttonType={ButtonType.Primary}
             onPress={handleAccept}
+            disabled={!isPrepared}
           />
         </View>
         <View style={styles.footerButton}>

@@ -937,9 +937,9 @@ describe('useCredentialOfferViewModel', () => {
       current = offer({ metadata: { schemaName: 'Schema Name' } })
       const hook = await mount()
 
-      await accept(hook)
+      await decline(hook)
 
-      expect(onAccepted).toHaveBeenCalledWith({
+      expect(onDeclined).toHaveBeenCalledWith({
         credentialId: 'offer',
         credentialName: 'Schema Name',
         contactName: 'the-connection',
@@ -1278,13 +1278,15 @@ describe('useCredentialOfferViewModel', () => {
       services.resolveOcaBundle,
     ]
 
-    test('calls nothing and stays loading for a record that is not a valid offer', async () => {
+    test('calls nothing and stops loading for a record that is not a valid offer', async () => {
       current = offer({ state: DidCommCredentialState.RequestSent })
 
       const hook = await mount()
 
       prepareCalls().forEach((call) => expect(call).not.toHaveBeenCalled())
-      expect(hook.result.current.isLoading).toBe(true)
+      expect(hook.result.current.isLoading).toBe(false)
+      expect(hook.result.current.isPrepared).toBe(false)
+      expect(onFailed).not.toHaveBeenCalled()
     })
 
     test('calls nothing without a record, and is loading only while the list is', async () => {
@@ -1368,9 +1370,9 @@ describe('useCredentialOfferViewModel', () => {
     })
 
     test.each([
-      ['is pending', () => new Promise(() => {})],
-      ['fails', () => Promise.reject(new Error('no format data'))],
-    ])('runs again for a new record object, and keeps the fields while that run %s', async (_, formatData) => {
+      ['is pending', () => new Promise(() => {}), true],
+      ['fails', () => Promise.reject(new Error('no format data')), false],
+    ])('runs again for a new record object, and keeps the fields while that run %s', async (_, formatData, loading) => {
       const hook = await mount()
       services.getOfferFormatData.mockImplementation(formatData)
       current = offer()
@@ -1378,7 +1380,7 @@ describe('useCredentialOfferViewModel', () => {
       await update(hook)
 
       expect(services.getOfferFormatData).toHaveBeenCalledTimes(2)
-      expect(hook.result.current.isLoading).toBe(true)
+      expect(hook.result.current.isLoading).toBe(loading)
       expect(values(hook)).toEqual(['Ada'])
     })
 
@@ -1458,9 +1460,8 @@ describe('useCredentialOfferViewModel', () => {
       expect(hook.result.current.credential?.credentialAttributes).toMatchObject(offerAttributes)
     })
 
-    // Pins #107.
     test.each(['getOfferFormatData', 'fillCredentialMetadata', 'setOfferAttributes', 'resolveOcaBundle'] as const)(
-      'stays loading, reports nothing and logs only the class when %s fails',
+      'ends loading, reports 1051 once and logs only the class when %s fails',
       async (name) => {
         const error = new TypeError('private detail')
         if (name === 'setOfferAttributes') {
@@ -1473,8 +1474,11 @@ describe('useCredentialOfferViewModel', () => {
 
         const hook = await mount()
 
-        expect(hook.result.current.isLoading).toBe(true)
-        expect(onFailed).not.toHaveBeenCalled()
+        expect(hook.result.current.isLoading).toBe(false)
+        expect(hook.result.current.isPrepared).toBe(false)
+        expect(onFailed.mock.calls.map(([failure]) => [failure.operation, failure.error.code])).toEqual([
+          ['load', 1051],
+        ])
         expectNoOutcome()
         expect(logger.error.mock.calls).toEqual([
           ['Failed to prepare the credential offer for display', { errorName: 'TypeError' }],
@@ -1581,10 +1585,10 @@ describe('useCredentialOfferViewModel', () => {
 
       await act(async () => older.resolve(bundleWith('Older')))
 
-      expect(hook.result.current.isLoading).toBe(true)
+      expect(hook.result.current.isLoading).toBe(false)
       expect(values(hook)).toEqual([])
       expect(logger.error.mock.calls).toEqual([preparingFailed])
-      expect(onFailed).not.toHaveBeenCalled()
+      expect(onFailed).toHaveBeenCalledTimes(1)
     })
 
     test('a run replaced before its first step still makes its calls', async () => {
