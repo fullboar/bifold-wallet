@@ -5,6 +5,7 @@ import { fireEvent, render, waitFor, act } from '@testing-library/react-native'
 import React from 'react'
 import { DeviceEventEmitter, EmitterSubscription } from 'react-native'
 import Toast from 'react-native-toast-message'
+import { ReactTestInstance } from 'react-test-renderer'
 import { container } from 'tsyringe'
 
 import { ToastType } from '../../src/components/toast/BaseToast'
@@ -345,9 +346,9 @@ describe('Connection Screen', () => {
         errorSubscription.remove()
       })
 
-      const press = async (tree: ReturnType<typeof render>, key: string) => {
+      const press = async (button: ReactTestInstance) => {
         await act(async () => {
-          fireEvent.press(tree.getByTestId(testIdWithKey(key)))
+          fireEvent.press(button)
         })
       }
 
@@ -356,7 +357,7 @@ describe('Connection Screen', () => {
         const tree = await connect(oobRecordId)
         expectOffer(tree, offerId)
 
-        await press(tree, 'AcceptCredentialOffer')
+        await press(tree.getByTestId(testIdWithKey('AcceptCredentialOffer')))
         await later()
 
         expect(acceptOffer).toHaveBeenCalledTimes(1)
@@ -371,8 +372,8 @@ describe('Connection Screen', () => {
       test('can be declined, without telling an issuer', async () => {
         const tree = await connect(oobRecordId)
 
-        await press(tree, 'DeclineCredentialOffer')
-        await press(tree, 'ConfirmDeclineButton')
+        await press(tree.getByTestId(testIdWithKey('DeclineCredentialOffer')))
+        await press(tree.getByTestId(testIdWithKey('ConfirmDeclineButton')))
         await later()
 
         expect(declineOffer).toHaveBeenCalledTimes(1)
