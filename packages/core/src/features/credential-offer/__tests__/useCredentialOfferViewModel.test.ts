@@ -1164,6 +1164,74 @@ describe('useCredentialOfferViewModel', () => {
       expect(reports()).toEqual([report, missing])
     })
 
+    // Confirm, Cancel, Decline, Confirm, with both calls still pending when the record goes.
+    const declineTwiceThenLoseTheRecord = async () => {
+      const first = deferred()
+      const second = deferred()
+      services.declineOffer.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+      const hook = await mount()
+      toggleDecline(hook)
+      const [firstRun] = await start(hook.result.current.handleConfirmDecline)
+      toggleDecline(hook)
+      toggleDecline(hook)
+      const [secondRun] = await start(hook.result.current.handleConfirmDecline)
+      expect(services.declineOffer.mock.calls).toEqual([['offer'], ['offer']])
+      await recordGoes(hook)
+
+      const settleCall = async (call: typeof first, running: Promise<void>, outcome: 'resolves' | 'rejects') => {
+        await act(async () => {
+          if (outcome === 'resolves') {
+            call.resolve()
+          } else {
+            call.reject(new Error('failed'))
+          }
+          await running
+        })
+        await update(hook)
+      }
+
+      return {
+        first: (outcome: 'resolves' | 'rejects') => settleCall(first, firstRun, outcome),
+        second: (outcome: 'resolves' | 'rejects') => settleCall(second, secondRun, outcome),
+      }
+    }
+    const failed = ['decline', 1025]
+
+    test('is not reported when the first of two declines fails and the second succeeds', async () => {
+      const settles = await declineTwiceThenLoseTheRecord()
+
+      await settles.first('rejects')
+      expect(reports()).toEqual([failed])
+      expectNoOutcome()
+
+      await settles.second('resolves')
+      expect(reports()).toEqual([failed])
+      expect(onDeclined.mock.calls).toEqual([[result]])
+    })
+
+    test('is not reported when the first of two declines succeeds and the second fails', async () => {
+      const settles = await declineTwiceThenLoseTheRecord()
+
+      await settles.first('resolves')
+      expect(reports()).toEqual([])
+      expect(onDeclined.mock.calls).toEqual([[result]])
+
+      await settles.second('rejects')
+      expect(reports()).toEqual([failed])
+      expect(onDeclined).toHaveBeenCalledTimes(1)
+    })
+
+    test('is reported once, after the second error, when both of two declines fail', async () => {
+      const settles = await declineTwiceThenLoseTheRecord()
+
+      await settles.first('rejects')
+      expect(reports()).toEqual([failed])
+
+      await settles.second('rejects')
+      expect(reports()).toEqual([failed, failed, missing])
+      expectNoOutcome()
+    })
+
     test.each([
       ['an accept', failedAccept],
       ['a decline', failedDecline],

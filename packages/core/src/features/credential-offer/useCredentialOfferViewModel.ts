@@ -292,8 +292,8 @@ const useDeclineOffer = (
 ) => {
   const { t } = useTranslation()
   const [isDeclineConfirmationVisible, setDeclineConfirmationVisible] = useState(false)
-  // State, not a ref: releasing it has to rerun the missing-record report.
-  const [isDeclineHeld, setDeclineHeld] = useState(false)
+  // A count, as Confirm can be pressed again mid-decline. State, so a rejection reruns the missing-record report.
+  const [unrejectedDeclines, setUnrejectedDeclines] = useState(0)
   const { findConnection, declineOffer, sendProblemReport } = services
 
   useEffect(() => {
@@ -309,11 +309,11 @@ const useDeclineOffer = (
       return
     }
 
-    setDeclineHeld(true)
+    setUnrejectedDeclines((count) => count + 1)
     try {
       await declineOffer(credential.id)
     } catch (thrown) {
-      setDeclineHeld(false)
+      setUnrejectedDeclines((count) => count - 1)
       const error = toBifoldError(thrown, t('Error.Title1025'), t('Error.Message1025'), 1025)
       onFailed({ operation: 'decline', error })
       return
@@ -337,7 +337,12 @@ const useDeclineOffer = (
     logger,
   ])
 
-  return { isDeclineConfirmationVisible, isDeclineHeld, handleToggleDeclineConfirmation, handleConfirmDecline }
+  return {
+    isDeclineConfirmationVisible,
+    isDeclineHeld: unrejectedDeclines > 0,
+    handleToggleDeclineConfirmation,
+    handleConfirmDecline,
+  }
 }
 
 export const useCredentialOfferViewModel = (args: CredentialOfferViewModelArgs): CredentialOfferViewModel => {

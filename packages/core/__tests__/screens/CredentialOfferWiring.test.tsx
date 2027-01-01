@@ -738,6 +738,35 @@ describe('what the credential offer screen is wired to', () => {
     })
   })
 
+  test('stays while a second decline runs after the first failed with the record gone', async () => {
+    const first = deferred()
+    const second = deferred()
+    declineOffer.mockReturnValueOnce(first.promise as never).mockReturnValueOnce(second.promise as never)
+    const tree = await mount()
+    await confirmDecline(tree)
+    await press(tree, 'CancelDeclineButton')
+    await confirmDecline(tree)
+    expect(declineOffer).toHaveBeenCalledTimes(2)
+    await recordGoes(tree)
+
+    first.reject(new Error('failed'))
+    await settle()
+
+    await expectNowAndLater(() => {
+      expect(errorCodes()).toEqual([1025])
+      doubles.expectWentNowhere()
+    })
+
+    second.resolve()
+    await settle()
+
+    await expectNowAndLater(() => {
+      expect(errorCodes()).toEqual([1025])
+      expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardDeclined)]])
+      expect(propParent().mock.calls).toEqual([home])
+    })
+  })
+
   test.each([
     ['load', 1043],
     ['accept', 1035],
