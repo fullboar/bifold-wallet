@@ -1600,19 +1600,24 @@ describe('useProofRequestViewModel', () => {
         endingCall(running).mockReturnValue(held.promise)
         const hook = await mount()
         const model = hook.result.current
-        let sameRender!: Promise<void[]>
+        let first!: Promise<void>
+        let hasSameRenderSettled = false
 
         // Both from one render: the second press comes before the first has rendered anything.
         await act(async () => {
-          sameRender = Promise.all([press[running](model), press[pressed](model)])
+          first = press[running](model)
+          press[pressed](model).then(() => (hasSameRenderSettled = true))
         })
         const later = await start(hook, press[pressed])
         await settle()
+        expect({ sameRender: hasSameRenderSettled, later: later.hasSettled() }).toEqual({
+          sameRender: true,
+          later: true,
+        })
         expect(reported()).toEqual([])
 
         held.resolve()
-        await act(async () => sameRender)
-        await later.settled()
+        await act(async () => first)
         await run(hook, press[pressed])
 
         expect(callCounts()).toEqual(
