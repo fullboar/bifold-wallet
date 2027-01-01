@@ -510,6 +510,45 @@ describe('what the proof request screen is wired to', () => {
     expect(tree.getByText('shelf-nine')).toBeTruthy()
   })
 
+  test.each([
+    {
+      workflow: 'attestation',
+      started: AttestationEventTypes.Started,
+      completed: AttestationEventTypes.Completed,
+    },
+    {
+      workflow: 'credential provisioning',
+      started: CredentialProvisioningEventTypes.Started,
+      completed: CredentialProvisioningEventTypes.Completed,
+    },
+  ])('$workflow in progress hides the buttons until it completes', async ({ started, completed }) => {
+    state = { ...testDefaultState, preferences: { ...testDefaultState.preferences, developerModeEnabled: true } }
+    const buttons = ['Share', 'Decline', 'JSONDetails']
+    const tree = await mount()
+    const drawn = () => buttons.filter((key) => has(tree, key))
+    expect(drawn()).toEqual(buttons)
+
+    await emit(started)
+
+    expect(has(tree, 'ProofRequestLoading')).toBe(true)
+    expect(drawn()).toEqual([])
+
+    await emit(completed)
+
+    expect(drawn()).toEqual(buttons)
+
+    await press(tree, 'Share')
+
+    expect(acceptRequest.mock.calls).toEqual([
+      [
+        {
+          proofExchangeRecordId: proofId,
+          proofFormats: { indy: { attributes: { level: levelMatch }, predicates: {}, selfAttestedAttributes: {} } },
+        },
+      ],
+    ])
+  })
+
   test('the cards stay hidden until both workflows have completed', async () => {
     const tree = await mount()
     await emit(AttestationEventTypes.Started)

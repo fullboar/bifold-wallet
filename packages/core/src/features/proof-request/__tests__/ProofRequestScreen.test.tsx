@@ -255,12 +255,24 @@ describe('ProofRequestScreen', () => {
     })
   })
 
-  test('the footer follows the credential lookup alone, not the loading view', () => {
-    given({ isLoadingViewVisible: true, isLoading: false })
-    expect(footerButtons(render(screen()))).toContain('Share')
+  test.each([false, true])('the buttons stay hidden while it is loading, with Share blocked: %s', (isShareBlocked) => {
+    const cancel = testIdWithKey('Cancel')
 
-    given({ isLoadingViewVisible: false, isLoading: true })
-    expect(footerButtons(render(screen()))).toEqual([])
+    for (const isLoading of [false, true]) {
+      given({ isLoadingViewVisible: true, isLoading, isShareBlocked })
+      const tree = render(screen())
+
+      // Both Cancels have this testID, so count them and check which view holds it.
+      expect(tree.queryAllByTestId(cancel)).toHaveLength(1)
+      expect(within(tree.getByTestId(testIdWithKey('ProofRequestLoading'))).queryAllByTestId(cancel)).toHaveLength(1)
+      expect(['Share', 'Decline', 'JSONDetails'].filter((key) => has(tree, key))).toEqual([])
+
+      given({ isShareBlocked })
+      tree.rerender(screen())
+
+      expect(has(tree, 'ProofRequestLoading')).toBe(false)
+      expect(footerButtons(tree)).toEqual(isShareBlocked ? ['Cancel'] : ['Share', 'Decline', 'JSONDetails'])
+    }
   })
 
   test.each([
