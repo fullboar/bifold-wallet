@@ -2,7 +2,7 @@ import type { Agent } from '@credo-ts/core'
 import type { PropsWithChildren } from 'react'
 import { RecordNotFoundError } from '@credo-ts/core'
 import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
-import { useState, createContext, useCallback, useContext, useEffect } from 'react'
+import { useState, createContext, useContext, useEffect, useLayoutEffect } from 'react'
 import * as React from 'react'
 
 import { logReadFailure, recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
@@ -87,13 +87,14 @@ const fetchAllProofInformation = async (
 }
 
 const ProofFormatDataContext = createContext<FormattedProofDataState | undefined>(undefined)
-const StartReadingContext = createContext<() => void>(() => undefined)
+const SetInUseContext = createContext<(inUse: boolean) => void>(() => undefined)
 
 export const useProofsFormatData = () => {
   const proofFormatDataContext = useContext(ProofFormatDataContext)
-  const startReading = useContext(StartReadingContext)
+  const setInUse = useContext(SetInUseContext)
 
-  useEffect(() => startReading(), [startReading])
+  // A layout effect, so the read starts in the same task as the mount and hears what is saved after it.
+  useLayoutEffect(() => setInUse(true), [setInUse])
 
   if (!proofFormatDataContext) {
     throw new Error('useProofFormatData must be used within a ProofFormatDataContextProvider')
@@ -107,18 +108,18 @@ export const useProofFormatDataById = (id: string): ProofFormatData | undefined 
   return formattedData.find((c) => c.id === id)
 }
 
-// The agent to read, which is none until a hook is used. That is never undone, so a component that
-// comes back, or a new agent, doesn't wait.
+// Holds the agent back until a hook is used, so an app that uses none pays for no reads. The flag is never
+// cleared: a consumer that comes back, or a new agent, shouldn't wait for a hook again.
 const useAgentOnceUsed = (agent: Agent | undefined, setState: (state: FormattedProofDataState) => void) => {
   const [inUse, setInUse] = useState(false)
-  const startReading = useCallback(() => setInUse(true), [])
 
-  // Apart from the read, so a first use without an agent doesn't reset again and re-render the users.
+  // Kept out of the read effect, which has no agent until a hook is used: there it would reset at every
+  // mount and re-render the hook's consumers.
   useEffect(() => {
     if (!agent) setState({ formattedData: [], loading: true })
   }, [agent, setState])
 
-  return { agent: inUse ? agent : undefined, startReading }
+  return { agent: inUse ? agent : undefined, setInUse }
 }
 
 interface Props {
@@ -134,7 +135,7 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent: pr
     loading: true,
   })
 
-  const { agent, startReading } = useAgentOnceUsed(providedAgent, setState)
+  const { agent, setInUse } = useAgentOnceUsed(providedAgent, setState)
 
   useEffect(() => {
     if (!agent) return
@@ -185,9 +186,9 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent: pr
   }, [agent])
 
   return (
-    <StartReadingContext.Provider value={startReading}>
+    <SetInUseContext.Provider value={setInUse}>
       <ProofFormatDataContext.Provider value={state}>{children}</ProofFormatDataContext.Provider>
-    </StartReadingContext.Provider>
+    </SetInUseContext.Provider>
   )
 }
 

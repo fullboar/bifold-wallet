@@ -8,7 +8,8 @@ import {
   DidCommProofRole,
   DidCommProofState,
 } from '@credo-ts/didcomm'
-import React from 'react'
+import React, { useEffect } from 'react'
+import { create, ReactTestRenderer } from 'react-test-renderer'
 
 import AgentProvider from '../src/AgentProvider'
 import CredentialFormatDataProvider, {
@@ -17,7 +18,7 @@ import CredentialFormatDataProvider, {
 } from '../src/CredentialFormatDataProvider'
 import ProofFormatDataProvider, { useProofFormatDataById, useProofsFormatData } from '../src/ProofFormatDataProvider'
 
-import { fakeAgent, FakeAgent, mountProvider, settle } from './helpers'
+import { actEnvironment, fakeAgent, FakeAgent, mountProvider, settle } from './helpers'
 
 interface FormatData {
   id: string
@@ -277,6 +278,62 @@ describe.each(cases)('$name, read on first use', ({ Provider, api, useData, useD
       expect(next.listenerCount()).toBe(3)
       expect(fake.listenerCount()).toBe(0)
     })
+
+    it('goes back to loading when the agent goes away', async () => {
+      const fake = fakeAgent()
+      const view = mountProvider(Provider, fake, <List />)
+      await read(fake, 'a')
+      await finish(fake, 0)
+
+      view.setAgent(undefined)
+
+      expect(latest()).toEqual({ formattedData: [], loading: true })
+      expect(fake.listenerCount()).toBe(0)
+    })
+  })
+
+  describe('a hook used from the first render', () => {
+    it('renders once before its read finishes', () => {
+      const fake = fakeAgent()
+
+      mountProvider(Provider, fake, <List />)
+
+      expect(fake.reads).toHaveLength(1)
+      expect(renders).toHaveLength(1)
+    })
+
+    it("lists first a record saved by an async call from a parent's mount effect", async () => {
+      const fake = fakeAgent()
+      const Parent = () => {
+        useEffect(() => void Promise.resolve().then(() => fake.save(make('b'))), [])
+        return (
+          <Provider agent={fake.agent as never}>
+            <List />
+          </Provider>
+        )
+      }
+      const idle = async () => {
+        for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setTimeout(resolve))
+      }
+
+      // Outside act, which renders again before any microtask runs and so would hide a late start.
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = false
+      try {
+        const renderer: ReactTestRenderer = create(<Parent />)
+        await idle()
+        // The read was asked for before the save, so it doesn't return the record.
+        fake.reads[0]?.resolve([make('a')])
+        await idle()
+        fake.fetches.forEach((fetch) => fetch.resolve({ request: { version: 'v1' } }))
+        await idle()
+
+        expect(listed()).toEqual(['b:v1', 'a:v1'])
+        renderer.unmount()
+        await idle()
+      } finally {
+        actEnvironment.IS_REACT_ACT_ENVIRONMENT = true
+      }
+    })
   })
 
   describe('before there is an agent', () => {
@@ -299,10 +356,13 @@ describe.each(cases)('$name, read on first use', ({ Provider, api, useData, useD
     })
   })
 
-  it('ignores a superseded read that finishes last under StrictMode, and leaves no listener', async () => {
+  it('reads once under StrictMode, ignores a superseded read and leaves no listener', async () => {
     const fake = fakeAgent()
     const next = fakeAgent()
     const view = mountProvider(Provider, fake, <List />, { strict: true })
+
+    expect(fake.reads).toHaveLength(1)
+
     view.setAgent(next)
     await read(next, 'b')
     await finish(next, 0)
