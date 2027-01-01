@@ -8,6 +8,7 @@ import path from 'path'
 import React from 'react'
 import { DeviceEventEmitter, EmitterSubscription } from 'react-native'
 
+import ErrorModal from '../../src/components/modals/ErrorModal'
 import { EventTypes } from '../../src/constants'
 import { NetworkProvider } from '../../src/contexts/network'
 import CredentialOffer from '../../src/screens/CredentialOffer'
@@ -68,6 +69,9 @@ const press = async (tree: Awaited<ReturnType<typeof renderOffer>>, key: string)
     fireEvent(tree.getByTestId(testIdWithKey(key)), 'press')
   })
 }
+
+const shown = (tree: Awaited<ReturnType<typeof renderOffer>>, key: string) =>
+  tree.queryByTestId(testIdWithKey(key)) !== null
 
 let errors: BifoldError[]
 let errorSubscription: EmitterSubscription
@@ -143,12 +147,25 @@ describe('CredentialOffer Screen', () => {
     expect(useNavigation().navigate).not.toHaveBeenCalled()
   })
 
-  // Pins #31: the pending modal should not stay up after a failed accept.
-  test('a failed accept reports error 1024 and leaves the pending modal up', async () => {
-    acceptOffer.mockRejectedValueOnce(new Error('accept failed'))
+  // Holds the next accept call open, so a test can see the accept view before the call fails.
+  const holdNextAccept = () => {
+    let reject: (reason: Error) => void = () => {}
+    acceptOffer.mockImplementationOnce(
+      () =>
+        new Promise<never>((_resolve, fail) => {
+          reject = fail
+        })
+    )
+    return () => act(async () => reject(new Error('accept failed')))
+  }
+
+  test('a failed accept reports error 1024, returns to the offer, and Accept then works', async () => {
+    const failAccept = holdNextAccept()
     const tree = await renderOffer()
 
     await press(tree, 'AcceptCredentialOffer')
+    expect(shown(tree, 'CredentialOnTheWay')).toBe(true)
+    await failAccept()
 
     expect(errors).toHaveLength(1)
     expect(errors[0]).toMatchObject({
@@ -157,16 +174,61 @@ describe('CredentialOffer Screen', () => {
       description: 'Error.Message1024',
       message: 'accept failed',
     })
-    expect(tree.getByTestId(testIdWithKey('CredentialOnTheWay'))).toBeTruthy()
-    expect(tree.getByTestId(testIdWithKey('BackToHome'))).toBeTruthy()
-    expect(tree.queryByTestId(testIdWithKey('Done'))).toBeNull()
+    expect(shown(tree, 'CredentialOnTheWay')).toBe(false)
+    expect(shown(tree, 'BackToHome')).toBe(false)
     expect(parentNavigate).not.toHaveBeenCalled()
+    expect(ownNavigate).not.toHaveBeenCalled()
     expect(useNavigation().navigate).not.toHaveBeenCalled()
 
-    await press(tree, 'BackToHome')
+    await press(tree, 'AcceptCredentialOffer')
 
-    expect(useNavigation().navigate).toHaveBeenCalledTimes(1)
-    expect(useNavigation().navigate).toHaveBeenCalledWith(TabStacks.HomeStack, { screen: Screens.Home })
+    expect(acceptOffer).toHaveBeenCalledTimes(2)
+    expect(acceptOffer).toHaveBeenNthCalledWith(1, { credentialExchangeRecordId: credentialRecord.id })
+    expect(acceptOffer).toHaveBeenNthCalledWith(2, { credentialExchangeRecordId: credentialRecord.id })
+    expect(shown(tree, 'CredentialOnTheWay')).toBe(true)
+    expect(errors).toHaveLength(1)
+  })
+
+  test('after a failed accept the offer can be declined', async () => {
+    acceptOffer.mockRejectedValueOnce(new Error('accept failed'))
+    const tree = await renderOffer()
+    await press(tree, 'AcceptCredentialOffer')
+
+    await press(tree, 'DeclineCredentialOffer')
+    await press(tree, 'ConfirmDeclineButton')
+
+    expect(declineOffer).toHaveBeenCalledTimes(1)
+    expect(declineOffer).toHaveBeenCalledWith({ credentialExchangeRecordId: credentialRecord.id })
+    expect(parentNavigate).toHaveBeenCalledTimes(1)
+    expect(parentNavigate).toHaveBeenCalledWith(TabStacks.HomeStack, { screen: Screens.Home })
+    expect(errors).toHaveLength(1)
+  })
+
+  test('after a failed accept the error box shows by itself and can be dismissed', async () => {
+    const failAccept = holdNextAccept()
+    const tree = render(
+      <BasicAppContext>
+        <NetworkProvider>
+          <CredentialOffer credentialId="123" navigation={navigation} />
+          <ErrorModal />
+        </NetworkProvider>
+      </BasicAppContext>
+    )
+    await act(async () => {})
+
+    await press(tree, 'AcceptCredentialOffer')
+    expect(shown(tree, 'CredentialOnTheWay')).toBe(true)
+    expect(tree.queryByText('Error.Title1024')).toBeNull()
+    await failAccept()
+
+    expect(tree.getByText('Error.Title1024')).toBeTruthy()
+    expect(shown(tree, 'CredentialOnTheWay')).toBe(false)
+
+    await press(tree, 'Okay')
+
+    expect(tree.queryByText('Error.Title1024')).toBeNull()
+    expect(shown(tree, 'AcceptCredentialOffer')).toBe(true)
+    expect(shown(tree, 'DeclineCredentialOffer')).toBe(true)
   })
 
   test('pressing decline asks first, and cancelling declines nothing', async () => {
