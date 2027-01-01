@@ -161,7 +161,6 @@ describe('the credential lookup for a proof request', () => {
     )
     await act(async () => {})
 
-    // The picker emits 1026 for a lookup that rejects, so its absence shows that nothing reached it.
     expect(errors).toEqual([expect.objectContaining({ code: 1043 })])
   })
 })
