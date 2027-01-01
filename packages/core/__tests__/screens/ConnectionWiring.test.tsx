@@ -611,6 +611,20 @@ describe('Connection screen wiring', () => {
           'proof a-proof',
         ],
       },
+      {
+        name: 'a timeout redirect while connecting leaves nothing to show, whatever the workflow does next',
+        oobRecordId: OFFER,
+        options: { config: REDIRECT },
+        steps: [start, wait(10_000), wait(10_000), complete, start],
+        shows: ['loading connecting', 'home', 'history', 'blank', 'blank', 'blank', 'blank'],
+      },
+      {
+        name: 'a workflow that starts after the redirect shows nothing and does not redirect again',
+        oobRecordId: OFFER,
+        options: { config: REDIRECT },
+        steps: [wait(10_000), start, wait(10_000)],
+        shows: ['home', 'history', 'blank', 'blank', 'blank'],
+      },
     ])('$name', async ({ oobRecordId, options, steps, shows }) => {
       const opened = open({ oobRecordId }, { history: true, ...options })
 
@@ -643,5 +657,85 @@ describe('Connection screen wiring', () => {
 
     expect(effects()).toEqual(before)
     expect(mockDrawn).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    [{ proofId: 'a-proof' }, { oobRecordId: UNKNOWN }],
+    [{ credentialId: 'an-offer' }, { oobRecordId: UNKNOWN }],
+    [{ proofId: 'a-proof' }, { credentialId: 'an-offer' }],
+  ])('#132: replacing the route params does not throw (%#)', async (params, next) => {
+    const { tree, setParams } = open(params)
+    await settle()
+
+    expect(() => setParams(next)).not.toThrow()
+    await settle()
+
+    expect(tree.queryByTestId('RecordScreen')).not.toBeNull()
+  })
+
+  test('reports ready once and keeps the offer it first showed', async () => {
+    const { tree, list } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER, 'first')] })
+    await settle()
+
+    await list.set([offerFor(OFFER, 'second')])
+    await emit(Started)
+    await emit(Completed)
+
+    expect(onScreen(tree)).toBe('offer first')
+    expect(own.setOptions).toHaveBeenCalledTimes(1)
+  })
+
+  test('draws an offer on a reused connection, with lookups resolving in call order', async () => {
+    const resolveLookups = hold(findOob, async () => ({
+      reuseConnectionId: connectionFor(OFFER).id,
+      outOfBandInvitation: { goalCode: 'aries.vc.issue' },
+      getTags: () => ({}),
+    }))
+    const { tree, logger } = open({ oobRecordId: 'reused' }, { items: [offerFor(OFFER)], history: true })
+    await settle()
+
+    await resolveLookups()
+
+    expect(onScreen(tree)).toBe('offer an-offer')
+    expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)]])
+    expect(logger().error).not.toHaveBeenCalled()
+  })
+
+  test('looks nothing up again on a re-render with the same params', async () => {
+    const { setParams } = open({ oobRecordId: UNKNOWN })
+    await settle()
+    const lookups = () => [findOob.mock.calls.length, getAll.mock.calls.length]
+    const before = lookups()
+
+    setParams({ oobRecordId: UNKNOWN })
+    await settle()
+
+    expect(lookups()).toEqual(before)
+  })
+
+  test.each([
+    ['offer an-offer', { credentialId: 'an-offer' }, 'Screens.CredentialOffer'],
+    ['proof a-proof', { proofId: 'a-proof' }, 'Screens.ProofRequest'],
+  ])('opened with an id, a new language changes the title of %s and nothing else', async (shown, params, title) => {
+    const { tree, setParams, loadHistory, logger } = open(params, { history: true })
+    await settle()
+    const done = () => [jest.mocked(loadHistory).mock.calls.length, jest.mocked(logger().error).mock.calls.length]
+    const before = done()
+    const inFrench = (key: string) => `fr ${key}`
+    const translation = jest
+      .spyOn(jest.requireActual('react-i18next'), 'useTranslation')
+      .mockReturnValue({ t: inFrench, i18n: { language: 'fr', t: inFrench } })
+
+    setParams(params)
+    await settle()
+    translation.mockRestore()
+
+    expect(own.setOptions.mock.calls).toEqual([[{ title }], [{ title: `fr ${title}` }]])
+    expect(done()).toEqual(before)
+    expect(parent.navigate).not.toHaveBeenCalled()
+    expect(parent.dispatch).not.toHaveBeenCalled()
+    expect(findOob).not.toHaveBeenCalled()
+    expect(onScreen(tree)).toBe(shown)
+    expect(mockDrawn).toHaveBeenCalledTimes(1)
   })
 })
