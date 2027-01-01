@@ -111,6 +111,15 @@ describe('ProofRequestAccept Screen', () => {
     await doubles.expectPressGoesTo(tree, 'BackToHome', TabStacks.HomeStack, { screen: Screens.Home })
   })
 
+  test('with no record and without finished only, it is sending, and Back to home goes home', async () => {
+    const tree = render(acceptScreen({ visible: true, proofId: 'no-such-proof' }))
+    await settle()
+
+    expectSending(tree)
+    doubles.expectWentNowhere()
+    await doubles.expectPressGoesTo(tree, 'BackToHome', TabStacks.HomeStack, { screen: Screens.Home })
+  })
+
   test('shows nothing while hidden, even for a sent record', async () => {
     records.set('proof-being-sent', proofRecord('proof-being-sent', DidCommProofState.Done))
 

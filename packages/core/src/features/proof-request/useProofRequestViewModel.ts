@@ -1,4 +1,4 @@
-import { useProofById } from '@bifold/react-hooks'
+import { useProofById, useProofs } from '@bifold/react-hooks'
 import { Attribute, Predicate } from '@bifold/oca/build/legacy'
 import { AnonCredsCredentialsForProofRequest } from '@credo-ts/anoncreds'
 import {
@@ -28,7 +28,7 @@ import { ResolveOcaBundle, useSensitiveAttributeWarning } from './useSensitiveAt
 import { useCredentialsForRequest } from './useCredentialsForRequest'
 import { useOpenQuestion } from './useOpenQuestion'
 import { useProofRequestResponses } from './useProofRequestResponses'
-import { useEndedElsewhereReport, useMissingRecordReport, useStateError } from './useRecordReports'
+import { useEndedElsewhereReport, useMissingRecordReport, useReportHold, useStateError } from './useRecordReports'
 import { useRequester } from './useRequester'
 
 export type ProofRequestResult = { proofId: string; connectionId?: string; contactName?: string }
@@ -51,8 +51,8 @@ export type ProofRequestOutcomeActions = {
   /** At most once for each proof id while the feature stays mounted, however the record changes afterwards. */
   onEndedElsewhere: (result: ProofRequestResult & { state: 'declined' | 'abandoned' }) => void
   /**
-   * Can fire more than once, and after the feature is removed. Keep it stable: a new identity reports a missing record
-   * again.
+   * Can fire more than once, and after the feature is removed. A missing record (1034) is reported at most once, and
+   * can follow a failed `share`, `decline` or `cancel`.
    */
   onFailed: (failure: Failure<'load' | 'share' | 'decline' | 'cancel'>) => void
   /** Without it, no card offers a change. */
@@ -105,8 +105,10 @@ export type ProofRequestCard = {
 }
 
 export type ProofRequestViewModel = {
+  /** False while the record is missing. The view then draws none of the request's controls. */
+  hasRecord: boolean
   connectionId: string | undefined
-  /** The credentials for the request are being read. The footer follows this alone. */
+  /** Reading the request's credentials or, without a record, the proof list. The footer also needs `hasRecord`. */
   isLoading: boolean
   /** `isLoading` or `workflowInProgress`: the loading view replaces the header and the cards. */
   isLoadingViewVisible: boolean
@@ -211,12 +213,37 @@ const useViewJson = (
   return onViewJson ? viewJson : undefined
 }
 
+// Without a record there are no credentials to read, so the proof list's loading counts instead.
+const useRecordLoading = (proof: DidCommProofExchangeRecord | undefined, isCredentialsLoading: boolean) => {
+  const { loading: isListLoading } = useProofs()
+
+  return { isListLoading, isLoading: proof ? isCredentialsLoading : isListLoading }
+}
+
+type BoxVisibility = 'isStateErrorVisible' | 'isShareBlockedDetailsVisible' | 'isDeclineConfirmationVisible'
+
+// A box left open would still be about a request that isn't there.
+const getRecordVisibility = (
+  proof: DidCommProofExchangeRecord | undefined,
+  boxes: Pick<ProofRequestViewModel, BoxVisibility>
+) => {
+  const hasRecord = Boolean(proof)
+
+  return {
+    hasRecord,
+    isStateErrorVisible: hasRecord && boxes.isStateErrorVisible,
+    isShareBlockedDetailsVisible: hasRecord && boxes.isShareBlockedDetailsVisible,
+    isDeclineConfirmationVisible: hasRecord && boxes.isDeclineConfirmationVisible,
+  }
+}
+
 export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): ProofRequestViewModel => {
   const { proofId, services, contactNames, workflowInProgress, onFailed } = args
   const proof = useProofById(proofId)
   const { contactName, headerContactName, goalCode } = useRequester(proof, contactNames, services)
   const isLocalExit = useRef(false)
   const { askQuestion, abandonQuestion } = useOpenQuestion()
+  const reportHold = useReportHold()
 
   const { isStateErrorVisible, stateErrorMessage, hideStateError } = useStateError(proof, isLocalExit)
   useEndedElsewhereReport({
@@ -225,9 +252,9 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
     contactName,
     isLocalExit,
     abandonQuestion,
+    holdReport: reportHold.holdReport,
     onEndedElsewhere: args.onEndedElsewhere,
   })
-  useMissingRecordReport(proof, onFailed)
   const credentials = useCredentialsForRequest({
     proofId,
     proof,
@@ -236,7 +263,8 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
     onChooseCredential: args.onChooseCredential,
     askQuestion,
   })
-  const { isLoading, retrievedCredentials, activeCredentials } = credentials
+  const { retrievedCredentials, activeCredentials } = credentials
+  const { isListLoading, isLoading } = useRecordLoading(proof, credentials.isLoading)
   const hasSensitiveAttributes = useSensitiveAttributeWarning(activeCredentials, services.resolveOcaBundle)
 
   const responses = useProofRequestResponses({
@@ -249,8 +277,11 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
     descriptorMetadata: credentials.descriptorMetadata,
     abandonQuestion,
     isLocalExit,
+    ...reportHold,
   })
   const { handleCancel } = responses
+  const isHeld = responses.isSendingViewVisible || reportHold.isReportHeld
+  useMissingRecordReport({ proofId, proof, isListLoading, isHeld, onFailed })
 
   const handleRetryAfterStateError = useCallback(async () => {
     hideStateError()
@@ -272,10 +303,10 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
     hasMatches: !!retrievedCredentials,
     hasSensitiveAttributes,
     showsConnectionAlert: !isLoading && Boolean(contactName) && goalCode === 'aries.vc.verify',
-    isStateErrorVisible,
     stateErrorMessage,
     ...shareBlock,
     ...responses,
+    ...getRecordVisibility(proof, { isStateErrorVisible, ...shareBlock, ...responses }),
     handleRetryAfterStateError,
     handleViewJson,
   }

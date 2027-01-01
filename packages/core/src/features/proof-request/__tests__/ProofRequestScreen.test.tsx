@@ -111,6 +111,7 @@ const calledHandlers = () =>
 describe('ProofRequestScreen', () => {
   const given = (state: Partial<ProofRequestViewModel> = {}) =>
     jest.mocked(useProofRequestViewModel).mockReturnValue({
+      hasRecord: true,
       connectionId: 'the-connection',
       isLoading: false,
       isLoadingViewVisible: false,
@@ -469,5 +470,57 @@ describe('ProofRequestScreen', () => {
 
     await press(tree, 'Done')
     expect(calls()).toEqual([2, 1])
+  })
+
+  describe('without a record', () => {
+    const everything = {
+      hasRecord: false,
+      missingCards: [card(library)],
+      heldCards: [card(paintNew)],
+      hasSensitiveAttributes: true,
+      showsConnectionAlert: true,
+      isShareBlocked: true,
+    }
+
+    const expectNoneOfTheRequest = (tree: RenderAPI) => {
+      expect(has(tree, 'HeaderText')).toBe(false)
+      expect(has(tree, 'ProofRequestHeaderText')).toBe(false)
+      expect(mockCard).not.toHaveBeenCalled()
+      expect(mockConnectionImage).not.toHaveBeenCalled()
+      expect(footerButtons(tree)).toEqual([])
+      expect(tree.queryByText('ProofRequest.SensitiveInformation')).toBeNull()
+      expect(tree.queryByText(/ProofRequest.YouCantRespond/)).toBeNull()
+      expect(tree.queryAllByTestId('alert')).toHaveLength(0)
+    }
+
+    test('draws none of the request once the list has loaded', () => {
+      given(everything)
+
+      const tree = render(screen())
+
+      expect(has(tree, 'ProofRequestLoading')).toBe(false)
+      expectNoneOfTheRequest(tree)
+    })
+
+    test('draws the loading view without its Cancel while the list loads', () => {
+      given({ ...everything, isLoading: true, isLoadingViewVisible: true })
+
+      const tree = render(screen())
+
+      expect(has(tree, 'ProofRequestLoading')).toBe(true)
+      expectNoneOfTheRequest(tree)
+    })
+
+    test('still draws the sending view and the cancelled view, and passes their ways out through', async () => {
+      given({ ...everything, isSendingViewVisible: true, isCancelledViewVisible: true })
+      const tree = render(screen())
+
+      expect(mockSendingView.mock.lastCall![0]).toMatchObject({ visible: true, proofId: 'proof-id' })
+      fireEvent.press(tree.getByTestId('sending-view-left'))
+      await press(tree, 'Done')
+
+      expect([onDone.mock.calls.length, onLeft.mock.calls.length]).toEqual([1, 1])
+      expectNoneOfTheRequest(tree)
+    })
   })
 })

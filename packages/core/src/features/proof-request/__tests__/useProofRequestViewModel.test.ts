@@ -1,4 +1,4 @@
-import { useConnectionById, useCredentials, useProofById } from '@bifold/react-hooks'
+import { useConnectionById, useCredentials, useProofById, useProofs } from '@bifold/react-hooks'
 import { DidCommProofState } from '@credo-ts/didcomm'
 import { act, renderHook } from '@testing-library/react-native'
 import { inspect } from 'util'
@@ -60,6 +60,19 @@ const press: Record<Operation, (model: ProofRequestViewModel) => Promise<void>> 
   cancel: (model) => model.handleCancel(),
 }
 
+type Call = 'getRequestFormatData' | 'acceptRequest' | 'findConnection' | 'sendProblemReport' | 'declineRequest'
+
+const callsOf: Record<Operation, Call[]> = {
+  share: ['getRequestFormatData', 'acceptRequest'],
+  decline: ['findConnection', 'sendProblemReport', 'declineRequest'],
+  cancel: ['sendProblemReport', 'declineRequest'],
+}
+
+const answers: Partial<Record<Call, unknown>> = {
+  getRequestFormatData: { request: { anoncreds: {} } },
+  findConnection: connectionRecord(),
+}
+
 describe('useProofRequestViewModel', () => {
   let logger: MockLogger
   let proofId: string
@@ -80,6 +93,7 @@ describe('useProofRequestViewModel', () => {
   }
   let workflowInProgress: boolean
   let contactNames: Record<string, string>
+  let isListLoading: boolean
 
   beforeEach(() => {
     jest.clearAllMocks()
@@ -117,6 +131,8 @@ describe('useProofRequestViewModel', () => {
     jest.mocked(useProofById).mockImplementation((id) => (id === proof?.id ? proof : undefined))
     jest.mocked(useConnectionById).mockImplementation((id) => (id === connection?.id ? connection : undefined))
     jest.mocked(useCredentials).mockImplementation(() => wallet as any)
+    isListLoading = false
+    jest.mocked(useProofs).mockImplementation(() => ({ records: [], loading: isListLoading }))
   })
 
   // A new `services` object on every render, as a caller that builds it in place would pass.
@@ -184,6 +200,20 @@ describe('useProofRequestViewModel', () => {
 
   const result = { proofId: 'proof-id', connectionId: 'connection-id', contactName: 'Library Desk' }
 
+  const reportOf: Record<Operation, object> = {
+    share: { ...result, format: 'anoncreds' },
+    decline: result,
+    cancel: result,
+  }
+
+  // Each call in `made` once, for the request that was pressed, and the operation's other calls not at all.
+  const expectCallsFor = (operation: Operation, made: Call[]) => {
+    for (const name of callsOf[operation]) {
+      const id = name === 'findConnection' ? 'connection-id' : 'proof-id'
+      expect(services[name].mock.calls.map(([first]) => first)).toEqual(made.includes(name) ? [id] : [])
+    }
+  }
+
   // Puts another request, with new callbacks, where the pressed one was.
   const showAnotherRequest = async (hook: Hook) => {
     const pressedWith = callbacks
@@ -204,18 +234,6 @@ describe('useProofRequestViewModel', () => {
   }
 
   describe('the record', () => {
-    test('a missing record is reported once as 1034', async () => {
-      proof = undefined
-      const hook = await mount()
-      await rerender(hook)
-
-      expect(failure()).toMatchObject({
-        operation: 'load',
-        error: { code: 1034, title: 'Error.Title1034', message: 'ProofRequest.ProofRequestNotFound' },
-      })
-      expect(services.getCredentialsForRequest).not.toHaveBeenCalled()
-    })
-
     test.each([Declined, Abandoned] as const)(
       'a record that is already %s when opened is reported as ended elsewhere',
       async (state) => {
@@ -951,18 +969,7 @@ describe('useProofRequestViewModel', () => {
       expect(services.deleteConnection).not.toHaveBeenCalled()
     })
 
-    type Call = 'getRequestFormatData' | 'acceptRequest' | 'findConnection' | 'sendProblemReport' | 'declineRequest'
-    const calls: Call[] = (
-      {
-        share: ['getRequestFormatData', 'acceptRequest'],
-        decline: ['findConnection', 'sendProblemReport', 'declineRequest'],
-        cancel: ['sendProblemReport', 'declineRequest'],
-      } as const
-    )[operation].slice()
-    const answers: Partial<Record<Call, unknown>> = {
-      getRequestFormatData: { request: { anoncreds: {} } },
-      findConnection: connectionRecord(),
-    }
+    const calls = callsOf[operation]
 
     // Holds one call of the press, and puts another request on the screen while it waits.
     const pressAndReplaceDuring = async (call: Call) => {
@@ -972,13 +979,6 @@ describe('useProofRequestViewModel', () => {
       const pending = await start(hook, press[operation])
 
       return { held, pending, pressedWith: await showAnotherRequest(hook) }
-    }
-
-    const expectCallsFor = (made: Call[]) => {
-      for (const name of calls) {
-        const id = name === 'findConnection' ? 'connection-id' : 'proof-id'
-        expect(services[name].mock.calls.map(([first]) => first)).toEqual(made.includes(name) ? [id] : [])
-      }
     }
 
     const expectNothingFromTheNewCallbacks = () => {
@@ -993,10 +993,9 @@ describe('useProofRequestViewModel', () => {
       held.resolve(answers[call])
       await pending.settled()
 
-      expectCallsFor(calls)
+      expectCallsFor(operation, calls)
       const report = { share: 'onShared', decline: 'onDeclined', cancel: 'onCancelled' } as const
-      const expected = { share: { ...result, format: 'anoncreds' }, decline: result, cancel: result }
-      expect(pressedWith[report[operation]].mock.calls).toEqual([[expected[operation]]])
+      expect(pressedWith[report[operation]].mock.calls).toEqual([[reportOf[operation]]])
       expect(pressedWith.onFailed).not.toHaveBeenCalled()
       expectNothingFromTheNewCallbacks()
     })
@@ -1007,7 +1006,7 @@ describe('useProofRequestViewModel', () => {
       held.reject(new Error('no route'))
       await pending.settled()
 
-      expectCallsFor(calls.slice(0, calls.indexOf(call) + 1))
+      expectCallsFor(operation, calls.slice(0, calls.indexOf(call) + 1))
       expect(pressedWith.onFailed.mock.calls).toEqual([[{ operation, error: expect.any(BifoldError) }]])
       expectNothingFromTheNewCallbacks()
     })
@@ -1323,6 +1322,441 @@ describe('useProofRequestViewModel', () => {
       await settle()
 
       expect(logger.warn).not.toHaveBeenCalled()
+    })
+  })
+
+  // Every render is kept, because a control offered too early is gone once the effects have run.
+  describe('what can be pressed, render by render', () => {
+    const offered = ({ isLoading, isShareBlocked }: ProofRequestViewModel) => {
+      if (isLoading) {
+        return 'loading'
+      }
+      return isShareBlocked ? 'summary Cancel' : 'Share and Decline'
+    }
+
+    const mountRecording = async () => {
+      const renders: ProofRequestViewModel[] = []
+      const hook = renderHook(() => {
+        const model = useHook()
+        renders.push(model)
+        return model
+      })
+      await settle()
+
+      const since = async (step: () => Promise<void>) => {
+        renders.length = 0
+        await step()
+        return renders.map(offered).filter((now, index, all) => now !== all[index - 1])
+      }
+
+      return { hook, renders, since }
+    }
+
+    const recordArrivesWithTheList = async () => {
+      proof = undefined
+      isListLoading = true
+      const recording = await mountRecording()
+
+      const seen = await recording.since(async () => {
+        proof = proofRecord()
+        isListLoading = false
+        await rerender(recording.hook)
+      })
+
+      return { ...recording, seen }
+    }
+
+    test('is loading from the first render that has a record the list brought', async () => {
+      const { renders, seen } = await recordArrivesWithTheList()
+
+      expect(renders[0]).toMatchObject({ hasRecord: true, isLoading: true, isLoadingViewVisible: true })
+      expect(seen).toEqual(['loading', 'Share and Decline'])
+    })
+
+    test('ends loading and reports 1043 once when that first lookup fails', async () => {
+      services.getCredentialsForRequest.mockRejectedValue(new Error('no route'))
+
+      const { seen } = await recordArrivesWithTheList()
+
+      expect(seen).toEqual(['loading', 'summary Cancel'])
+      expect(failure()).toMatchObject({ operation: 'load', error: { code: 1043 } })
+    })
+
+    test('loads again after another credential is chosen, once the choice has rendered', async () => {
+      const { hook, since } = await mountRecording()
+
+      const seen = await since(() => run(hook, ask))
+
+      expect(seen).toEqual(['Share and Decline', 'loading', 'Share and Decline'])
+    })
+
+    test('is loading from the first render after the wallet changes, until the new lookup answers', async () => {
+      const { hook, since } = await mountRecording()
+      const lookup = deferred<CredentialDataForProof>()
+      services.getCredentialsForRequest.mockReturnValue(lookup.promise)
+
+      const whileRunning = await since(async () => {
+        wallet = { records: [] }
+        await rerender(hook)
+      })
+      const afterwards = await since(async () => {
+        await act(async () => lookup.resolve(requestData()))
+        await settle()
+      })
+
+      expect(whileRunning).toEqual(['loading'])
+      expect(afterwards).toEqual(['Share and Decline'])
+    })
+  })
+
+  describe('a missing record', () => {
+    const codes = () => callbacks.onFailed.mock.calls.map(([{ operation, error }]) => `${operation} ${error.code}`)
+
+    const recordGoes = async (hook: Hook) => {
+      proof = undefined
+      await rerender(hook)
+    }
+
+    const endingCall = (operation: Operation) =>
+      ({ share: services.acceptRequest, decline: services.declineRequest, cancel: services.declineRequest })[operation]
+    const outcome = (operation: Operation) =>
+      ({ share: callbacks.onShared, decline: callbacks.onDeclined, cancel: callbacks.onCancelled })[operation]
+    const ownCode = { share: 'share 1027', decline: 'decline 1028', cancel: 'cancel 1028' }
+
+    test('is reported once as a failed load, once the proof list has loaded', async () => {
+      proof = undefined
+      isListLoading = true
+      const hook = await mount()
+      await rerender(hook)
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+      expect(hook.result.current).toMatchObject({ hasRecord: false, isLoading: true, isLoadingViewVisible: true })
+
+      isListLoading = false
+      await rerender(hook)
+      await rerender(hook)
+
+      expect(failure()).toMatchObject({
+        operation: 'load',
+        error: { code: 1034, title: 'Error.Title1034', message: 'ProofRequest.ProofRequestNotFound' },
+      })
+      expect(services.getCredentialsForRequest).not.toHaveBeenCalled()
+      expect(hook.result.current).toMatchObject({ hasRecord: false, isLoading: false, isLoadingViewVisible: false })
+    })
+
+    test('is not reported when the record arrives with the list', async () => {
+      proof = undefined
+      isListLoading = true
+      const hook = await mount()
+
+      proof = proofRecord()
+      isListLoading = false
+      await rerender(hook)
+
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+      expect(hook.result.current).toMatchObject({ hasRecord: true, isLoading: false })
+      expect(heldIds(hook)).toEqual(['paint-new', 'library'])
+    })
+
+    test('is reported once across a new onFailed on every render', async () => {
+      proof = undefined
+      const first = callbacks.onFailed
+      const hook = await mount()
+      callbacks.onFailed = jest.fn()
+      await rerender(hook)
+
+      expect(first).toHaveBeenCalledTimes(1)
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+    })
+
+    test('is reported once when the record goes with nothing pressed', async () => {
+      const hook = await mount()
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+
+      await recordGoes(hook)
+      await rerender(hook)
+
+      expect(codes()).toEqual(['load 1034'])
+    })
+
+    test('is not reported while the list is loading again, and is once it has loaded without the record', async () => {
+      const hook = await mount()
+
+      isListLoading = true
+      await recordGoes(hook)
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+      expect(hook.result.current.isLoadingViewVisible).toBe(true)
+
+      isListLoading = false
+      await rerender(hook)
+      expect(codes()).toEqual(['load 1034'])
+    })
+
+    describe.each(['share', 'decline', 'cancel'] as const)('during a %s', (operation) => {
+      const pressAndRemoveDuring = async (call: Call) => {
+        const held = deferred<unknown>()
+        services[call].mockReturnValue(held.promise)
+        const hook = await mount()
+        const pending = await start(hook, press[operation])
+        expect(services[call]).toHaveBeenCalledTimes(1)
+        await recordGoes(hook)
+
+        return { hook, held, pending }
+      }
+
+      test.each(callsOf[operation])('is not reported while %s is pending, or after it succeeds', async (call) => {
+        const { hook, held, pending } = await pressAndRemoveDuring(call)
+        expect(callbacks.onFailed).not.toHaveBeenCalled()
+
+        held.resolve(answers[call])
+        await pending.settled()
+        await rerender(hook)
+
+        expectCallsFor(operation, callsOf[operation])
+        expect(outcome(operation).mock.calls).toEqual([[reportOf[operation]]])
+        expect(callbacks.onFailed).not.toHaveBeenCalled()
+      })
+
+      test.each(callsOf[operation])('follows its error when %s fails', async (call) => {
+        const { hook, held, pending } = await pressAndRemoveDuring(call)
+        expect(callbacks.onFailed).not.toHaveBeenCalled()
+
+        held.reject(new Error('no route'))
+        await pending.settled()
+        await rerender(hook)
+
+        expect(codes()).toEqual([ownCode[operation], 'load 1034'])
+        expect(outcome(operation)).not.toHaveBeenCalled()
+      })
+
+      test('is not reported when the record goes after it succeeded', async () => {
+        const hook = await mount()
+        await run(hook, press[operation])
+        expect(outcome(operation)).toHaveBeenCalledTimes(1)
+
+        await recordGoes(hook)
+        await rerender(hook)
+
+        expect(callbacks.onFailed).not.toHaveBeenCalled()
+      })
+
+      test('is not reported when it fails after the feature is removed', async () => {
+        const held = deferred()
+        endingCall(operation).mockReturnValue(held.promise)
+        const hook = await mount()
+        const pending = await start(hook, press[operation])
+        await recordGoes(hook)
+        hook.unmount()
+
+        held.reject(new Error('no route'))
+        await pending.settled()
+        await settle()
+
+        expect(codes()).toEqual([ownCode[operation]])
+      })
+
+      test('is reported when the record goes after it failed', async () => {
+        endingCall(operation).mockRejectedValue(new Error('no route'))
+        const hook = await mount()
+        await run(hook, press[operation])
+        expect(codes()).toEqual([ownCode[operation]])
+
+        await recordGoes(hook)
+
+        expect(codes()).toEqual([ownCode[operation], 'load 1034'])
+      })
+
+      test('is reported when the record goes after a failure whose onFailed threw', async () => {
+        endingCall(operation).mockRejectedValue(new Error('no route'))
+        callbacks.onFailed.mockImplementationOnce(() => {
+          throw new Error('the app threw')
+        })
+        const hook = await mount()
+        await act(async () => {
+          await press[operation](hook.result.current).catch(() => {})
+        })
+
+        await recordGoes(hook)
+
+        expect(codes()).toEqual([ownCode[operation], 'load 1034'])
+      })
+    })
+
+    test('is not reported when the first of two declines fails and the second succeeds', async () => {
+      const first = deferred()
+      const second = deferred()
+      services.declineRequest.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+      const hook = await mount()
+      const one = await start(hook, press.decline)
+      const two = await start(hook, press.decline)
+      await recordGoes(hook)
+
+      first.reject(new Error('no route'))
+      await one.settled()
+      expect(codes()).toEqual(['decline 1028'])
+
+      second.resolve()
+      await two.settled()
+      await rerender(hook)
+      expect(codes()).toEqual(['decline 1028'])
+      expect(callbacks.onDeclined).toHaveBeenCalledTimes(1)
+    })
+
+    test('a failed cancel does not release the hold of a decline that is still running', async () => {
+      const decline = deferred()
+      services.declineRequest.mockReturnValueOnce(decline.promise).mockRejectedValueOnce(new Error('no route'))
+      const hook = await mount()
+      const declining = await start(hook, press.decline)
+      await run(hook, press.cancel)
+      await recordGoes(hook)
+      expect(codes()).toEqual(['cancel 1028'])
+
+      decline.reject(new Error('no route'))
+      await declining.settled()
+      await rerender(hook)
+      expect(codes()).toEqual(['cancel 1028', 'decline 1028', 'load 1034'])
+    })
+
+    test('is reported once, after the second error, when both of two declines fail', async () => {
+      const first = deferred()
+      const second = deferred()
+      services.declineRequest.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+      const hook = await mount()
+      const one = await start(hook, press.decline)
+      const two = await start(hook, press.decline)
+      await recordGoes(hook)
+
+      first.reject(new Error('no route'))
+      await one.settled()
+      second.reject(new Error('no route'))
+      await two.settled()
+      await rerender(hook)
+
+      expect(codes()).toEqual(['decline 1028', 'decline 1028', 'load 1034'])
+    })
+
+    test('is reported when the record goes after a share the network check refused', async () => {
+      callbacks.checkNetwork.mockReturnValue(false)
+      const hook = await mount()
+      await run(hook, press.share)
+
+      await recordGoes(hook)
+
+      expect(codes()).toEqual(['load 1034'])
+    })
+
+    test.each([Declined, Abandoned] as const)('is not reported after the request was %s elsewhere', async (state) => {
+      const hook = await mount()
+      await moveTo(hook, state)
+      expect(callbacks.onEndedElsewhere).toHaveBeenCalledTimes(1)
+
+      await recordGoes(hook)
+      await rerender(hook)
+
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+    })
+
+    test('is reported for a record that was sent or done by someone else, and its error box is not shown', async () => {
+      const hook = await mount()
+      await moveTo(hook, Done)
+      expect(hook.result.current.isStateErrorVisible).toBe(true)
+
+      await recordGoes(hook)
+
+      expect(codes()).toEqual(['load 1034'])
+      expect(hook.result.current.isStateErrorVisible).toBe(false)
+    })
+
+    test('shows none of the request: no confirmation, no reasons box, and the loading view follows the list', async () => {
+      services.getCredentialsForRequest.mockResolvedValue(requestData({ retrievedCredentials: undefined }))
+      const hook = await mount()
+      act(() => hook.result.current.handleToggleDeclineConfirmation())
+      act(() => hook.result.current.handleShowShareBlockedDetails())
+      expect(hook.result.current).toMatchObject({
+        hasRecord: true,
+        isDeclineConfirmationVisible: true,
+        isShareBlockedDetailsVisible: true,
+      })
+
+      workflowInProgress = true
+      await recordGoes(hook)
+
+      expect(hook.result.current).toMatchObject({
+        hasRecord: false,
+        isLoading: false,
+        isLoadingViewVisible: true,
+        isDeclineConfirmationVisible: false,
+        isShareBlockedDetailsVisible: false,
+        isStateErrorVisible: false,
+      })
+    })
+
+    test('keeps the sending view after a share, and the cancelled view after a cancel', async () => {
+      const hook = await mount()
+      await run(hook, press.share)
+      await recordGoes(hook)
+      expect(hook.result.current.isSendingViewVisible).toBe(true)
+
+      const other = await mount()
+      proof = proofRecord()
+      await rerender(other)
+      await run(other, press.cancel)
+      await recordGoes(other)
+      expect(other.result.current.isCancelledViewVisible).toBe(true)
+    })
+
+    test.each(['decline', 'cancel'] as const)(
+      'a %s pressed without a record changes nothing, and a record that arrives ended is still reported',
+      async (operation) => {
+        proof = undefined
+        isListLoading = true
+        const hook = await mount()
+
+        await run(hook, press[operation])
+        expect(hook.result.current).toMatchObject({
+          isDeclineConfirmationVisible: false,
+          isCancelledViewVisible: false,
+        })
+
+        proof = proofRecord(Declined)
+        isListLoading = false
+        await rerender(hook)
+
+        expect(callbacks.onEndedElsewhere).toHaveBeenCalledTimes(1)
+        expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+        expect(callbacks.onFailed).not.toHaveBeenCalled()
+      }
+    )
+
+    test.each(['decline', 'cancel'] as const)(
+      'is reported once when a %s was pressed while the list was loading and the record never arrives',
+      async (operation) => {
+        proof = undefined
+        isListLoading = true
+        const hook = await mount()
+        await run(hook, press[operation])
+
+        isListLoading = false
+        await rerender(hook)
+        await rerender(hook)
+
+        expect(codes()).toEqual(['load 1034'])
+      }
+    )
+
+    test('leaves an open question open', async () => {
+      const reply = deferred<ChooseCredentialReply>()
+      callbacks.onChooseCredential?.mockReturnValue(reply.promise)
+      const hook = await mount()
+      await run(hook, ask)
+
+      await recordGoes(hook)
+      expect(codes()).toEqual(['load 1034'])
+      proof = proofRecord()
+      await rerender(hook)
+      reply.resolve({ status: 'chosen', credentialId: 'paint-old' })
+      await settle()
+
+      expect(heldIds(hook)).toEqual(['paint-old', 'library'])
     })
   })
 })

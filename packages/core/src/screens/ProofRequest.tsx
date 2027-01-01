@@ -206,11 +206,12 @@ const useWorkflowInProgress = (): boolean => {
   return attestationLoading || credentialProvisioningLoading
 }
 
-const useProofRequestTour = () => {
+const useProofRequestTour = (proofId: string) => {
   const [{ enableTours: enableToursConfig }] = useServices([TOKENS.CONFIG])
   const [store, dispatch] = useStore()
   const { start } = useTour()
   const screenIsFocused = useIsFocused()
+  const proof = useProofById(proofId)
 
   useEffect(() => {
     const shouldShowTour = isTourDue({
@@ -219,14 +220,23 @@ const useProofRequestTour = () => {
       hasBeenSeen: store.tours.seenProofRequestTour,
     })
 
-    if (shouldShowTour && screenIsFocused) {
+    const isRequestOnScreen = screenIsFocused && proof
+    if (shouldShowTour && isRequestOnScreen) {
       start(BaseTourID.ProofRequestTour)
       dispatch({
         type: DispatchAction.UPDATE_SEEN_PROOF_REQUEST_TOUR,
         payload: [true],
       })
     }
-  }, [enableToursConfig, store.tours.enableTours, store.tours.seenProofRequestTour, screenIsFocused, start, dispatch])
+  }, [
+    enableToursConfig,
+    store.tours.enableTours,
+    store.tours.seenProofRequestTour,
+    screenIsFocused,
+    proof,
+    start,
+    dispatch,
+  ])
 }
 
 const useLogHistoryRecord = (proofId: string) => {
@@ -303,6 +313,23 @@ const useWaysOut = (goHome: () => void) => {
   return { onDone, onLeft, noteCancelEnded }
 }
 
+const useMissingRecordExit = (goHome: () => void) => {
+  const { currentTour, stop } = useTour()
+
+  return useCallback<ProofRequestOutcomeActions['onFailed']>(
+    ({ operation, error }) => {
+      if (operation === 'load' && error.code === 1034) {
+        // The tour overlay is drawn above the navigator, so it would stay up over Home.
+        if (currentTour === BaseTourID.ProofRequestTour) {
+          stop()
+        }
+        goHome()
+      }
+    },
+    [goHome, currentTour, stop]
+  )
+}
+
 const useProofRequestOutcomes = (navigation: ProofRequestProps['navigation'], proofId: string) => {
   const [historyEventsLogger] = useServices([TOKENS.HISTORY_EVENTS_LOGGER])
   const logHistoryRecord = useLogHistoryRecord(proofId)
@@ -310,6 +337,7 @@ const useProofRequestOutcomes = (navigation: ProofRequestProps['navigation'], pr
     navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
   }, [navigation])
   const { onDone, onLeft, noteCancelEnded } = useWaysOut(goHome)
+  const leaveIfRecordMissing = useMissingRecordExit(goHome)
 
   const onShared = useCallback<ProofRequestOutcomeActions['onShared']>(
     ({ format }) => {
@@ -338,8 +366,9 @@ const useProofRequestOutcomes = (navigation: ProofRequestProps['navigation'], pr
       if (operation === 'cancel') {
         noteCancelEnded()
       }
+      leaveIfRecordMissing({ operation, error })
     },
-    [leaveDeclined, noteCancelEnded]
+    [leaveDeclined, noteCancelEnded, leaveIfRecordMissing]
   )
 
   return {
@@ -422,7 +451,7 @@ const ProofRequest: React.FC<ProofRequestProps> = ({ navigation, proofId }) => {
   const workflowInProgress = useWorkflowInProgress()
   const outcomes = useProofRequestOutcomes(navigation, proofId)
   const onChooseCredential = usePickerQuestion(navigation)
-  useProofRequestTour()
+  useProofRequestTour(proofId)
 
   const viewJson = useCallback(
     (jsonBlob: string) => {

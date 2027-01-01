@@ -1,4 +1,4 @@
-import { useCredentialById, useCredentials } from '@bifold/react-hooks'
+import { useCredentialById, useCredentials, useProofById, useProofs } from '@bifold/react-hooks'
 import { DidCommCredentialExchangeRecord } from '@credo-ts/didcomm'
 import { useNavigation } from '@react-navigation/native'
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native'
@@ -202,6 +202,36 @@ describe('the credential offer tour', () => {
 
     expect(mockTour.start.mock.calls).toEqual([[offerScreen.tourId]])
     expect(dispatch.mock.calls).toEqual([[{ type: offerScreen.markSeen, payload: [true] }]])
+  })
+})
+
+describe('the proof request tour', () => {
+  const requestScreen = screens[1]
+  const findProof = jest.mocked(useProofById).getMockImplementation()!
+
+  afterEach(() => {
+    jest.mocked(useProofs).mockReturnValue({ records: [], loading: false })
+    jest.mocked(useProofById).mockImplementation(findProof)
+  })
+
+  test('waits until there is a request to show', async () => {
+    jest.mocked(useProofs).mockReturnValue({ records: [], loading: true })
+    jest.mocked(useProofById).mockReturnValue(undefined)
+    const due: Partial<Tours> = { ...otherFlags, seenToursPrompt: true, seenProofRequestTour: false }
+    const { dispatch, update } = await mount(requestScreen.Screen, { tours: due })
+    expect(mockTour.start).not.toHaveBeenCalled()
+    expect(dispatch).not.toHaveBeenCalled()
+
+    jest.mocked(useProofs).mockReturnValue({ records: [], loading: false })
+    await update()
+    expect(mockTour.start).not.toHaveBeenCalled()
+    expect(dispatch).not.toHaveBeenCalled()
+
+    jest.mocked(useProofById).mockImplementation(findProof)
+    await update()
+
+    expect(mockTour.start.mock.calls).toEqual([[requestScreen.tourId]])
+    expect(dispatch.mock.calls).toEqual([[{ type: requestScreen.markSeen, payload: [true] }]])
   })
 })
 

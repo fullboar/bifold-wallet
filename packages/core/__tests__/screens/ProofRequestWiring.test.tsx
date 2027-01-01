@@ -1,4 +1,4 @@
-import { useAgent, useConnectionById, useCredentials, useProofById } from '@bifold/react-hooks'
+import { useAgent, useConnectionById, useCredentials, useProofById, useProofs } from '@bifold/react-hooks'
 import { getCredentialsForAnonCredsProofRequest } from '@credo-ts/anoncreds'
 import {
   DidCommConnectionRecord,
@@ -15,14 +15,17 @@ import * as ReactNavigation from '@react-navigation/native'
 import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, RenderAPI, within } from '@testing-library/react-native'
 import lodash from 'lodash'
-import React from 'react'
+import React, { Profiler, useEffect } from 'react'
 import { DeviceEventEmitter, Text, View } from 'react-native'
 
 import { animatedComponents } from '../../src/animated-components'
+import { tours } from '../../src/constants'
 import { TOKENS } from '../../src/container-api'
 import { MainContainer } from '../../src/container-impl'
 import { AnimatedComponentsProvider } from '../../src/contexts/animated-components'
 import { StoreContext } from '../../src/contexts/store'
+import { Tour, useTour } from '../../src/contexts/tour/tour-context'
+import { TourProvider } from '../../src/contexts/tour/tour-provider'
 import * as ProofRequestScreenModule from '../../src/features/proof-request/ProofRequestScreen'
 import { HistoryCardType } from '../../src/modules/history/types'
 import ProofRequest from '../../src/screens/ProofRequest'
@@ -31,6 +34,7 @@ import { CredentialProvisioningEventTypes } from '../../src/types/auto-credentia
 import { BifoldError } from '../../src/types/error'
 import { Screens, TabStacks } from '../../src/types/navigators'
 import { State } from '../../src/types/state'
+import { BaseTourID } from '../../src/types/tour'
 import { testIdWithKey } from '../../src/utils/testable'
 import networkContext from '../contexts/network'
 import { testDefaultState } from '../contexts/store'
@@ -163,6 +167,7 @@ describe('what the proof request screen is wired to', () => {
   let doubles: ReturnType<typeof navigationDoubles>
   let errors: ReturnType<typeof collectErrors>
   let current: DidCommProofExchangeRecord | undefined
+  let isListLoading: boolean
   let state: State
   let goalCode: string
   let context: MainContainer
@@ -259,6 +264,8 @@ describe('what the proof request screen is wired to', () => {
     hookParentNavigate = navigate as jest.Mock
     errors = collectErrors()
     current = proofRecord()
+    isListLoading = false
+    jest.mocked(useProofs).mockImplementation(() => ({ records: [], loading: isListLoading }))
     state = testDefaultState
     goalCode = 'aries.vc.verify'
 
@@ -834,15 +841,335 @@ describe('what the proof request screen is wired to', () => {
     expect(tree.getByText('ProofRequest.SensitiveInformation')).toBeTruthy()
   })
 
-  // Pins #43.
-  test('a missing record throws while drawing, and no error is emitted', () => {
-    current = undefined
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+  describe('a missing record', () => {
+    const errorCodes = () => errors.errors.map(({ code }) => code)
+    const requestControls = ['HeaderText', 'Share', 'Decline', 'Cancel', 'ConfirmDeclineButton']
+    const drawn = (tree: RenderAPI) => requestControls.filter((key) => has(tree, key))
 
-    expect(() => render(element())).toThrow('Unable to fetch proof from Credo')
+    const recordGoes = async (tree: RenderAPI) => {
+      current = undefined
+      tree.rerender(element())
+      await settle()
+    }
 
-    expect(errors.errors).toHaveLength(0)
-    consoleError.mockRestore()
+    const expectReportedAndHomeOnce = () =>
+      expectNowAndLater(() => {
+        expect(errorCodes()).toEqual([1034])
+        expectWentHome('prop')
+        expect(saveHistory).not.toHaveBeenCalled()
+      })
+
+    test('a record that was never there is reported as 1034, and goes home', async () => {
+      current = undefined
+
+      const tree = await mount()
+
+      expect(drawn(tree)).toEqual([])
+      expect(has(tree, 'ProofRequestLoading')).toBe(false)
+      expect(getCredentialsForRequest).not.toHaveBeenCalled()
+      await expectReportedAndHomeOnce()
+    })
+
+    test('waits for the list: no error and no navigation, then shows the request', async () => {
+      current = undefined
+      isListLoading = true
+      const tree = await mount()
+
+      await expectNowAndLater(() => {
+        expect(errors.errors).toHaveLength(0)
+        doubles.expectWentNowhere()
+      })
+      expect(has(tree, 'ProofRequestLoading')).toBe(true)
+      expect(drawn(tree)).toEqual([])
+
+      isListLoading = false
+      await showRecord(tree, proofRecord())
+
+      expect(drawn(tree)).toEqual(['HeaderText', 'Share', 'Decline'])
+      expect(errors.errors).toHaveLength(0)
+      doubles.expectWentNowhere()
+    })
+
+    test('the first commit with a record the list brought has no Share, Decline or summary Cancel', async () => {
+      current = undefined
+      isListLoading = true
+      const commits: string[][] = []
+      // Not there yet during the first commit, which `render` has not returned from.
+      const screen: { tree?: RenderAPI } = {}
+      const record = () => {
+        const { tree } = screen
+        if (tree) {
+          commits.push(['ProofRequestLoading', ...requestControls].filter((key) => has(tree, key)))
+        }
+      }
+      // Every commit, because a control offered too early is gone once the effects have run.
+      const watched = () => (
+        <Profiler id="screen" onRender={record}>
+          {element()}
+        </Profiler>
+      )
+      screen.tree = render(watched())
+      await settle()
+      commits.length = 0
+
+      isListLoading = false
+      current = proofRecord()
+      screen.tree.rerender(watched())
+      await settle()
+
+      // This Cancel is the loading view's.
+      expect(commits[0]).toEqual(['ProofRequestLoading', 'Cancel'])
+      expect(commits.filter((keys) => keys.includes('Cancel') && !keys.includes('ProofRequestLoading'))).toEqual([])
+      expect(commits[commits.length - 1]).toEqual(['HeaderText', 'Share', 'Decline'])
+    })
+
+    test('a record that goes with nothing pressed is reported, and goes home once', async () => {
+      const tree = await mount()
+
+      await recordGoes(tree)
+      tree.rerender(element())
+      await settle()
+
+      expect(drawn(tree)).toEqual([])
+      await expectReportedAndHomeOnce()
+    })
+
+    test('a record that goes with the decline confirmation open closes it', async () => {
+      const tree = await mount()
+      await press(tree, 'Decline')
+      expect(has(tree, 'ConfirmDeclineButton')).toBe(true)
+
+      await recordGoes(tree)
+
+      expect(drawn(tree)).toEqual([])
+      await expectReportedAndHomeOnce()
+    })
+
+    test('goes home on 1034 while another screen is on top', async () => {
+      const focus = jest.spyOn(ReactNavigation, 'useIsFocused').mockReturnValue(false)
+
+      try {
+        const tree = await mount()
+        await recordGoes(tree)
+        await expectReportedAndHomeOnce()
+      } finally {
+        focus.mockRestore()
+      }
+    })
+
+    test('a record that goes during a share is not reported, and the history is still written', async () => {
+      const accept = deferred<never>()
+      acceptRequest.mockReturnValue(accept.promise)
+      const tree = await mount()
+      await press(tree, 'Share')
+
+      await recordGoes(tree)
+
+      const expectStayed = () => {
+        expect(errors.errors).toHaveLength(0)
+        expect(has(tree, 'SendingProofRequest')).toBe(true)
+        expect(has(tree, 'BackToHome')).toBe(true)
+        doubles.expectWentNowhere()
+      }
+      await expectNowAndLater(expectStayed)
+      expect(saveHistory).not.toHaveBeenCalled()
+
+      accept.resolve(undefined as never)
+      await settle()
+
+      expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationSent)]])
+      await expectNowAndLater(expectStayed)
+      await doubles.expectPressGoesTo(tree, 'BackToHome' as never, ...home)
+    })
+
+    test('a record that goes during a decline is not reported, and the decline goes home once', async () => {
+      const decline = deferred<never>()
+      declineRequest.mockReturnValue(decline.promise)
+      const tree = await mount()
+      await confirmDecline(tree)
+
+      await recordGoes(tree)
+
+      await expectNowAndLater(() => {
+        expect(errors.errors).toHaveLength(0)
+        doubles.expectWentNowhere()
+      })
+
+      decline.resolve(undefined as never)
+      await settle()
+
+      await expectNowAndLater(() => {
+        expect(errors.errors).toHaveLength(0)
+        expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationNotSent)]])
+        expectWentHome('prop')
+      })
+    })
+
+    test('a record that goes during a cancel is not reported, and Done goes home', async () => {
+      const decline = deferred<never>()
+      declineRequest.mockReturnValue(decline.promise)
+      request(unanswerable)
+      const tree = await mount()
+      await press(tree, 'Cancel')
+
+      await recordGoes(tree)
+      decline.resolve(undefined as never)
+      await settle()
+
+      await expectNowAndLater(() => {
+        expect(errors.errors).toHaveLength(0)
+        doubles.expectWentNowhere()
+        expect(has(tree, 'Done')).toBe(true)
+      })
+
+      await press(tree, 'Done')
+      expectWentHome('prop')
+    })
+
+    test.each([
+      { name: 'a share', code: 1027, call: acceptRequest, start: (tree: RenderAPI) => press(tree, 'Share'), homes: 1 },
+      // The failed decline has already gone home (#40).
+      { name: 'a decline', code: 1028, call: declineRequest, start: confirmDecline, homes: 2 },
+      {
+        name: 'a cancel',
+        code: 1028,
+        call: declineRequest,
+        start: (tree: RenderAPI) => press(tree, 'Cancel'),
+        homes: 1,
+      },
+      {
+        name: 'a share that throws a BifoldError',
+        code: 2000,
+        thrown: new BifoldError('title', 'description', 'message', 2000),
+        call: acceptRequest,
+        start: (tree: RenderAPI) => press(tree, 'Share'),
+        homes: 1,
+      },
+    ])('$name after the record went emits its error, then 1034', async ({ name, code, thrown, call, start, homes }) => {
+      const held = deferred<never>()
+      call.mockReturnValue(held.promise)
+      if (name === 'a cancel') {
+        request(unanswerable)
+      }
+      const tree = await mount()
+      await start(tree)
+
+      await recordGoes(tree)
+      expect(errors.errors).toHaveLength(0)
+      doubles.expectWentNowhere()
+
+      held.reject(thrown ?? new Error('failed'))
+      await settle()
+
+      await expectNowAndLater(() => {
+        expect(errorCodes()).toEqual([code, 1034])
+        expect(propParentNavigate().mock.calls).toEqual(Array(homes).fill(home))
+        expect(hookParentNavigate).not.toHaveBeenCalled()
+      })
+    })
+
+    test.each([DidCommProofState.Declined, DidCommProofState.Abandoned])(
+      'a record that goes after the request was %s elsewhere is not reported',
+      async (ended) => {
+        const tree = await mount()
+        await showRecord(tree, proofRecord({ state: ended }))
+
+        await recordGoes(tree)
+
+        await expectNowAndLater(() => {
+          expect(errors.errors).toHaveLength(0)
+          expectWentHome('prop')
+        })
+      }
+    )
+
+    describe('with the tour provider', () => {
+      let tour: Tour
+
+      const TourHandle = () => {
+        const current = useTour()
+        useEffect(() => {
+          tour = current
+        })
+        return null
+      }
+
+      const withTours = () => (
+        <TourProvider tours={tours}>
+          <TourHandle />
+          {element()}
+        </TourProvider>
+      )
+
+      const mountWithTours = async (seenProofRequestTour: boolean) => {
+        setUp({ config: { enableTours: true } })
+        state = {
+          ...testDefaultState,
+          tours: { ...testDefaultState.tours, enableTours: true, seenProofRequestTour },
+        }
+        const tree = render(withTours())
+        await settle()
+
+        const loseTheRecord = async () => {
+          current = undefined
+          tree.rerender(withTours())
+          await settle()
+        }
+
+        return { tree, loseTheRecord }
+      }
+
+      const overlayShown = (tree: RenderAPI) => tree.queryByTestId(testIdWithKey('SpotlightOverlay')) !== null
+
+      test('the proof request tour is stopped when the record goes, and the app goes home once', async () => {
+        const drawnScreen = jest.spyOn(ProofRequestScreenModule, 'default')
+        const { tree, loseTheRecord } = await mountWithTours(false)
+        expect(tour.currentTour).toBe(BaseTourID.ProofRequestTour)
+        expect(overlayShown(tree)).toBe(true)
+        // The tour starting gives the screen a new `onFailed`, which must not run anything again.
+        const handlers = new Set(drawnScreen.mock.calls.map(([{ onFailed }]) => onFailed))
+        expect(handlers.size).toBeGreaterThan(1)
+        expect(getCredentialsForRequest).toHaveBeenCalledTimes(2)
+
+        await loseTheRecord()
+
+        expect(overlayShown(tree)).toBe(false)
+        await expectReportedAndHomeOnce()
+
+        await act(async () => tour.start(BaseTourID.HomeTour))
+
+        await expectReportedAndHomeOnce()
+        drawnScreen.mockRestore()
+      })
+
+      test('another tour is left running when the record goes', async () => {
+        const { tree, loseTheRecord } = await mountWithTours(true)
+        await act(async () => tour.start(BaseTourID.HomeTour))
+        expect(overlayShown(tree)).toBe(true)
+
+        await loseTheRecord()
+
+        expect(overlayShown(tree)).toBe(true)
+        await expectReportedAndHomeOnce()
+      })
+    })
+
+    test.each([
+      ['load', 1043],
+      ['share', 1034],
+      ['cancel', 1034],
+    ] as const)('emits a %s failure with code %s, and goes nowhere', async (operation, code) => {
+      const drawnScreen = jest.spyOn(ProofRequestScreenModule, 'default')
+      await mount()
+      const { onFailed } = drawnScreen.mock.lastCall![0]
+      const error = new BifoldError('title', 'description', 'message', code)
+
+      await act(async () => onFailed({ operation, error }))
+
+      expect(errors.errors).toEqual([error])
+      doubles.expectWentNowhere()
+      drawnScreen.mockRestore()
+    })
   })
 
   test('a request ended elsewhere goes home only once, however the record changes afterwards', async () => {
