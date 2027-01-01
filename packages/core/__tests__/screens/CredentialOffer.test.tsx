@@ -262,6 +262,7 @@ describe('CredentialOffer Screen', () => {
 
     await press(tree, 'DeclineCredentialOffer')
     await press(tree, 'ConfirmDeclineButton')
+    await act(async () => {})
 
     expect(findById).toHaveBeenCalledWith(credentialRecord.connectionId)
     expect(declineOffer).toHaveBeenCalledTimes(1)
@@ -282,6 +283,7 @@ describe('CredentialOffer Screen', () => {
 
     await press(tree, 'DeclineCredentialOffer')
     await press(tree, 'ConfirmDeclineButton')
+    await act(async () => {})
 
     expect(declineOffer).toHaveBeenCalledTimes(1)
     expect(declineOffer).toHaveBeenCalledWith({ credentialExchangeRecordId: credentialRecord.id })
@@ -298,7 +300,7 @@ describe('CredentialOffer Screen', () => {
   })
 
   test('a failed decline reports error 1025, stays put and can be retried', async () => {
-    findById.mockResolvedValueOnce(connectionRecord).mockResolvedValueOnce(connectionRecord)
+    findById.mockResolvedValueOnce(connectionRecord)
     declineOffer.mockRejectedValueOnce(new Error('decline failed'))
     const tree = await renderOffer()
 
@@ -332,24 +334,25 @@ describe('CredentialOffer Screen', () => {
     expect(errors).toHaveLength(1)
   })
 
-  // Pins #32: the decline succeeded, so it should not be reported as failed.
-  test('a failed problem report is reported as a failed decline', async () => {
+  test('a failed problem report is not a failed decline', async () => {
     findById.mockResolvedValueOnce(connectionRecord)
     sendProblemReport.mockRejectedValueOnce(new Error('report failed'))
     const tree = await renderOffer()
 
     await press(tree, 'DeclineCredentialOffer')
     await press(tree, 'ConfirmDeclineButton')
+    await act(async () => {})
 
     expect(declineOffer).toHaveBeenCalledTimes(1)
-    expect(errors).toHaveLength(1)
-    expect(errors[0]).toMatchObject({
-      code: 1025,
-      title: 'Error.Title1025',
-      description: 'Error.Message1025',
-      message: 'report failed',
+    expect(declineOffer).toHaveBeenCalledWith({ credentialExchangeRecordId: credentialRecord.id })
+    expect(sendProblemReport).toHaveBeenCalledTimes(1)
+    expect(sendProblemReport).toHaveBeenCalledWith({
+      credentialExchangeRecordId: credentialRecord.id,
+      description: 'CredentialOffer.Declined',
     })
-    expect(parentNavigate).not.toHaveBeenCalled()
-    expect(tree.getByTestId(testIdWithKey('ConfirmDeclineButton'))).toBeTruthy()
+    expect(errors).toHaveLength(0)
+    expect(parentNavigate).toHaveBeenCalledTimes(1)
+    expect(parentNavigate).toHaveBeenCalledWith(TabStacks.HomeStack, { screen: Screens.Home })
+    expect(tree.queryByTestId(testIdWithKey('ConfirmDeclineButton'))).toBeNull()
   })
 })

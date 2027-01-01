@@ -26,7 +26,15 @@ import { ensureCredentialMetadata } from '../../src/utils/credential'
 import { testIdWithKey } from '../../src/utils/testable'
 import networkContext from '../contexts/network'
 import { CustomBasicAppContext } from '../helpers/app'
-import { collectErrors, idsAskedFor, navigationDoubles, press, settle, shown } from '../helpers/screen'
+import {
+  collectErrors,
+  expectNowAndLater,
+  idsAskedFor,
+  navigationDoubles,
+  press,
+  settle,
+  shown,
+} from '../helpers/screen'
 import { wiringContainer } from '../helpers/wiring'
 
 jest.mock('../../src/utils/credential', () => ({
@@ -442,6 +450,39 @@ describe('what the credential offer screen is wired to', () => {
     expect(hookParentNavigate).not.toHaveBeenCalled()
     expect(doubles.navigation.navigate).not.toHaveBeenCalled()
   })
+
+  test.each([
+    [
+      'report',
+      sendProblemReport,
+      [[{ credentialExchangeRecordId: offerId, description: 'CredentialOffer.Declined' }]],
+      // The report is only attempted when there is a connection.
+      (): void => {
+        findConnection.mockResolvedValueOnce(connection)
+      },
+    ],
+    ['lookup', findConnection, [['the-connection']], (): void => undefined],
+  ])(
+    'when the %s fails, the decline is written once and goes home, with no error',
+    async (_, failing, calls, arrange) => {
+      setUp({ history: { logAttestationRefused: true } })
+      arrange()
+      failing.mockRejectedValueOnce(new TypeError('private detail') as never)
+      const tree = await mount()
+
+      await confirmDecline(tree)
+
+      expect(failing.mock.calls).toEqual(calls)
+      expect(jest.mocked(logger().warn).mock.calls).toEqual([
+        ['Failed to tell the issuer the offer was declined', { errorName: 'TypeError' }],
+      ])
+      await expectNowAndLater(() => {
+        expect(errors.errors).toHaveLength(0)
+        expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardDeclined)]])
+        expect(propParent().mock.calls).toEqual([home])
+      })
+    }
+  )
 
   test('with the "card declined" event off, writes nothing and still goes home', async () => {
     setUp({ history: { logAttestationRefused: false } })
