@@ -72,7 +72,10 @@ const offerFor = (oobRecordId: string, id = 'an-offer') => ({
   connectionId: connectionFor(oobRecordId).id,
 })
 const proofFor = (oobRecordId: string, id = 'a-proof') => ({ ...offerFor(oobRecordId, id), type: 'ProofRecord' })
-const connectionless = { id: 'an-offer', type: 'CredentialRecord', threadId: 'dbc57c37-63b8-40ed-bb14-4b58e86db4ec' }
+// `NO_CONNECTION`'s invitation lists this thread.
+const THREAD = 'dbc57c37-63b8-40ed-bb14-4b58e86db4ec'
+const connectionlessOffer = { id: 'an-offer', type: 'CredentialRecord', threadId: THREAD }
+const connectionlessProof = { id: 'a-proof', type: 'ProofRecord', threadId: THREAD }
 const historyFor = (oobRecordId: string) => {
   const { id, theirLabel, createdAt } = connectionFor(oobRecordId)
   const type = HistoryCardType.Connection
@@ -386,7 +389,7 @@ describe('Connection screen wiring', () => {
   })
 
   test('#57: a proof request with no connection logs a history error', async () => {
-    const { logger } = open({ oobRecordId: NO_CONNECTION }, { items: [connectionless], history: true })
+    const { logger } = open({ oobRecordId: NO_CONNECTION }, { items: [connectionlessProof], history: true })
     await settle()
 
     expect(saveHistory).not.toHaveBeenCalled()
@@ -467,12 +470,32 @@ describe('Connection screen wiring', () => {
     expect(mockDrawn).toHaveBeenCalledTimes(1)
   })
 
-  test('#83: draws a matched item with no connection as a proof request', async () => {
-    const { tree } = open({ oobRecordId: NO_CONNECTION }, { items: [connectionless] })
+  test.each([
+    ['offer an-offer', connectionlessOffer, 'Screens.CredentialOffer'],
+    ['proof a-proof', connectionlessProof, 'Screens.ProofRequest'],
+  ])('with no connection, draws %s once', async (shown, item, title) => {
+    const { tree } = open({ oobRecordId: NO_CONNECTION }, { items: [item] })
     await settle()
 
-    expect(own.setOptions.mock.calls).toEqual([[{ title: 'Screens.ProofRequest' }]])
-    expect(onScreen(tree)).toBe('proof an-offer')
+    expect(own.setOptions.mock.calls).toEqual([[{ title }]])
+    expect(onScreen(tree)).toBe(shown)
+    expect(mockDrawn).toHaveBeenCalledTimes(1)
+  })
+
+  test('with no connection, an offer labels the loading view while a workflow runs', async () => {
+    const { tree } = open({ oobRecordId: NO_CONNECTION }, { items: [connectionlessOffer] })
+    await settle()
+    await emit(Started)
+
+    expect(onScreen(tree)).toBe('loading offer')
+  })
+
+  test('with no connection, an offer writes no history', async () => {
+    open({ oobRecordId: NO_CONNECTION }, { items: [connectionlessOffer], history: true })
+    await settle()
+
+    expect(trace).toEqual(['title Screens.CredentialOffer'])
+    expect(saveHistory).not.toHaveBeenCalled()
   })
 
   test('#135: misses a workflow that started before it opened', async () => {
