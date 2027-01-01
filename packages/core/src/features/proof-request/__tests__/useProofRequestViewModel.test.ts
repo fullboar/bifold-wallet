@@ -380,7 +380,7 @@ describe('useProofRequestViewModel', () => {
   })
 
   describe('what is shown', () => {
-    test('the loading view follows the lookup or the workflow, and the footer the lookup alone', async () => {
+    test('the loading view follows the lookup or the workflow, and isLoading the lookup alone', async () => {
       const lookup = deferred<CredentialDataForProof>()
       services.getCredentialsForRequest.mockReturnValue(lookup.promise)
       const hook = await mount()

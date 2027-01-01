@@ -116,9 +116,9 @@ export type ProofRequestViewModel = {
   /** False while the record is missing. The view then draws none of the request's controls. */
   hasRecord: boolean
   connectionId: string | undefined
-  /** Reading the request's credentials or, without a record, the proof list. The footer also needs `hasRecord`. */
+  /** Reading the request's credentials or, without a record, the proof list. */
   isLoading: boolean
-  /** `isLoading` or `workflowInProgress`: the loading view replaces the header and the cards. */
+  /** `isLoading` or `workflowInProgress`: the loading view replaces the header, the cards and the buttons. */
   isLoadingViewVisible: boolean
   /** The contact name, then the invitation's label, then "a contact". */
   headerContactName: string
