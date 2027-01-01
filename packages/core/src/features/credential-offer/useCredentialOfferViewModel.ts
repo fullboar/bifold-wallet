@@ -2,6 +2,7 @@ import { useCredentialById } from '@bifold/react-hooks'
 import { BrandingOverlay } from '@bifold/oca'
 import { Attribute, CredentialOverlay, Field, OCABundleResolverType } from '@bifold/oca/build/legacy'
 import { DidCommCredentialExchangeRecord, DidCommCredentialPreviewAttributeOptions } from '@credo-ts/didcomm'
+import { TFunction } from 'i18next'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -25,7 +26,7 @@ export type CredentialOfferResult = { credentialId: string; credentialName: stri
 export type CredentialOfferOutcomeActions = {
   /** `acceptOffer` has resolved. The credential may not have arrived. Can fire after the feature is removed. */
   onAccepted: (result: CredentialOfferResult) => void
-  /** The decline, and until #32 is fixed the problem report, has resolved. Final. Can fire after the feature is removed. */
+  /** `declineOffer` has resolved. The issuer may not have been told. Final. Can fire after the feature is removed. */
   onDeclined: (result: CredentialOfferResult) => void
   /**
    * Can fire more than once. After `accept` or `decline`, another try works only while the record is `offer-received`.
@@ -49,7 +50,10 @@ export type CredentialOfferServices = {
   declineOffer: (credentialId: string) => Promise<unknown>
   /** Called only when `findConnection` found a connection. */
   sendProblemReport: (credentialId: string, description: string) => Promise<unknown>
-  /** Resolves with nothing when there is none. Called with `''` for an offer without a connection. */
+  /**
+   * Resolves with nothing when there is none. Called with `''` for an offer without a connection.
+   * Called after `declineOffer` has resolved. A failure is logged, not reported.
+   */
   findConnection: (connectionId: string) => Promise<unknown>
   /**
    * Preparing the offer runs again when this, `fillCredentialMetadata`, `setOfferAttributes` or `resolveOcaBundle`
@@ -253,10 +257,28 @@ const useAcceptOffer = (
   return { isAcceptViewVisible, handleAccept }
 }
 
+// Best effort: the offer is already declined, so a failure here must not reach `onFailed`.
+const tellIssuerOfDecline = async (
+  credential: DidCommCredentialExchangeRecord,
+  { findConnection, sendProblemReport }: Pick<CredentialOfferServices, 'findConnection' | 'sendProblemReport'>,
+  t: TFunction,
+  logger: BifoldLogger
+) => {
+  try {
+    const connection = await findConnection(credential.connectionId ?? '')
+    if (connection) {
+      await sendProblemReport(credential.id, t('CredentialOffer.Declined'))
+    }
+  } catch (error) {
+    logger.warn('Failed to tell the issuer the offer was declined', { errorName: errorName(error) })
+  }
+}
+
 const useDeclineOffer = (
   { credentialId, services, onDeclined, onFailed }: CredentialOfferViewModelArgs,
   credential: DidCommCredentialExchangeRecord | undefined,
-  describeOffer: (record: DidCommCredentialExchangeRecord) => Omit<CredentialOfferResult, 'credentialId'>
+  describeOffer: (record: DidCommCredentialExchangeRecord) => Omit<CredentialOfferResult, 'credentialId'>,
+  logger: BifoldLogger
 ) => {
   const { t } = useTranslation()
   const [isDeclineConfirmationVisible, setDeclineConfirmationVisible] = useState(false)
@@ -270,17 +292,15 @@ const useDeclineOffer = (
     }
 
     try {
-      const connection = await findConnection(credential.connectionId ?? '')
       await declineOffer(credential.id)
-
-      if (connection) {
-        await sendProblemReport(credential.id, t('CredentialOffer.Declined'))
-      }
     } catch (thrown) {
       const error = toBifoldError(thrown, t('Error.Title1025'), t('Error.Message1025'), 1025)
       onFailed({ operation: 'decline', error })
       return
     }
+
+    // Not awaited, and started first so a throwing `onDeclined` can't stop it.
+    tellIssuerOfDecline(credential, { findConnection, sendProblemReport }, t, logger)
 
     setDeclineConfirmationVisible(false)
     onDeclined({ credentialId, ...describeOffer(credential) })
@@ -294,6 +314,7 @@ const useDeclineOffer = (
     onDeclined,
     onFailed,
     t,
+    logger,
   ])
 
   return { isDeclineConfirmationVisible, handleToggleDeclineConfirmation, handleConfirmDecline }
@@ -318,7 +339,7 @@ export const useCredentialOfferViewModel = (args: CredentialOfferViewModelArgs):
     [overlay, contactName, logger]
   )
   const accept = useAcceptOffer(args, credential, describeOffer)
-  const decline = useDeclineOffer(args, credential, describeOffer)
+  const decline = useDeclineOffer(args, credential, describeOffer, logger)
 
   return {
     credential,
