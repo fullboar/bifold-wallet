@@ -30,6 +30,7 @@ export type CredentialPickerServices = {
 }
 
 // The three ids are the fields of ChooseCredentialRequest, so a wallet can spread the request in.
+/** One mounting handles one proof request. For another `proofId`, mount again: the default view does this with a key. */
 export type CredentialPickerViewModelArgs = ChooseCredentialRequest & {
   services: CredentialPickerServices
 } & CredentialPickerActions

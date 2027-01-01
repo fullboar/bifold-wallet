@@ -691,7 +691,7 @@ export const processProofAttributes = async (
         processedAttributes[credential.credentialId].attributeKeys?.push(key)
         processedAttributes[credential.credentialId].attributes?.push(
           new Attribute({
-            ...requestedProofAttributes[key],
+            restrictions,
             revoked,
             credentialId: credential.credentialId,
             name: attributeName,
@@ -833,7 +833,7 @@ export const processProofPredicates = async (
       processedPredicates[credential.credentialId].predicateKeys?.push(key)
       processedPredicates[credential.credentialId].predicates?.push(
         new Predicate({
-          ...requestedProofPredicates[key],
+          restrictions,
           credentialId: credential?.credentialId,
           name,
           revoked,

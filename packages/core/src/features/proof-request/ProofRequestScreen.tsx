@@ -280,7 +280,7 @@ const ListHeading: React.FC<{ text: string; isHidden: boolean }> = ({ text, isHi
   )
 }
 
-const ProofRequestScreen: React.FC<ProofRequestScreenProps> = ({
+const ProofRequestContent: React.FC<ProofRequestScreenProps> = ({
   animations,
   ConnectionAlert,
   onDone,
@@ -402,5 +402,10 @@ const ProofRequestScreen: React.FC<ProofRequestScreenProps> = ({
     </SafeAreaView>
   )
 }
+
+// One mounting handles one proof request, so another `proofId` starts with a fresh screen.
+const ProofRequestScreen: React.FC<ProofRequestScreenProps> = (props) => (
+  <ProofRequestContent key={props.proofId} {...props} />
+)
 
 export default ProofRequestScreen

@@ -40,6 +40,7 @@ export type ConnectionServices = {
 }
 
 export type ConnectionViewModelArgs = {
+  /** One mounting handles one invitation. For another, mount again: the default view does this with a key. */
   oobRecordId?: string
   credentialId?: string
   proofId?: string

@@ -19,17 +19,17 @@ const ProofChangeCredential: React.FC<ProofChangeProps> = ({ route, navigation }
   const services = useMemo(() => ({ getCredentialsForRequest }), [getCredentialsForRequest])
 
   // A ref, because a second tap can come before the next render, and a second `goBack` closes the screen below.
-  const hasChosen = useRef(false)
+  const answeredRequest = useRef<{ proofId: string; onCredChange: typeof onCredChange } | null>(null)
   const onChosen = useCallback(
     (credentialId: string) => {
-      if (hasChosen.current) {
+      if (answeredRequest.current?.proofId === proofId && answeredRequest.current.onCredChange === onCredChange) {
         return
       }
-      hasChosen.current = true
+      answeredRequest.current = { proofId, onCredChange }
       onCredChange(credentialId)
       navigation.goBack()
     },
-    [onCredChange, navigation]
+    [proofId, onCredChange, navigation]
   )
   const onFailed = useCallback<CredentialPickerActions['onFailed']>(({ error }) => {
     DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
