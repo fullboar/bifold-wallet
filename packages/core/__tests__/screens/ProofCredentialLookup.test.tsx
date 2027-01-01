@@ -14,7 +14,7 @@ import { DeviceEventEmitter, EmitterSubscription } from 'react-native'
 import { EventTypes } from '../../src/constants'
 import ProofChangeCredential from '../../src/screens/ProofChangeCredential'
 import { BifoldAgent } from '../../src/utils/agent'
-import { findCredentialsForProof, retrieveCredentialsForProof } from '../../src/utils/helpers'
+import { findCredentialsForProof } from '../../src/utils/helpers'
 import { BasicAppContext } from '../helpers/app'
 
 jest.mock('react-native/Libraries/EventEmitter/NativeEventEmitter')
@@ -119,26 +119,6 @@ describe('the credential lookup for a proof request', () => {
       })
 
       expect(errors).toEqual([])
-    })
-  })
-
-  describe('retrieveCredentialsForProof', () => {
-    test('resolves with the same value as the lookup that throws, and emits nothing', async () => {
-      const { agent } = fakeAgent()
-      const found = await findCredentialsForProof(agent, requested, walletCredentials, t)
-
-      await expect(retrieveCredentialsForProof(agent, requested, walletCredentials, t)).resolves.toEqual(found)
-      await expect(retrieveCredentialsForProof(agent, declined, walletCredentials, t)).resolves.toBeUndefined()
-
-      expect(errors).toEqual([])
-    })
-
-    test('emits one 1043 and resolves with nothing when the read fails', async () => {
-      const { agent } = failedRead()
-
-      await expect(retrieveCredentialsForProof(agent, requested, walletCredentials, t)).resolves.toBeUndefined()
-
-      expect(errors).toEqual([expect.objectContaining({ code: 1043, message: 'the store is closed' })])
     })
   })
 

@@ -1,10 +1,7 @@
-import { useCredentials } from '@bifold/react-hooks'
 import { DidCommProofExchangeRecord, DidCommProofState } from '@credo-ts/didcomm'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { TOKENS, useServices } from '../../container-api'
-import { BifoldLogger } from '../../services/logger'
 import {
   arePredicatesSatisfied,
   getActiveCredentials,
@@ -15,15 +12,13 @@ import {
   getCredentialsByOwnership,
   hasRevocationOffense,
 } from '../../state/proof-request/rules'
-import { CredentialDataForProof, ProofCredentialItems } from '../../types/proof-items'
+import { ProofCredentialItems } from '../../types/proof-items'
 import { evaluatePredicates } from '../../utils/helpers'
-import { errorName, toBifoldError } from '../failure'
+import { errorName } from '../failure'
 
-import { LookupResult, startLookup } from './startLookup'
+import { ShownResult, useCredentialLookup } from './useCredentialLookup'
 import { AskQuestion } from './useOpenQuestion'
 import type { ProofRequestCard, ProofRequestOutcomeActions, ProofRequestServices } from './useProofRequestViewModel'
-
-type ShownResult = { data: CredentialDataForProof; selectedIds: string[] }
 
 const NOTHING_SHOWN = {
   retrievedCredentials: undefined,
@@ -52,76 +47,6 @@ const deriveShown = (shown: ShownResult | undefined) => {
     hasRevocationOffense: hasRevocationOffense(fullCredentials, credentialIds, activeCredentials),
     descriptorMetadata,
   }
-}
-
-const logReplacedFailure = (
-  result: LookupResult | undefined,
-  handledFailures: WeakSet<LookupResult>,
-  logger: BifoldLogger
-) => {
-  if (result?.isFailed && !handledFailures.has(result)) {
-    handledFailures.add(result)
-    logger.warn('[ProofRequest] Ignored a failed credential lookup that a newer one replaced', {
-      errorName: errorName(result.thrown),
-    })
-  }
-}
-
-type UseLookupArgs = {
-  proof: DidCommProofExchangeRecord | undefined
-  selectedIds: string[]
-  getCredentialsForRequest: ProofRequestServices['getCredentialsForRequest']
-  onFailed: ProofRequestOutcomeActions['onFailed']
-}
-
-const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onFailed }: UseLookupArgs) => {
-  const { t } = useTranslation()
-  const [logger] = useServices([TOKENS.UTIL_LOGGER])
-  const walletCredentials = useCredentials().records
-  const [isLoading, setLoading] = useState(true)
-  const [shown, setShown] = useState<ShownResult>()
-  const reportedFailures = useRef(new WeakSet<LookupResult>())
-
-  // Read through a ref: a new callback must not start a run.
-  const onFailedRef = useRef(onFailed)
-  useEffect(() => {
-    onFailedRef.current = onFailed
-  }, [onFailed])
-
-  const lookup = useMemo(
-    () => (proof ? startLookup(getCredentialsForRequest, proof, walletCredentials) : undefined),
-    [proof, walletCredentials, getCredentialsForRequest]
-  )
-  // Not an effect cleanup: a load still running when the feature is removed must still report its failure.
-  const latestLookup = useRef(lookup)
-
-  useEffect(() => {
-    setLoading(true)
-    latestLookup.current = lookup
-    const showResult = async () => {
-      const result = await lookup
-      if (lookup !== latestLookup.current) {
-        logReplacedFailure(result, reportedFailures.current, logger)
-        return
-      }
-      setLoading(false)
-
-      if (result?.isFailed) {
-        // Several runs can wait on one lookup.
-        if (!reportedFailures.current.has(result)) {
-          reportedFailures.current.add(result)
-          const error = toBifoldError(result.thrown, t('Error.Title1043'), t('Error.Message1043'), 1043)
-          onFailedRef.current({ operation: 'load', error })
-        }
-      } else if (result?.value) {
-        setShown({ data: result.value, selectedIds })
-      }
-    }
-
-    showResult()
-  }, [lookup, selectedIds, t, logger])
-
-  return { isLoading, shown }
 }
 
 // A finished request's choice can't be shown or shared, so a reply is dropped. A missing record may come back.
@@ -157,6 +82,8 @@ type UseCredentialsForRequestArgs = {
   askQuestion: AskQuestion
 }
 
+const logTag = '[ProofRequest]'
+
 export const useCredentialsForRequest = ({
   proofId,
   proof,
@@ -167,7 +94,7 @@ export const useCredentialsForRequest = ({
 }: UseCredentialsForRequestArgs) => {
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const { selectedIds, setSelectedIds, unlessFinished } = useSelection(proof)
-  const { isLoading, shown } = useCredentialLookup({ proof, selectedIds, getCredentialsForRequest, onFailed })
+  const { isLoading, shown } = useCredentialLookup({ proof, selectedIds, getCredentialsForRequest, onFailed, logTag })
   const current = useMemo(() => deriveShown(shown), [shown])
 
   const chooseCredential = useCallback(

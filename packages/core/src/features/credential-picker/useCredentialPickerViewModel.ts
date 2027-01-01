@@ -1,7 +1,7 @@
-import { useCredentials, useProofById } from '@bifold/react-hooks'
+import { useProofById, useProofs } from '@bifold/react-hooks'
 import { Attribute, Predicate } from '@bifold/oca/build/legacy'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { DidCommProofState } from '@credo-ts/didcomm'
+import { useMemo } from 'react'
 
 import {
   arePredicatesSatisfied,
@@ -11,10 +11,10 @@ import {
   getCredentialFields,
 } from '../../state/proof-request/rules'
 import { CredentialErrors } from '../../types/credentials'
-import { CredentialDataForProof, ProofCredentialItems } from '../../types/proof-items'
+import { ProofCredentialItems } from '../../types/proof-items'
 import { evaluatePredicates } from '../../utils/helpers'
-import { Failure, toBifoldError } from '../failure'
-import { LookupResult, startLookup } from '../proof-request/startLookup'
+import { Failure } from '../failure'
+import { useCredentialLookup } from '../proof-request/useCredentialLookup'
 import type { ChooseCredentialRequest, ProofRequestServices } from '../proof-request/useProofRequestViewModel'
 
 export type CredentialPickerActions = {
@@ -44,6 +44,9 @@ export type CredentialPickerCard = {
 
 export type CredentialPickerViewModel = { isLoading: boolean; cards: CredentialPickerCard[] }
 
+// Outside the hook: a new array on each render would apply the lookup's result again, without end.
+const NO_SELECTION: string[] = []
+
 export const useCredentialPickerViewModel = ({
   proofId,
   selectedCredentialId,
@@ -52,45 +55,20 @@ export const useCredentialPickerViewModel = ({
   onChosen,
   onFailed,
 }: CredentialPickerViewModelArgs): CredentialPickerViewModel => {
-  const { t } = useTranslation()
   const proof = useProofById(proofId)
-  const walletCredentials = useCredentials().records
-  const { getCredentialsForRequest } = services
-  const [isLoading, setLoading] = useState(false)
-  const [found, setFound] = useState<CredentialDataForProof>()
-  const reportedFailures = useRef(new WeakSet<LookupResult>())
-
-  // Read through a ref: a new callback must not run the effect again.
-  const onFailedRef = useRef(onFailed)
-  useEffect(() => {
-    onFailedRef.current = onFailed
-  }, [onFailed])
-
-  const lookup = useMemo(
-    () => (proof ? startLookup(getCredentialsForRequest, proof, walletCredentials) : undefined),
-    [proof, walletCredentials, getCredentialsForRequest]
-  )
-
-  // Nothing cancels an older lookup, as on the old screen: see "Until fixed" in feature-actions.md.
-  useEffect(() => {
-    setLoading(true)
-    const showResult = async () => {
-      const result = await lookup
-      if (result?.isFailed) {
-        // Several runs can wait on one lookup.
-        if (!reportedFailures.current.has(result)) {
-          reportedFailures.current.add(result)
-          const error = toBifoldError(result.thrown, t('Error.Title1043'), t('Error.Message1043'), 1043)
-          onFailedRef.current({ operation: 'load', error })
-        }
-      } else if (result?.value) {
-        setLoading(false)
-        setFound(result.value)
-      }
-    }
-
-    showResult()
-  }, [lookup, t])
+  const { loading: isRecordListLoading } = useProofs()
+  const { shown, isFinished } = useCredentialLookup({
+    proof,
+    selectedIds: NO_SELECTION,
+    getCredentialsForRequest: services.getCredentialsForRequest,
+    onFailed,
+    logTag: '[CredentialPicker]',
+  })
+  const isWaitingForAnswer = proof?.state === DidCommProofState.RequestReceived
+  // Until this render's lookup has finished: a record that has just arrived must not look empty for one render.
+  const isLoading = proof ? isWaitingForAnswer && !isFinished : isRecordListLoading
+  // The proof request ignores a choice once the request has been answered or has ended.
+  const found = isWaitingForAnswer ? shown?.data : undefined
 
   const cards = useMemo(() => {
     if (!found) {
