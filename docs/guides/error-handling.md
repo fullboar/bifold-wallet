@@ -2,7 +2,7 @@
 
 Read before adding error handling to a service, ViewModel or view in a package. When editing existing code, follow the pattern in the file you're in.
 
-Reference implementation: none yet. The first reworked feature becomes it, and this guide is updated to cite it.
+Reference implementation: [`features/credential-offer/`](../../packages/core/src/features/credential-offer/) reports its failures, and its old-screen wrapper, [`screens/CredentialOffer.tsx`](../../packages/core/src/screens/CredentialOffer.tsx), shows them.
 
 ## The rule
 
