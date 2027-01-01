@@ -116,6 +116,7 @@ type ResponseArgs = Pick<
   'proofId' | 'services' | 'checkNetwork' | 'onShared' | 'onDeclined' | 'onCancelled' | 'onFailed'
 > & {
   proof: DidCommProofExchangeRecord | undefined
+  isLoadingViewVisible: boolean
   contactName: string
   goalCode: string | undefined
   retrievedCredentials: AnonCredsCredentialsForProofRequest | undefined
@@ -147,15 +148,19 @@ const useShare = ({
   onShared,
   onFailed,
   abandonQuestion,
+  isLoadingViewVisible,
   isResponding,
 }: GuardedArgs) => {
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const [isSendingViewVisible, setSendingViewVisible] = useState(false)
   const { getRequestFormatData, acceptRequest, deleteConnection } = services
+  // A ref, so that a handler taken before the loading began sees it too.
+  const isLoadingNow = useRef(isLoadingViewVisible)
+  isLoadingNow.current = isLoadingViewVisible
 
   const handleShare = useCallback(async () => {
-    if (!proof || isResponding.current) {
+    if (!proof || isResponding.current || isLoadingNow.current) {
       return
     }
     isResponding.current = true

@@ -1024,6 +1024,61 @@ describe('useProofRequestViewModel', () => {
     })
   })
 
+  describe('Share does nothing while the proof request is loading', () => {
+    const expectNothingDone = (hook: Hook) => {
+      expect(callbacks.checkNetwork).not.toHaveBeenCalled()
+      expectCallsFor('share', [])
+      expect(hook.result.current.isSendingViewVisible).toBe(false)
+      expect(callbacks.onShared).not.toHaveBeenCalled()
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+    }
+
+    const expectShares = async (hook: Hook) => {
+      await run(hook, press.share)
+
+      expectCallsFor('share', ['getRequestFormatData', 'acceptRequest'])
+      expect(callbacks.onShared.mock.calls).toEqual([[reportOf.share]])
+    }
+
+    test('while the credentials are being read', async () => {
+      const lookup = deferred<CredentialDataForProof>()
+      services.getCredentialsForRequest.mockReturnValue(lookup.promise)
+      const hook = await mount()
+      expect(hook.result.current.isLoadingViewVisible).toBe(true)
+
+      await run(hook, press.share)
+      expectNothingDone(hook)
+
+      await act(async () => lookup.resolve(requestData()))
+      await settle()
+      await expectShares(hook)
+    })
+
+    test('while a workflow is in progress', async () => {
+      workflowInProgress = true
+      const hook = await mount()
+      expect(hook.result.current).toMatchObject({ isLoading: false, isLoadingViewVisible: true })
+
+      await run(hook, press.share)
+      expectNothingDone(hook)
+
+      workflowInProgress = false
+      await rerender(hook)
+      await expectShares(hook)
+    })
+
+    test('with a handler taken before it began', async () => {
+      const hook = await mount()
+      const { handleShare } = hook.result.current
+      workflowInProgress = true
+      await rerender(hook)
+
+      await run(hook, () => handleShare())
+
+      expectNothingDone(hook)
+    })
+  })
+
   describe('decline', () => {
     test('opens and closes the confirmation', async () => {
       const hook = await mount()
