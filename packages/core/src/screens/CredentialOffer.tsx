@@ -43,9 +43,6 @@ const setOfferAttributes = (
   credential.credentialAttributes = attributes.map((item) => new DidCommCredentialPreviewAttribute(item))
 }
 
-const isMissingRecord = ({ operation, error }: Parameters<CredentialOfferOutcomeActions['onFailed']>[0]) =>
-  operation === 'load' && error.code === 1035
-
 const useCredentialOfferServices = (): CredentialOfferServices => {
   const { agent } = useAppAgent()
   const [bundleResolver, logger] = useServices([TOKENS.UTIL_OCA_RESOLVER, TOKENS.UTIL_LOGGER])
@@ -111,6 +108,18 @@ const useCredentialOfferServices = (): CredentialOfferServices => {
     ]
   )
 }
+
+const useFailureHandler = (goHome: () => void) =>
+  useCallback<CredentialOfferOutcomeActions['onFailed']>(
+    ({ operation, error }) => {
+      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
+
+      if (operation === 'load' && error.code === 1035) {
+        goHome()
+      }
+    },
+    [goHome]
+  )
 
 const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentialId }) => {
   const { agent } = useAppAgent()
@@ -217,16 +226,7 @@ const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentia
     [logHistoryRecord, historyEventsLogger.logAttestationRefused, goHome]
   )
 
-  const onFailed = useCallback<CredentialOfferOutcomeActions['onFailed']>(
-    (failure) => {
-      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, failure.error)
-
-      if (isMissingRecord(failure)) {
-        goHome()
-      }
-    },
-    [goHome]
-  )
+  const onFailed = useFailureHandler(goHome)
 
   return (
     <CredentialOfferScreen
