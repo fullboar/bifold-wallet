@@ -221,6 +221,7 @@ describe('what the proof request screen is wired to', () => {
 
   // The helper swaps this while rendering, so it is only the screen's afterwards.
   const resolver = () => context.resolve(TOKENS.UTIL_OCA_RESOLVER)
+  const logger = () => context.resolve(TOKENS.UTIL_LOGGER)
 
   // The cards look up bundles too, with more than the identifiers.
   const sensitiveChecks = () =>
@@ -838,6 +839,80 @@ describe('what the proof request screen is wired to', () => {
       expect(saveHistory.mock.calls).toStrictEqual([[historyRecord(type)]])
     }
   )
+
+  test('with history off, says so in the trace log', async () => {
+    context.container.registerInstance(TOKENS.HISTORY_ENABLED, false)
+    const tree = await mount()
+
+    await press(tree, 'Share')
+
+    expect(jest.mocked(logger().trace).mock.calls).toEqual([
+      ['[ProofRequest]:[logHistoryRecord] Skipping history log, either history function disabled or agent undefined!'],
+    ])
+  })
+
+  test('a request message that cannot be read for history is logged', async () => {
+    const failure = new Error('message not found')
+    findRequestMessage.mockRejectedValue(failure)
+    const tree = await mount()
+
+    await press(tree, 'Share')
+
+    expect(jest.mocked(logger().error).mock.calls).toEqual([['Error finding request message:', failure]])
+  })
+
+  test('a history manager that fails is logged, and the decline still goes home', async () => {
+    context.container.registerInstance(TOKENS.FN_LOAD_HISTORY, () => {
+      throw new Error('no history')
+    })
+    const tree = await mount()
+
+    await confirmDecline(tree)
+
+    expect(jest.mocked(logger().error).mock.calls).toEqual([
+      ['[ProofRequest]:[logHistoryRecord] Error saving history: Error: no history'],
+    ])
+    expectWentHome('prop')
+    expect(errors.errors).toHaveLength(0)
+  })
+
+  test.each([
+    {
+      operation: 'share',
+      fail: async (tree: RenderAPI) => {
+        acceptRequest.mockRejectedValueOnce(new Error('share failed'))
+        await press(tree, 'Share')
+      },
+      code: 1027,
+    },
+    {
+      operation: 'credential lookup',
+      fail: async (tree: RenderAPI) => {
+        getCredentialsForRequest.mockRejectedValue(new Error('lookup failed'))
+        await showRecord(tree, proofRecord())
+      },
+      code: 1043,
+    },
+  ])('after a failed $operation, "Back to home" on a new share still uses the hook', async ({ fail, code }) => {
+    const tree = await mount()
+    await fail(tree)
+    expect(errors.errors.map((error) => error.code)).toEqual([code])
+    await press(tree, 'Share')
+    await showRecord(tree, proofRecord({ state: DidCommProofState.PresentationSent }))
+
+    await doubles.expectPressGoesTo(tree, 'BackToHome', ...home)
+  })
+
+  test('an invitation that is not found is not logged as a failure', async () => {
+    findInvitation.mockResolvedValue(null as never)
+    current = proofRecord({ parentThreadId: 'invitation-thread' })
+
+    await mount()
+
+    expect(findInvitation).toHaveBeenCalledWith('the-invitation')
+    expect(findReceivedInvitation).toHaveBeenCalledWith('invitation-thread')
+    expect(logger().warn).not.toHaveBeenCalled()
+  })
 
   describe('the question it asks the credential picker', () => {
     const second = { ...library, credentialId: 'second-library-credential' }

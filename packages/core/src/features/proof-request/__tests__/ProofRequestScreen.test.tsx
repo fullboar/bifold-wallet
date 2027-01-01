@@ -3,6 +3,9 @@ import React from 'react'
 import { FlatList, Pressable, Text, View } from 'react-native'
 
 import Button, { ButtonType } from '../../../components/buttons/Button'
+import { InfoBoxType } from '../../../components/misc/InfoBox'
+import InfoTextBox from '../../../components/texts/InfoTextBox'
+import LoadingPlaceholder, { LoadingPlaceholderWorkflowType } from '../../../components/views/LoadingPlaceholder'
 import { CredentialErrors } from '../../../types/credentials'
 import { testIdWithKey } from '../../../utils/testable'
 import { requestData } from '../__fixtures__/proofRequest'
@@ -210,17 +213,22 @@ describe('ProofRequestScreen', () => {
     { name: 'both lists', missing: [card(library)], held: [card(paintNew)], headings: 2 },
     { name: 'only missing cards', missing: [card(library)], held: [], headings: 0 },
     { name: 'only held cards', missing: [], held: [card(paintNew)], headings: 0 },
-  ])('with $name, draws $headings list headings', ({ missing, held, headings }) => {
-    given({ missingCards: missing, heldCards: held })
+  ])(
+    'with $name, draws $headings list headings, and a divider only between two lists',
+    ({ missing, held, headings }) => {
+      given({ missingCards: missing, heldCards: held })
 
-    const tree = render(screen())
+      const tree = render(screen())
 
-    expect(tree.queryAllByTestId(testIdWithKey('ProofRequestHeaderText'))).toHaveLength(headings)
-    if (headings) {
-      expect(tree.getByText('ProofRequest.MissingCredentials')).toBeTruthy()
-      expect(tree.getByText('ProofRequest.FromYourWallet')).toBeTruthy()
+      expect(tree.queryAllByTestId(testIdWithKey('ProofRequestHeaderText'))).toHaveLength(headings)
+      const dividers = tree.UNSAFE_getAllByType(FlatList).map((list) => list.props.ListFooterComponent !== undefined)
+      expect(dividers).toEqual([headings > 0, false])
+      if (headings) {
+        expect(tree.getByText('ProofRequest.MissingCredentials')).toBeTruthy()
+        expect(tree.getByText('ProofRequest.FromYourWallet')).toBeTruthy()
+      }
     }
-  })
+  )
 
   test('the loading view replaces the header, the cards and their headings', () => {
     given({ isLoadingViewVisible: true, missingCards: [card(library)], heldCards: [card(paintNew)] })
@@ -239,6 +247,11 @@ describe('ProofRequestScreen', () => {
     const tree = render(screen({ workflowInProgress }))
 
     expect(has(tree, 'JustAMoment')).toBe(workflowInProgress)
+    expect(tree.UNSAFE_getByType(LoadingPlaceholder).props).toMatchObject({
+      workflowType: LoadingPlaceholderWorkflowType.ProofRequested,
+      timeoutDurationInMs: 10000,
+      loadingProgressPercent: 30,
+    })
   })
 
   test('the footer follows the credential lookup alone, not the loading view', () => {
@@ -282,6 +295,7 @@ describe('ProofRequestScreen', () => {
     const tree = render(screen())
 
     expect(tree.getByText('ProofRequest.SensitiveInformation')).toBeTruthy()
+    expect(tree.UNSAFE_getByType(InfoTextBox).props.type).toBe(InfoBoxType.Warn)
     expect(tree.getByTestId('alert')).toHaveTextContent('Faber College')
   })
 
@@ -306,6 +320,27 @@ describe('ProofRequestScreen', () => {
     expect(calledHandlers()).toEqual([`${handler} x1`])
   })
 
+  test.each([false, true])('says the user cannot respond only when Share is blocked: %s', (isShareBlocked) => {
+    given({ isShareBlocked })
+
+    const tree = render(screen())
+
+    expect(tree.queryByText(/ProofRequest.YouCantRespond/) !== null).toBe(isShareBlocked)
+  })
+
+  test.each([
+    { state: {}, controls: [] as string[] },
+    { state: { isDeclineConfirmationVisible: true }, controls: ['ConfirmDeclineButton'] },
+    { state: { isCancelledViewVisible: true }, controls: ['Done'] },
+  ])('with $state opens the modal with $controls', ({ state, controls }) => {
+    given(state)
+
+    const tree = render(screen())
+
+    expect(['ConfirmDeclineButton', 'Done'].filter((key) => has(tree, key))).toEqual(controls)
+    expect(tree.queryByText('ProofRequest.DeclineTitle') !== null).toBe(controls.includes('ConfirmDeclineButton'))
+  })
+
   test('"Show details" opens the reasons, which either control closes', async () => {
     given({ isShareBlocked: true })
     const closed = render(screen())
@@ -320,6 +355,17 @@ describe('ProofRequestScreen', () => {
     const tree = render(screen())
 
     expect(within(tree.getByTestId('info-box')).getByText('a claim is missing')).toBeTruthy()
+    expect(mockInfoBox.mock.lastCall![0]).toEqual({
+      title: 'Error.Title1027',
+      description: 'ProofRequest.ProofRequestErrorMessage',
+      message: 'a claim is missing',
+      notificationType: InfoBoxType.Error,
+      onCallToActionLabel: 'Global.GotIt',
+      onCallToActionPressed: handlers.handleHideShareBlockedDetails,
+      onClosePressed: handlers.handleHideShareBlockedDetails,
+      showVersionFooter: true,
+      renderShowDetails: true,
+    })
     await act(async () => {
       fireEvent.press(tree.getByTestId('info-box-action'))
     })
@@ -333,6 +379,15 @@ describe('ProofRequestScreen', () => {
     given({ isStateErrorVisible: true })
     const tree = render(screen())
     expect(within(tree.getByTestId('info-box')).getByText('the request is done')).toBeTruthy()
+    expect(mockInfoBox.mock.lastCall![0]).toEqual({
+      title: 'Error.Title1027',
+      description: 'ProofRequest.ProofRequestErrorMessage',
+      message: 'the request is done',
+      notificationType: InfoBoxType.Error,
+      onCallToActionLabel: 'Global.TryAgain',
+      onCallToActionPressed: handlers.handleRetryAfterStateError,
+      showVersionFooter: true,
+    })
 
     await act(async () => {
       fireEvent.press(tree.getByTestId('info-box-action'))
