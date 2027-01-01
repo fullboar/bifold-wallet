@@ -136,6 +136,20 @@ describe('a proof request in the delivery stack', () => {
     expect(tree.queryByTestId('home')).not.toBeNull()
   }
 
+  const confirmDecline = async (tree: RenderAPI) => {
+    await press(tree, 'Decline')
+    await press(tree, 'ConfirmDeclineButton')
+  }
+
+  const cancelUnanswerable = async (tree: RenderAPI) => {
+    jest
+      .mocked(proofs.getCredentialsForRequest)
+      .mockImplementation(async () => credentialsAnswer(unanswerable) as never)
+    await act(async () => records.set(proofRecord()))
+    await settle(1_000)
+    await press(tree, 'Cancel')
+  }
+
   beforeEach(() => {
     jest.clearAllMocks()
     jest.useFakeTimers()
@@ -194,22 +208,12 @@ describe('a proof request in the delivery stack', () => {
   test.each([
     {
       name: 'a failed decline',
-      fail: async (tree: RenderAPI) => {
-        await press(tree, 'Decline')
-        await press(tree, 'ConfirmDeclineButton')
-      },
+      fail: confirmDecline,
       left: ['Share', 'Decline', 'HomeButton'],
     },
     {
       name: 'a failed cancel',
-      fail: async (tree: RenderAPI) => {
-        jest
-          .mocked(proofs.getCredentialsForRequest)
-          .mockImplementation(async () => credentialsAnswer(unanswerable) as never)
-        await act(async () => records.set(proofRecord()))
-        await settle(1_000)
-        await press(tree, 'Cancel')
-      },
+      fail: cancelUnanswerable,
       left: ['Cancel', 'HomeButton'],
     },
     {
@@ -236,6 +240,30 @@ describe('a proof request in the delivery stack', () => {
 
     expectHome(tree)
     expect(has(tree, 'HomeButton')).toBe(false)
+    expect(codes()).toEqual([1028])
+  })
+
+  test.each([
+    {
+      name: 'decline',
+      fail: confirmDecline,
+    },
+    {
+      name: 'cancel',
+      fail: cancelUnanswerable,
+    },
+  ])('a request the verifier ends after a failed $name leaves for Home once', async ({ fail }) => {
+    declineRequest.mockRejectedValue(new Error('failed'))
+    const tree = await mount()
+    const actions = navigations()
+    await fail(tree)
+    expect(where()).toEqual([Stacks.TabStack, Stacks.ConnectionStack])
+
+    await act(async () => records.set(proofRecord(DidCommProofState.Abandoned)))
+    await waitForLateCalls()
+
+    expectHome(tree)
+    expect(actions).toEqual(['NAVIGATE'])
     expect(codes()).toEqual([1028])
   })
 })
