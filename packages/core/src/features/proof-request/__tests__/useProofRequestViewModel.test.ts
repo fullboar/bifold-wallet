@@ -614,15 +614,8 @@ describe('useProofRequestViewModel', () => {
 
     test('after a choice, sends the chosen record for its descriptor in a presentation exchange request', async () => {
       services.getRequestFormatData.mockResolvedValue({ request: { presentationExchange: {} } })
-      // The chosen record is listed second, so the first one listed is not what is sent.
-      services.getCredentialsForRequest.mockResolvedValue(
-        requestData({
-          descriptorMetadata: {
-            colour: [{ record: { id: 'paint-new' } as any }, { record: { id: 'paint-old' } as any }],
-            shelf: [{ record: { id: 'library' } as any }],
-          } as any,
-        })
-      )
+      // The records are listed as in the case above, so only the choice changes what is sent.
+      services.getCredentialsForRequest.mockResolvedValue(w3cData())
       const hook = await mount()
       await run(hook, ask)
 
