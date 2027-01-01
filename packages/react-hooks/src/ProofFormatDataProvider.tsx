@@ -2,7 +2,7 @@ import type { Agent } from '@credo-ts/core'
 import type { PropsWithChildren } from 'react'
 import { RecordNotFoundError } from '@credo-ts/core'
 import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
-import { useState, createContext, useContext, useEffect } from 'react'
+import { useState, createContext, useCallback, useContext, useEffect } from 'react'
 import * as React from 'react'
 
 import { logReadFailure, recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
@@ -87,9 +87,13 @@ const fetchAllProofInformation = async (
 }
 
 const ProofFormatDataContext = createContext<FormattedProofDataState | undefined>(undefined)
+const StartReadingContext = createContext<() => void>(() => undefined)
 
 export const useProofsFormatData = () => {
   const proofFormatDataContext = useContext(ProofFormatDataContext)
+  const startReading = useContext(StartReadingContext)
+
+  useEffect(() => startReading(), [startReading])
 
   if (!proofFormatDataContext) {
     throw new Error('useProofFormatData must be used within a ProofFormatDataContextProvider')
@@ -116,11 +120,18 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
     loading: true,
   })
 
+  // Set by the hooks and never cleared, so a component that comes back, or a new agent, doesn't wait.
+  const [inUse, setInUse] = useState(false)
+  const startReading = useCallback(() => setInUse(true), [])
+  // False without an agent, so a hook alone doesn't repeat the reset below and re-render its users.
+  const reading = inUse && agent !== undefined
+
   useEffect(() => {
     if (!agent) {
       setState({ formattedData: [], loading: true })
       return
     }
+    if (!reading) return
 
     let active = true
     const changes = bufferUntilLoaded(setState)
@@ -165,9 +176,13 @@ const ProofFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, ch
       proofUpdate$.unsubscribe()
       proofRemove$.unsubscribe()
     }
-  }, [agent])
+  }, [agent, reading])
 
-  return <ProofFormatDataContext.Provider value={state}>{children}</ProofFormatDataContext.Provider>
+  return (
+    <StartReadingContext.Provider value={startReading}>
+      <ProofFormatDataContext.Provider value={state}>{children}</ProofFormatDataContext.Provider>
+    </StartReadingContext.Provider>
+  )
 }
 
 export default ProofFormatDataProvider

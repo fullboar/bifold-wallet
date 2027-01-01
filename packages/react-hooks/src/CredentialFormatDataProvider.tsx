@@ -1,7 +1,7 @@
 import type { PropsWithChildren } from 'react'
 import { RecordNotFoundError } from '@credo-ts/core'
 import { DidCommCredentialExchangeRecord } from '@credo-ts/didcomm'
-import React, { useState, createContext, useContext, useEffect } from 'react'
+import React, { useState, createContext, useCallback, useContext, useEffect } from 'react'
 
 import { logReadFailure, recordsAddedByType, recordsRemovedByType, recordsUpdatedByType } from './recordUtils'
 import { bufferUntilLoaded, resultOrder } from './recordState'
@@ -87,9 +87,13 @@ const fetchAllCredentialInformation = async (
 }
 
 const CredentialFormatDataContext = createContext<FormattedDataState | undefined>(undefined)
+const StartReadingContext = createContext<() => void>(() => undefined)
 
 export const useCredentialsFormatData = () => {
   const credentialFormatDataContext = useContext(CredentialFormatDataContext)
+  const startReading = useContext(StartReadingContext)
+
+  useEffect(() => startReading(), [startReading])
 
   if (!credentialFormatDataContext) {
     throw new Error('useCredentialFormatData must be used within a CredentialFormatDataContextProvider')
@@ -116,11 +120,18 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     loading: true,
   })
 
+  // Set by the hooks and never cleared, so a component that comes back, or a new agent, doesn't wait.
+  const [inUse, setInUse] = useState(false)
+  const startReading = useCallback(() => setInUse(true), [])
+  // False without an agent, so a hook alone doesn't repeat the reset below and re-render its users.
+  const reading = inUse && agent !== undefined
+
   useEffect(() => {
     if (!agent) {
       setState({ formattedData: [], loading: true })
       return
     }
+    if (!reading) return
 
     let active = true
     const changes = bufferUntilLoaded(setState)
@@ -165,9 +176,13 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
       credentialUpdate$.unsubscribe()
       credentialRemove$.unsubscribe()
     }
-  }, [agent])
+  }, [agent, reading])
 
-  return <CredentialFormatDataContext.Provider value={state}>{children}</CredentialFormatDataContext.Provider>
+  return (
+    <StartReadingContext.Provider value={startReading}>
+      <CredentialFormatDataContext.Provider value={state}>{children}</CredentialFormatDataContext.Provider>
+    </StartReadingContext.Provider>
+  )
 }
 
 export default CredentialFormatDataProvider
