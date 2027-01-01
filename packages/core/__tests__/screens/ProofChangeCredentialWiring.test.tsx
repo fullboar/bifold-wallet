@@ -236,6 +236,29 @@ describe('what the credential picker is wired to', () => {
     expect(calls).toEqual([['onCredChange', 'paint-old'], ['goBack']])
   })
 
+  test.each([
+    ['another-proof-id', true],
+    ['another-proof-id', false],
+    ['proof-id', true],
+  ])('every picker starts with a fresh screen (%#)', async (proofId, hasNewCallback) => {
+    const tree = await mount()
+    choose(tree, 'paint-old')
+    const first = params.onCredChange
+    const next = hasNewCallback ? jest.fn() : first
+
+    record = proofRecord(DidCommProofState.RequestReceived, { id: proofId })
+    params = { ...params, proofId, onCredChange: next }
+    await rerender(tree)
+    choose(tree, 'paint-new')
+    choose(tree, 'paint-old')
+    await waitForLateCalls()
+
+    const both = [['paint-old'], ['paint-new']]
+    expect(first.mock.calls).toEqual(hasNewCallback ? [['paint-old']] : both)
+    expect(next.mock.calls).toEqual(hasNewCallback ? [['paint-new']] : both)
+    expect(navigation.goBack.mock.calls).toEqual([[], []])
+  })
+
   test('shows loading until a lookup brings a value', async () => {
     const held = deferred<Answer>()
     getCredentialsForRequest.mockReturnValue(held.promise as never)
