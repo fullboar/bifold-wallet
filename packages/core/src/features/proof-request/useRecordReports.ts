@@ -12,7 +12,7 @@ export const toProofRequestResult = (
   contactName: string
 ): ProofRequestResult => ({ proofId, connectionId: proof?.connectionId, contactName: contactName || undefined })
 
-// A count, as a decline and a cancel can overlap. State, so a release reruns the missing-record report.
+// A count, as a decline and a cancel can overlap. State, so a release reruns the reports it held back.
 export const useReportHold = () => {
   const [holds, setHolds] = useState(0)
   const holdReport = useCallback(() => setHolds((count) => count + 1), [])
@@ -89,6 +89,7 @@ type EndedElsewhereArgs = {
   proof: DidCommProofExchangeRecord | undefined
   contactName: string
   isLocalExit: MutableRefObject<boolean>
+  isReportHeld: boolean
   abandonQuestion: () => void
   holdReport: () => void
   onEndedElsewhere: ProofRequestOutcomeActions['onEndedElsewhere']
@@ -99,6 +100,7 @@ export const useEndedElsewhereReport = ({
   proof,
   contactName,
   isLocalExit,
+  isReportHeld,
   abandonQuestion,
   holdReport,
   onEndedElsewhere,
@@ -110,12 +112,14 @@ export const useEndedElsewhereReport = ({
     if (state !== DidCommProofState.Declined && state !== DidCommProofState.Abandoned) {
       return
     }
-    if (isLocalExit.current || reportedIds.current.has(proofId)) {
+    // A decline or cancel that fails leaves the mark set, but releases its hold.
+    const isOwnExit = isLocalExit.current && isReportHeld
+    if (isOwnExit || reportedIds.current.has(proofId)) {
       return
     }
     reportedIds.current.add(proofId)
     abandonQuestion()
     holdReport()
     onEndedElsewhere({ ...toProofRequestResult(proofId, proof, contactName), state })
-  }, [proofId, proof, contactName, isLocalExit, abandonQuestion, holdReport, onEndedElsewhere])
+  }, [proofId, proof, contactName, isLocalExit, isReportHeld, abandonQuestion, holdReport, onEndedElsewhere])
 }

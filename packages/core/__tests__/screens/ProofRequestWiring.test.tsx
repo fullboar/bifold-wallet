@@ -141,7 +141,7 @@ const confirmDecline = async (tree: RenderAPI) => {
   await press(tree, 'ConfirmDeclineButton')
 }
 
-const emit = async (event: string, payload?: BifoldError) => {
+const emit = async (event: string, payload?: unknown) => {
   await act(async () => {
     DeviceEventEmitter.emit(event, payload)
   })
@@ -597,6 +597,33 @@ describe('what the proof request screen is wired to', () => {
     await emit(failed, attestationFailure)
 
     expect(errors.errors).toHaveLength(2)
+  })
+
+  test.each([
+    ['no payload', undefined],
+    ['a plain Error', new Error('made-up detail')],
+    ['a title and no message', { title: 'made-up detail' }],
+  ])('an attestation failure with %s raises error 1052 once, with none of its text', async (_, payload) => {
+    await mount()
+
+    await emit(AttestationEventTypes.FailedHandleProof, payload)
+
+    expect(errors.errors).toHaveLength(1)
+    expect(errors.errors[0]).toBeInstanceOf(BifoldError)
+    const { code, title, description, message } = errors.errors[0]
+    expect([code, title, description, message]).toEqual([1052, 'Error.Unknown', 'Error.Problem', 'Error.Problem'])
+  })
+
+  test.each([
+    ['a failure with a title and a message', { title: 'title', message: 'message' }],
+    ['a BifoldError with an empty message', new BifoldError('title', 'description', '', 2000)],
+  ])('%s is raised as the same object', async (_, payload) => {
+    await mount()
+
+    await emit(AttestationEventTypes.FailedHandleProof, payload)
+
+    expect(errors.errors).toHaveLength(1)
+    expect(errors.errors[0]).toBe(payload)
   })
 
   test('after an attestation failure a missing credential still blocks Share', async () => {
@@ -1341,6 +1368,72 @@ describe('what the proof request screen is wired to', () => {
       expect(errors.errors).toEqual([error])
       doubles.expectWentNowhere()
       drawnScreen.mockRestore()
+    })
+  })
+
+  describe.each([
+    { name: 'decline', start: confirmDecline, matches: answerable },
+    { name: 'cancel', start: (tree: RenderAPI) => press(tree, 'Cancel'), matches: unanswerable },
+  ])('a request the verifier ends around a failed $name', ({ start, matches }) => {
+    const abandoned = () => proofRecord({ state: DidCommProofState.Abandoned })
+
+    const expectOneErrorAndHomeOnce = () =>
+      expectNowAndLater(() => {
+        expect(errors.errors.map(({ code }) => code)).toEqual([1028])
+        expectWentHome('prop')
+        expect(saveHistory).not.toHaveBeenCalled()
+      })
+
+    beforeEach(() => request(matches))
+
+    test('after the failure, goes home once, however the record changes afterwards', async () => {
+      declineRequest.mockRejectedValueOnce(new Error('failed'))
+      const tree = await mount()
+      await start(tree)
+      doubles.expectWentNowhere()
+
+      await showRecord(tree, abandoned())
+      await showRecord(tree, abandoned())
+      await showRecord(tree, proofRecord({ state: DidCommProofState.Declined }))
+
+      await expectOneErrorAndHomeOnce()
+      expect(declineRequest.mock.calls).toEqual([[{ proofExchangeRecordId: proofId }]])
+    })
+
+    test('while the call runs, emits 1028 when the call fails and only then goes home, once', async () => {
+      const decline = deferred<never>()
+      declineRequest.mockReturnValue(decline.promise)
+      const tree = await mount()
+      await start(tree)
+
+      await showRecord(tree, abandoned())
+      await expectNowAndLater(() => {
+        expect(errors.errors).toHaveLength(0)
+        doubles.expectWentNowhere()
+      })
+
+      let errorsWhenLeaving: number | undefined
+      propParentNavigate().mockImplementationOnce(() => {
+        errorsWhenLeaving = errors.errors.length
+      })
+      decline.reject(new Error('failed'))
+      await settle()
+
+      await expectOneErrorAndHomeOnce()
+      expect(errorsWhenLeaving).toBe(1)
+    })
+
+    test('after the failure, and whose record then goes, goes home once and emits no 1034', async () => {
+      declineRequest.mockRejectedValueOnce(new Error('failed'))
+      const tree = await mount()
+      await start(tree)
+      await showRecord(tree, abandoned())
+
+      current = undefined
+      tree.rerender(element())
+      await settle()
+
+      await expectOneErrorAndHomeOnce()
     })
   })
 
