@@ -179,7 +179,8 @@ describe('what the credential offer screen is wired to', () => {
     hookParentNavigate = navigate as jest.Mock
     errors = collectErrors()
     current = offer()
-    jest.mocked(useCredentialById).mockImplementation((id) => (id === offerId ? current : offer('another-offer')))
+    const another = offer('another-offer', DidCommCredentialState.OfferReceived, new Date(0))
+    jest.mocked(useCredentialById).mockImplementation((id) => (id === offerId ? current : another))
     jest.mocked(useConnectionById).mockImplementation((id) => (id === connection.id ? connection : undefined))
     jest.mocked(networkContext.assertNetworkConnected).mockReturnValue(true)
     getFormatData.mockResolvedValue({ offer: { anoncreds: offerIds }, offerAttributes } as never)
@@ -452,15 +453,16 @@ describe('what the credential offer screen is wired to', () => {
     expect(findInvitation).toHaveBeenCalledTimes(1)
   })
 
-  // A new identity reports a missing record again. Nothing can show it until #33, so the prop itself is checked.
-  test('gives the screen the same onFailed on every render', async () => {
+  // A new `onFailed` would report a missing record again, which nothing can show until #33.
+  test('gives the screen the same services and onFailed on every render', async () => {
     const tree = await mount()
     tree.rerender(element())
     await settle()
 
-    const given = jest.mocked(CredentialOfferScreen).mock.calls.map(([props]) => props.onFailed)
+    const given = jest.mocked(CredentialOfferScreen).mock.calls.map(([props]) => props)
     expect(given.length).toBeGreaterThan(1)
-    expect(new Set(given).size).toBe(1)
+    expect(new Set(given.map(({ services }) => services)).size).toBe(1)
+    expect(new Set(given.map(({ onFailed }) => onFailed)).size).toBe(1)
   })
 
   // Pins #33: the accept view throws while drawing, before the screen can report the missing record.
