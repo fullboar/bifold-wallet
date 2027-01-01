@@ -51,7 +51,7 @@ Both `ConnectionInfo` fields are absent when the feature was opened with `creden
 
 **Order.** At most one of `onConnected`, `onOfferReady` and `onProofRequestReady` fires, once. `onTimedOut` can come before it, and again after a "ready". `onCancelled` fires at most once, before any of them or after a "ready", and nothing follows it. Nothing follows `onConnected`. Opened with `credentialId` or `proofId`, the "ready" fires once for each id.
 
-**Connection history.** The wrapper writes one record, on the first of these: `onConnected`, a "ready", `onCancelled`, or an `onTimedOut` that goes Home. It writes none when the invitation has no connection of its own, even if the action names the offer's or request's connection, or when the goal code is `aries.vc.verify.once`.
+**Connection history.** Each time it is opened, the wrapper writes at most one record for each invitation, on the first of these: `onConnected`, a "ready", `onCancelled`, or an `onTimedOut` that goes Home. The record is for the `connectionId` that action reports, read from the agent. It writes none when the action reports no connection, when the invitation reused that connection instead of creating it (handshake reuse or same-DID reuse), when the goal code is `aries.vc.verify.once`, or when the connection or the invitation can't be found or read. A later action never adds one.
 
 There is no `onFailed`: an invitation that leads nowhere keeps loading until the user cancels.
 
@@ -249,7 +249,6 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **[#42](https://github.com/fullboar/bifold-wallet/issues/42):** Cancel on the proof request's loading view also opens the decline confirmation.
 - **[#44](https://github.com/fullboar/bifold-wallet/issues/44):** the wrapper writes no history for a `presentationExchange` share. It writes none on `onCancelled`, and writes one on `onFailed` for `decline`.
 - **[#56](https://github.com/fullboar/bifold-wallet/issues/56):** the wrapper doesn't log a failed history write.
-- **[#57](https://github.com/fullboar/bifold-wallet/issues/57):** the `Connection` wrapper can write a connection's history more than once, and writes it for `aries.vc.verify.once` if the user leaves before the invitation has been looked up. Without a connection it logs an error.
 - **[#70](https://github.com/fullboar/bifold-wallet/issues/70):** the `Connection` and `ProofRequest` wrappers both emit a monitor's failure.
 - **[#107](https://github.com/fullboar/bifold-wallet/issues/107):** if preparing an offer for display fails, the failure is logged but not reported, and the view loads forever.
 - **[#108](https://github.com/fullboar/bifold-wallet/issues/108):** when a send fails after Credo has saved the new state, the views still offer a retry or a decline that can't work.
