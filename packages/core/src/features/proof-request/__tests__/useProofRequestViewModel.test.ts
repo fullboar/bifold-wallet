@@ -1317,6 +1317,90 @@ describe('useProofRequestViewModel', () => {
     })
   })
 
+  // Every render is kept, because a control offered too early is gone once the effects have run.
+  describe('what can be pressed, render by render', () => {
+    const offered = ({ isLoading, isShareBlocked }: ProofRequestViewModel) => {
+      if (isLoading) {
+        return 'loading'
+      }
+      return isShareBlocked ? 'summary Cancel' : 'Share and Decline'
+    }
+
+    const mountRecording = async () => {
+      const renders: ProofRequestViewModel[] = []
+      const hook = renderHook(() => {
+        const model = useHook()
+        renders.push(model)
+        return model
+      })
+      await settle()
+
+      const since = async (step: () => Promise<void>) => {
+        renders.length = 0
+        await step()
+        return renders.map(offered).filter((now, index, all) => now !== all[index - 1])
+      }
+
+      return { hook, renders, since }
+    }
+
+    const recordArrivesWithTheList = async () => {
+      proof = undefined
+      isListLoading = true
+      const recording = await mountRecording()
+
+      const seen = await recording.since(async () => {
+        proof = proofRecord()
+        isListLoading = false
+        await rerender(recording.hook)
+      })
+
+      return { ...recording, seen }
+    }
+
+    test('is loading from the first render that has a record the list brought', async () => {
+      const { renders, seen } = await recordArrivesWithTheList()
+
+      expect(renders[0]).toMatchObject({ hasRecord: true, isLoading: true, isLoadingViewVisible: true })
+      expect(seen).toEqual(['loading', 'Share and Decline'])
+    })
+
+    test('ends loading and reports 1043 once when that first lookup fails', async () => {
+      services.getCredentialsForRequest.mockRejectedValue(new Error('no route'))
+
+      const { seen } = await recordArrivesWithTheList()
+
+      expect(seen).toEqual(['loading', 'summary Cancel'])
+      expect(failure()).toMatchObject({ operation: 'load', error: { code: 1043 } })
+    })
+
+    test('loads again after another credential is chosen, once the choice has rendered', async () => {
+      const { hook, since } = await mountRecording()
+
+      const seen = await since(() => run(hook, ask))
+
+      expect(seen).toEqual(['Share and Decline', 'loading', 'Share and Decline'])
+    })
+
+    test('is loading from the first render after the wallet changes, until the new lookup answers', async () => {
+      const { hook, since } = await mountRecording()
+      const lookup = deferred<CredentialDataForProof>()
+      services.getCredentialsForRequest.mockReturnValue(lookup.promise)
+
+      const whileRunning = await since(async () => {
+        wallet = { records: [] }
+        await rerender(hook)
+      })
+      const afterwards = await since(async () => {
+        await act(async () => lookup.resolve(requestData()))
+        await settle()
+      })
+
+      expect(whileRunning).toEqual(['loading'])
+      expect(afterwards).toEqual(['Share and Decline'])
+    })
+  })
+
   describe('a missing record', () => {
     const codes = () => callbacks.onFailed.mock.calls.map(([{ operation, error }]) => `${operation} ${error.code}`)
 

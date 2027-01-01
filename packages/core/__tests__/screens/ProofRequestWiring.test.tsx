@@ -15,7 +15,7 @@ import * as ReactNavigation from '@react-navigation/native'
 import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, RenderAPI, within } from '@testing-library/react-native'
 import lodash from 'lodash'
-import React, { useEffect } from 'react'
+import React, { Profiler, useEffect } from 'react'
 import { DeviceEventEmitter, Text, View } from 'react-native'
 
 import { animatedComponents } from '../../src/animated-components'
@@ -888,6 +888,39 @@ describe('what the proof request screen is wired to', () => {
       expect(drawn(tree)).toEqual(['HeaderText', 'Share', 'Decline'])
       expect(errors.errors).toHaveLength(0)
       doubles.expectWentNowhere()
+    })
+
+    test('the first commit with a record the list brought has no Share, Decline or summary Cancel', async () => {
+      current = undefined
+      isListLoading = true
+      const commits: string[][] = []
+      // Not there yet during the first commit, which `render` has not returned from.
+      const screen: { tree?: RenderAPI } = {}
+      const record = () => {
+        const { tree } = screen
+        if (tree) {
+          commits.push(['ProofRequestLoading', ...requestControls].filter((key) => has(tree, key)))
+        }
+      }
+      // Every commit, because a control offered too early is gone once the effects have run.
+      const watched = () => (
+        <Profiler id="screen" onRender={record}>
+          {element()}
+        </Profiler>
+      )
+      screen.tree = render(watched())
+      await settle()
+      commits.length = 0
+
+      isListLoading = false
+      current = proofRecord()
+      screen.tree.rerender(watched())
+      await settle()
+
+      // This Cancel is the loading view's.
+      expect(commits[0]).toEqual(['ProofRequestLoading', 'Cancel'])
+      expect(commits.filter((keys) => keys.includes('Cancel') && !keys.includes('ProofRequestLoading'))).toEqual([])
+      expect(commits[commits.length - 1]).toEqual(['HeaderText', 'Share', 'Decline'])
     })
 
     test('a record that goes with nothing pressed is reported, and goes home once', async () => {

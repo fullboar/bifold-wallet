@@ -84,6 +84,13 @@ type UseCredentialsForRequestArgs = {
 
 const logTag = '[ProofRequest]'
 
+// The lookup raises `isLoading` in an effect, which is a render too late to hide the controls.
+const useRequestLookup = (args: Parameters<typeof useCredentialLookup>[0]) => {
+  const { isLoading, shown, isFinished } = useCredentialLookup(args)
+
+  return { isLoading: isLoading || !isFinished, shown }
+}
+
 export const useCredentialsForRequest = ({
   proofId,
   proof,
@@ -94,7 +101,7 @@ export const useCredentialsForRequest = ({
 }: UseCredentialsForRequestArgs) => {
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const { selectedIds, setSelectedIds, unlessFinished } = useSelection(proof)
-  const { isLoading, shown } = useCredentialLookup({ proof, selectedIds, getCredentialsForRequest, onFailed, logTag })
+  const { isLoading, shown } = useRequestLookup({ proof, selectedIds, getCredentialsForRequest, onFailed, logTag })
   const current = useMemo(() => deriveShown(shown), [shown])
 
   const chooseCredential = useCallback(
