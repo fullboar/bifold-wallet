@@ -306,12 +306,14 @@ describe('what the proof request screen is wired to', () => {
     }
   )
 
-  test('a failed credential lookup emits one error', async () => {
+  test('a failed credential lookup emits one error, writes no history and goes nowhere', async () => {
     getCredentialsForRequest.mockRejectedValue(new Error('lookup failed'))
 
     await mount()
 
     expect(errors.errors).toEqual([expect.objectContaining({ code: 1043, message: 'lookup failed' })])
+    expect(saveHistory).not.toHaveBeenCalled()
+    doubles.expectWentNowhere()
   })
 
   test('reads the format by the proof id alone, and shares an AnonCreds request as anoncreds', async () => {
@@ -403,18 +405,38 @@ describe('what the proof request screen is wired to', () => {
     expect(tree.getByText('shelf-nine')).toBeTruthy()
   })
 
+  test('the cards stay hidden until both workflows have completed', async () => {
+    const tree = await mount()
+    await emit(AttestationEventTypes.Started)
+    await emit(CredentialProvisioningEventTypes.Started)
+
+    await emit(AttestationEventTypes.Completed)
+
+    expect(has(tree, 'ProofRequestLoading')).toBe(true)
+    expect(tree.queryByText('shelf-nine')).toBeNull()
+
+    await emit(CredentialProvisioningEventTypes.Completed)
+
+    expect(has(tree, 'ProofRequestLoading')).toBe(false)
+    expect(tree.getByText('shelf-nine')).toBeTruthy()
+  })
+
+  // Pins #71.
   test.each([
     AttestationEventTypes.FailedHandleOffer,
     AttestationEventTypes.FailedHandleProof,
     AttestationEventTypes.FailedRequestCredential,
-  ])('%s emits its error once', async (failed) => {
+  ])('%s emits its error once and leaves the cards hidden', async (failed) => {
     const failure = new BifoldError('title', 'description', 'attestation failed', 2000)
-    await mount()
+    const tree = await mount()
+    await emit(AttestationEventTypes.Started)
 
     await emit(failed, failure)
 
     expect(errors.errors).toHaveLength(1)
     expect(errors.errors[0]).toBe(failure)
+    expect(has(tree, 'ProofRequestLoading')).toBe(true)
+    expect(tree.queryByText('shelf-nine')).toBeNull()
   })
 
   test.each([
@@ -468,16 +490,42 @@ describe('what the proof request screen is wired to', () => {
     expect(tree.queryByTestId('sending-stub')).toBeNull()
   })
 
-  test('sharing writes "information sent" history and navigates nowhere', async () => {
+  test.each(['indy', 'anoncreds'])(
+    'sharing as %s writes "information sent" history and navigates nowhere',
+    async (format) => {
+      request(answerable, format)
+      const tree = await mount()
+
+      await press(tree, 'Share')
+
+      const { agent: screenAgent } = jest.mocked(useAgent).mock.results[0].value
+      expect(context.resolve(TOKENS.FN_LOAD_HISTORY)).toHaveBeenCalledWith(screenAgent)
+      expect(findRequestMessage.mock.calls).toEqual([[proofId]])
+      expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationSent)]])
+      expect(errors.errors).toHaveLength(0)
+      doubles.expectWentNowhere()
+    }
+  )
+
+  test('a share whose request message cannot be read is written to history without a comment', async () => {
+    findRequestMessage.mockRejectedValue(new Error('message not found'))
     const tree = await mount()
 
     await press(tree, 'Share')
 
-    const { agent: screenAgent } = jest.mocked(useAgent).mock.results[0].value
-    expect(context.resolve(TOKENS.FN_LOAD_HISTORY)).toHaveBeenCalledWith(screenAgent)
-    expect(findRequestMessage.mock.calls).toEqual([[proofId]])
-    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.InformationSent)]])
+    expect(saveHistory.mock.calls).toEqual([[{ ...historyRecord(HistoryCardType.InformationSent), message: '' }]])
     expect(errors.errors).toHaveLength(0)
+  })
+
+  test('a share that fails emits one error, writes no history and goes nowhere', async () => {
+    acceptRequest.mockRejectedValue(new Error('share failed'))
+    const tree = await mount()
+
+    await press(tree, 'Share')
+
+    expect(acceptRequest).toHaveBeenCalledTimes(1)
+    expect(errors.errors).toEqual([expect.objectContaining({ code: 1027, message: 'share failed' })])
+    expect(saveHistory).not.toHaveBeenCalled()
     doubles.expectWentNowhere()
   })
 
