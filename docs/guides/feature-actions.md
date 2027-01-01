@@ -244,7 +244,6 @@ The app implements `onChooseCredential`, so the app settles the promise. The fea
 
 Each line is what the wrapper or view still does that differs from the tables.
 
-- **[#41](https://github.com/fullboar/bifold-wallet/issues/41):** the proof view also draws its own error box when the record leaves `request-received` for any state but `declined` or `abandoned`, including after `onShared` and beside `onFailed`. After a share that succeeded, its "Try again" only closes the box.
 - **[#44](https://github.com/fullboar/bifold-wallet/issues/44):** the wrapper writes no history for a `presentationExchange` share. It writes none on `onCancelled`.
 - **[#56](https://github.com/fullboar/bifold-wallet/issues/56):** the wrapper doesn't log a failed history write.
 - **[#108](https://github.com/fullboar/bifold-wallet/issues/108):** when a send fails after Credo has saved the new state, the views still offer a retry or a decline that can't work.
