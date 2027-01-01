@@ -121,7 +121,7 @@ describe('the proof request with the credential picker open', () => {
   const { proofs, connections, oob } = agent!.modules.didcomm
   const dispatch = jest.fn()
 
-  let navigation: ReturnType<typeof createNavigationContainerRef>
+  let navigation: ReturnType<typeof createNavigationContainerRef<ParamListBase>>
   let errors: ReturnType<typeof collectErrors>
   let context: MainContainer
   let records: ReturnType<typeof liveRecord>
@@ -148,7 +148,7 @@ describe('the proof request with the credential picker open', () => {
   const moved = () => settle(1_000)
 
   const openRequest = async () => {
-    await act(async () => navigation.navigate(Stacks.ConnectionStack as never, { screen: Screens.Connection } as never))
+    await act(async () => navigation.navigate(Stacks.ConnectionStack, { screen: Screens.Connection }))
     await moved()
   }
 
@@ -243,7 +243,7 @@ describe('the proof request with the credential picker open', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     jest.useFakeTimers()
-    navigation = createNavigationContainerRef()
+    navigation = createNavigationContainerRef<ParamListBase>()
     errors = collectErrors()
     context = wiringContainer().context
     records = liveRecord()
