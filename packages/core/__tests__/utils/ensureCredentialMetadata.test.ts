@@ -37,7 +37,7 @@ const storeOf = (record: DidCommCredentialExchangeRecord) => {
   let stored: DidCommCredentialExchangeRecord | undefined = record.clone()
   const saves: DidCommCredentialExchangeRecord[] = []
   const api = {
-    findById: jest.fn(async () => stored?.clone() ?? null),
+    findById: jest.fn(async (id: string) => (stored?.id === id ? stored.clone() : null)),
     update: jest.fn(async (next: DidCommCredentialExchangeRecord) => {
       stored = next.clone()
       saves.push(next.clone())
@@ -67,14 +67,23 @@ const failingLookups = () => ({
 const agentWith = (anoncreds: unknown, credentials?: unknown) =>
   ({ modules: { anoncreds, didcomm: { credentials } } }) as unknown as Agent
 
-// Runs the change while the schema lookup is pending.
-const lookupsDuring = (change: () => void) => ({
-  ...lookups(),
-  getSchema: jest.fn(async () => {
-    change()
-    return { schema: { name: names.schemaName } }
-  }),
-})
+type Lookup = keyof ReturnType<typeof lookups>
+
+// Runs the change while the named lookup is pending.
+const lookupsDuring = (during: Lookup, change: () => void) => {
+  const answering = <T>(lookup: Lookup, answer: T) =>
+    jest.fn(async () => {
+      if (lookup === during) {
+        change()
+      }
+      return answer
+    })
+
+  return {
+    getSchema: answering('getSchema', { schema: { name: names.schemaName } }),
+    getCredentialDefinition: answering('getCredentialDefinition', { credentialDefinition: { tag: names.credDefTag } }),
+  }
+}
 
 describe('ensureCredentialMetadata, saving what it found', () => {
   let logger: MockLogger
@@ -88,7 +97,8 @@ describe('ensureCredentialMetadata, saving what it found', () => {
 
   test('saves the ids once when both lookups fail', async () => {
     const store = storeOf(offer())
-    const agent = agentWith(failingLookups(), store.api)
+    const anoncreds = failingLookups()
+    const agent = agentWith(anoncreds, store.api)
 
     await expect(ensure(store.read(), agent)).resolves.toBe(true)
     await expect(ensure(store.latest(), agent)).resolves.toBe(false)
@@ -96,6 +106,11 @@ describe('ensureCredentialMetadata, saving what it found', () => {
     expect(store.api.update).toHaveBeenCalledTimes(1)
     expect(cached(store.read())).toEqual(ids)
     expect(logger.info).toHaveBeenCalledTimes(1)
+    expect(anoncreds.getSchema.mock.calls).toEqual([[ids.schemaId], [ids.schemaId]])
+    expect(anoncreds.getCredentialDefinition.mock.calls).toEqual([
+      [ids.credentialDefinitionId],
+      [ids.credentialDefinitionId],
+    ])
   })
 
   test('saves once when one lookup fails, and repeats only that lookup', async () => {
@@ -108,8 +123,11 @@ describe('ensureCredentialMetadata, saving what it found', () => {
 
     expect(store.api.update).toHaveBeenCalledTimes(1)
     expect(cached(store.read())).toEqual({ ...ids, schemaName: names.schemaName })
-    expect(anoncreds.getSchema).toHaveBeenCalledTimes(1)
-    expect(anoncreds.getCredentialDefinition).toHaveBeenCalledTimes(2)
+    expect(anoncreds.getSchema.mock.calls).toEqual([[ids.schemaId]])
+    expect(anoncreds.getCredentialDefinition.mock.calls).toEqual([
+      [ids.credentialDefinitionId],
+      [ids.credentialDefinitionId],
+    ])
   })
 
   test('saves the other name when its lookup works on a later load', async () => {
@@ -126,23 +144,26 @@ describe('ensureCredentialMetadata, saving what it found', () => {
     expect(cached(store.read())).toEqual({ ...ids, ...names })
   })
 
-  test('keeps a newer copy of the record that was saved during the lookups', async () => {
-    const store = storeOf(offer())
-    const anoncreds = lookupsDuring(() => {
-      const accepted = store.read()
-      accepted.state = DidCommCredentialState.RequestSent
-      accepted.metadata.set(requestKey, { link_secret_name: 'the-link-secret' })
-      store.replace(accepted)
-    })
-    const passed = store.read()
+  test.each(['getSchema', 'getCredentialDefinition'] as const)(
+    'keeps a newer copy of the record that was saved during %s',
+    async (lookup) => {
+      const store = storeOf(offer())
+      const anoncreds = lookupsDuring(lookup, () => {
+        const accepted = store.read()
+        accepted.state = DidCommCredentialState.RequestSent
+        accepted.metadata.set(requestKey, { link_secret_name: 'the-link-secret' })
+        store.replace(accepted)
+      })
+      const passed = store.read()
 
-    await ensure(passed, agentWith(anoncreds, store.api))
+      await ensure(passed, agentWith(anoncreds, store.api))
 
-    expect(store.read().state).toBe(DidCommCredentialState.RequestSent)
-    expect(store.read().metadata.get(requestKey)).toEqual({ link_secret_name: 'the-link-secret' })
-    expect(cached(store.read())).toEqual({ ...ids, ...names })
-    expect(store.api.update.mock.calls[0][0]).not.toBe(passed)
-  })
+      expect(store.read().state).toBe(DidCommCredentialState.RequestSent)
+      expect(store.read().metadata.get(requestKey)).toEqual({ link_secret_name: 'the-link-secret' })
+      expect(cached(store.read())).toEqual({ ...ids, ...names })
+      expect(store.api.update.mock.calls[0][0]).not.toBe(passed)
+    }
+  )
 
   test('does not erase a stored name when a lookup fails', async () => {
     const store = storeOf(offer({ ...ids, ...names }))
@@ -152,6 +173,20 @@ describe('ensureCredentialMetadata, saving what it found', () => {
     expect(store.api.update).not.toHaveBeenCalled()
     expect(cached(store.read())).toEqual({ ...ids, ...names })
   })
+
+  test.each(['schemaId', 'credentialDefinitionId', 'schemaName', 'credDefTag'] as const)(
+    'saves a %s that differs from the stored one, and only once',
+    async (field) => {
+      const store = storeOf(offer({ ...ids, ...names, [field]: 'other-value' }))
+      const agent = agentWith(lookups(), store.api)
+
+      await expect(ensure(offer(), agent)).resolves.toBe(true)
+      await expect(ensure(offer(), agent)).resolves.toBe(false)
+
+      expect(store.api.update).toHaveBeenCalledTimes(1)
+      expect(cached(store.read())).toEqual({ ...ids, ...names })
+    }
+  )
 
   test.each([
     ['saved', undefined, true],
@@ -168,16 +203,19 @@ describe('ensureCredentialMetadata, saving what it found', () => {
     expect(store.read().credentialAttributes).toBeUndefined()
   })
 
-  test('writes nothing for a record that was deleted during the lookups', async () => {
-    const store = storeOf(offer())
-    const anoncreds = lookupsDuring(() => store.replace(undefined))
-    const passed = store.read()
+  test.each(['getSchema', 'getCredentialDefinition'] as const)(
+    'writes nothing for a record that was deleted during %s',
+    async (lookup) => {
+      const store = storeOf(offer())
+      const anoncreds = lookupsDuring(lookup, () => store.replace(undefined))
+      const passed = store.read()
 
-    await expect(ensure(passed, agentWith(anoncreds, store.api))).resolves.toBe(false)
+      await expect(ensure(passed, agentWith(anoncreds, store.api))).resolves.toBe(false)
 
-    expect(store.api.update).not.toHaveBeenCalled()
-    expect(cached(passed)).toEqual({ ...ids, ...names })
-  })
+      expect(store.api.update).not.toHaveBeenCalled()
+      expect(cached(passed)).toEqual({ ...ids, ...names })
+    }
+  )
 
   test.each(['findById', 'update'] as const)('rejects with the storage error when %s fails', async (method) => {
     const store = storeOf(offer())

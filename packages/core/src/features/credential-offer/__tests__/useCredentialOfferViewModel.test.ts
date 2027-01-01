@@ -1000,7 +1000,7 @@ describe('useCredentialOfferViewModel', () => {
       // Delivered by hand, one to a render, so the test can't loop by itself.
       const saved: DidCommCredentialExchangeRecord[] = []
       const credentials = {
-        findById: jest.fn(async () => stored.clone()),
+        findById: jest.fn(async (id: string) => (id === stored.id ? stored.clone() : null)),
         update: jest.fn(async (next: DidCommCredentialExchangeRecord) => {
           stored = next.clone()
           saved.push(next.clone())
