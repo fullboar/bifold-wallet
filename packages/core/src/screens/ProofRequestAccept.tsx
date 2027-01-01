@@ -3,6 +3,7 @@ import React, { useCallback } from 'react'
 
 import { useAnimatedComponents } from '../contexts/animated-components'
 import ProofRequestAcceptView from '../features/proof-request-accept/ProofRequestAcceptView'
+import { ProofRequestAcceptActions } from '../features/proof-request-accept/useProofRequestAcceptViewModel'
 import { Screens, TabStacks } from '../types/navigators'
 
 export interface ProofRequestAcceptProps {
@@ -11,13 +12,20 @@ export interface ProofRequestAcceptProps {
   confirmationOnly?: boolean
 }
 
-const ProofRequestAccept: React.FC<ProofRequestAcceptProps> = ({ visible, proofId, confirmationOnly }) => {
+/** The sending view's navigation, only for the old-screen wrappers in this folder. Goes when they do. */
+export const useProofRequestAcceptNavigation = (): ProofRequestAcceptActions => {
   const navigation = useNavigation()
-  const animations = useAnimatedComponents()
 
   const goHome = useCallback(() => {
     navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
   }, [navigation])
+
+  return { onDone: goHome, onLeft: goHome }
+}
+
+const ProofRequestAccept: React.FC<ProofRequestAcceptProps> = ({ visible, proofId, confirmationOnly }) => {
+  const { onDone, onLeft } = useProofRequestAcceptNavigation()
+  const animations = useAnimatedComponents()
 
   return (
     <ProofRequestAcceptView
@@ -25,8 +33,8 @@ const ProofRequestAccept: React.FC<ProofRequestAcceptProps> = ({ visible, proofI
       proofId={proofId}
       confirmationOnly={confirmationOnly}
       animations={animations}
-      onDone={goHome}
-      onLeft={goHome}
+      onDone={onDone}
+      onLeft={onLeft}
     />
   )
 }
