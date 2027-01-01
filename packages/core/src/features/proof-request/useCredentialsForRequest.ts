@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../../container-api'
+import { BifoldLogger } from '../../services/logger'
 import {
   arePredicatesSatisfied,
   getActiveCredentials,
@@ -71,6 +72,24 @@ const deriveShown = (shown: ShownResult | undefined) => {
   }
 }
 
+const logReplacedFailure = (
+  result: LookupResult | undefined,
+  isShared: boolean,
+  handledFailures: WeakSet<LookupResult>,
+  logger: BifoldLogger
+) => {
+  // The newest run reports a failure of the lookup it shares with this one.
+  if (!result?.isFailed || isShared) {
+    return
+  }
+  if (!handledFailures.has(result)) {
+    handledFailures.add(result)
+    logger.warn('[ProofRequest] Ignored a failed credential lookup that a newer one replaced', {
+      errorName: errorName(result.thrown),
+    })
+  }
+}
+
 type UseLookupArgs = {
   proof: DidCommProofExchangeRecord | undefined
   selectedIds: string[]
@@ -97,7 +116,7 @@ const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onF
     [proof, walletCredentials, getCredentialsForRequest]
   )
   // Not an effect cleanup: a load still running when the feature is removed must still report its failure.
-  const latestRun = useRef<{ lookup: typeof lookup } | undefined>(undefined)
+  const latestRun = useRef({ lookup })
 
   useEffect(() => {
     setLoading(true)
@@ -106,13 +125,7 @@ const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onF
     const showResult = async () => {
       const result = await lookup
       if (run !== latestRun.current) {
-        // The newest run reports a failure of the lookup it shares with this one.
-        if (result?.isFailed && lookup !== latestRun.current?.lookup && !reportedFailures.current.has(result)) {
-          reportedFailures.current.add(result)
-          logger.warn('[ProofRequest] Ignored a failed credential lookup that a newer one replaced', {
-            errorName: errorName(result.thrown),
-          })
-        }
+        logReplacedFailure(result, lookup === latestRun.current.lookup, reportedFailures.current, logger)
         return
       }
       setLoading(false)
