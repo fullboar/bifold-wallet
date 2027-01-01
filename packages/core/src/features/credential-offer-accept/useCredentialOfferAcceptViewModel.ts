@@ -61,12 +61,17 @@ const useRestoreMetadata = (
   }, [credential, fillCredentialMetadata, logger])
 }
 
-// Fires once: after that, waiting again starts no new timer.
+// Each stretch of waiting has its own timer, so a second accept counts from zero.
 const useHasTimedOut = (isWaiting: boolean, timeoutMs: number | undefined) => {
   const [hasTimedOut, setHasTimedOut] = useState(false)
 
   useEffect(() => {
-    if (!isWaiting || hasTimedOut) {
+    if (!isWaiting) {
+      setHasTimedOut(false)
+      return
+    }
+
+    if (hasTimedOut) {
       return
     }
 

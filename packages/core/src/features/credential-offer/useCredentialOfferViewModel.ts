@@ -237,6 +237,7 @@ const useAcceptOffer = (
       setAcceptViewVisible(true)
       await acceptOffer(credential.id)
     } catch (thrown) {
+      setAcceptViewVisible(false)
       const error = toBifoldError(thrown, t('Error.Title1024'), t('Error.Message1024'), 1024)
       onFailed({ operation: 'accept', error })
       return
