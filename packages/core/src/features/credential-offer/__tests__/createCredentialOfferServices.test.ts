@@ -122,13 +122,20 @@ describe('createCredentialOfferServices', () => {
     await expect(build().fillCredentialMetadata(record, offerIds)).rejects.toBe(error)
   })
 
-  test('setOfferAttributes sets preview attributes on the record it is given', () => {
-    const attribute = { name: 'given_name', value: 'Ada', mimeType: 'text/plain' }
-    const offer = {} as DidCommCredentialExchangeRecord
+  test('setOfferAttributes replaces the attributes of the record it is given', () => {
+    const attributes = [
+      { name: 'given_name', value: 'Ada', mimeType: 'text/plain' },
+      { name: 'family_name', value: 'Byron', mimeType: 'text/plain' },
+    ]
+    const earlier = new DidCommCredentialPreviewAttribute({ name: 'nickname', value: 'Countess' })
+    const offer = { credentialAttributes: [earlier] } as DidCommCredentialExchangeRecord
 
-    build().setOfferAttributes(offer, [attribute])
+    build().setOfferAttributes(offer, attributes)
 
-    expect(offer.credentialAttributes).toStrictEqual([new DidCommCredentialPreviewAttribute(attribute)])
+    // `toStrictEqual` also compares the class of each item.
+    expect(offer.credentialAttributes).toStrictEqual(
+      attributes.map((attribute) => new DidCommCredentialPreviewAttribute(attribute))
+    )
   })
 
   test('findGoalCode gives the goal code of the invitation with that id', async () => {
