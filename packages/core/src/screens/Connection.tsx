@@ -1,4 +1,4 @@
-import { useConnections } from '@bifold/react-hooks'
+import { useConnectionById } from '@bifold/react-hooks'
 import { CommonActions } from '@react-navigation/native'
 import { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
@@ -89,18 +89,14 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
   const services = useConnectionServices()
   const oobRecord = useOutOfBandById(oobRecordId ?? '')
   const listedConnection = useConnectionByOutOfBandId(oobRecordId ?? '')
-  const { records: connections } = useConnections()
 
   const { t } = useTranslation()
   const [attestationLoading, setAttestationLoading] = useState(false)
   const [state, dispatch] = useReducer(applyReport, { isStoppedByTimeout: false })
 
   const report = state.report?.oobRecordId === oobRecordId ? state.report : undefined
-  const reportedConnectionId = report?.connectionId
-  const connection = useMemo(
-    () => listedConnection ?? connections.find((record) => record.id === reportedConnectionId),
-    [listedConnection, connections, reportedConnectionId]
-  )
+  const reportedConnection = useConnectionById(report?.connectionId ?? '')
+  const connection = listedConnection ?? reportedConnection
 
   const logHistoryRecord = useCallback(() => {
     try {
@@ -279,7 +275,8 @@ const Connection: React.FC<ConnectionProps> = ({ navigation, route }) => {
     }
   }
 
-  if (state.isStoppedByTimeout) {
+  // A route given an id afterwards still has that record to show.
+  if (state.isStoppedByTimeout && !openedWithId) {
     return <View style={styles.pageContainer} />
   }
 

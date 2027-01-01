@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- navigation, route and Credo doubles are partial */
 import { useAgent, useConnections } from '@bifold/react-hooks'
+import { useConnectionById } from '@bifold/react-hooks'
 import { CommonActions } from '@react-navigation/native'
 import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
 import React, { useEffect, useSyncExternalStore } from 'react'
@@ -64,6 +65,8 @@ const getAll = jest.mocked(agent!.modules.didcomm.connections.getAll)
 const listed = jest.mocked(useConnections)()
 
 const connectionFor = (oobRecordId: string) => listed.records.find((c) => c.outOfBandId === oobRecordId)!
+// The shared mock's `useConnectionById` finds nothing. This one reads whatever list a test sets.
+const useListedConnection = (id: string) => useConnections().records.find((c) => c.id === id)
 const offerFor = (oobRecordId: string, id = 'an-offer') => ({
   id,
   type: 'CredentialRecord',
@@ -201,6 +204,7 @@ describe('Connection screen wiring', () => {
     jest.clearAllTimers()
     jest.clearAllMocks()
     trace.length = 0
+    jest.mocked(useConnectionById).mockImplementation(useListedConnection)
     // The shared mock's reset returns undefined.
     jest.mocked(CommonActions.reset).mockImplementation((state) => ({ type: 'RESET', payload: state }) as any)
   })
@@ -434,7 +438,6 @@ describe('Connection screen wiring', () => {
     })
   })
 
-  // #83: in call order today's screen draws a proof request, so only the reverse order is pinned.
   test('draws an offer on a reused connection, with lookups resolving in reverse', async () => {
     const resolveLookups = hold(findOob, async () => ({
       reuseConnectionId: connectionFor(OFFER).id,
@@ -699,6 +702,51 @@ describe('Connection screen wiring', () => {
     expect(onScreen(tree)).toBe('offer an-offer')
     expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)]])
     expect(logger().error).not.toHaveBeenCalled()
+  })
+
+  test('opens chat with the new connection when reusing one failed', async () => {
+    const earlier = connectionFor(OFFER)
+    const records = [earlier, connectionFor(NO_GOAL)]
+    jest.mocked(useConnections).mockReturnValue({ records } as unknown as typeof listed)
+    const resolveLookups = hold(findOob, async () => ({
+      reuseConnectionId: earlier.id,
+      outOfBandInvitation: {},
+      getTags: () => ({}),
+    }))
+    open({ oobRecordId: NO_GOAL })
+    await settle()
+
+    await resolveLookups()
+
+    expect(parent.dispatch.mock.calls).toEqual([[{ type: 'RESET', payload: chat }]])
+  })
+
+  test.each([
+    ['proof a-proof', { proofId: 'a-proof' }],
+    ['offer an-offer', { credentialId: 'an-offer' }],
+  ])('a screen given an id after a timeout redirect shows it: %s', async (shown, params) => {
+    const { tree, setParams } = open({ oobRecordId: UNKNOWN }, { config: REDIRECT })
+    await settle(10_000)
+
+    expect(onScreen(tree)).toBe('blank')
+
+    setParams(params)
+    await settle()
+
+    expect(onScreen(tree)).toBe(shown)
+    expect(parent.navigate.mock.calls).toEqual([HOME])
+  })
+
+  test('history uses the goal code of the invitation the route names now', async () => {
+    const { setParams } = open({ oobRecordId: ONCE }, { items: [proofFor(ONCE)], history: true })
+    await settle()
+
+    expect(saveHistory).not.toHaveBeenCalled()
+
+    setParams({ oobRecordId: VERIFY })
+    await settle()
+
+    expect(saveHistory.mock.calls).toEqual([[historyFor(VERIFY)]])
   })
 
   test('looks nothing up again on a re-render with the same params', async () => {
