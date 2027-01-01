@@ -365,8 +365,8 @@ const useHeldLoadReport = (
   return { raise, release, drop }
 }
 
-// iOS loses an error raised while the decline confirmation is open, so the report waits for the user to close it.
-// https://github.com/fullboar/bifold-wallet/issues/194
+// iOS shows no second modal over one that is open, and the error is lost. A failure to prepare is no reason to close
+// the user's decline confirmation, so its report waits for them to close it.
 const useLoadFailureReport = (
   onFailed: CredentialOfferViewModelArgs['onFailed'],
   preparation: Preparation | undefined,

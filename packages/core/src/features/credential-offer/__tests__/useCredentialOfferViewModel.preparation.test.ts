@@ -625,15 +625,21 @@ describe('useCredentialOfferViewModel, preparing the offer', () => {
       expect(services.declineOffer.mock.calls).toEqual([['offer']])
     })
 
-    test('is dropped when the confirmed decline fails, and only 1025 is reported', async () => {
+    test('is dropped when the confirmed decline fails, which closes the confirmation and reports 1025 alone', async () => {
       services.declineOffer.mockRejectedValue(new Error('failed'))
       const hook = await failWithConfirmationOpen()
 
       await confirmDecline(hook)
-      toggleDecline(hook)
-      toggleDecline(hook)
-
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
       expect(reports()).toEqual([['decline', 1025]])
+
+      toggleDecline(hook)
+      toggleDecline(hook)
+      expect(reports()).toEqual([['decline', 1025]])
+
+      failPreparing()
+      await newRecord(hook)
+      expect(reports()).toEqual([['decline', 1025], notPrepared])
     })
   })
 })
