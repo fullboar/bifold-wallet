@@ -54,6 +54,14 @@ export const useMissingRecordReport = ({ proofId, proof, isListLoading, isHeld, 
   }, [proof, proofId, isListLoading, isHeld, t, onFailed])
 }
 
+// The request was answered or has ended, so there is nothing to try again.
+const statesWithoutStateError = [
+  DidCommProofState.PresentationSent,
+  DidCommProofState.Done,
+  DidCommProofState.Declined,
+  DidCommProofState.Abandoned,
+]
+
 export const useStateError = (
   proof: DidCommProofExchangeRecord | undefined,
   isLocalExit: MutableRefObject<boolean>
@@ -71,7 +79,7 @@ export const useStateError = (
       isLocalExit.current = false
       return
     }
-    if (proof.state !== DidCommProofState.Declined && proof.state !== DidCommProofState.Abandoned) {
+    if (!statesWithoutStateError.includes(proof.state)) {
       setStateErrorVisible(true)
     }
   }, [proof, isLocalExit])
