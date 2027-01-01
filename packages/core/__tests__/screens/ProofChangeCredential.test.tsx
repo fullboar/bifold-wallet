@@ -13,12 +13,11 @@ import {
 import mockRNCNetInfo from '@react-native-community/netinfo/jest/netinfo-mock'
 import { useNavigation } from '@react-navigation/native'
 import '@testing-library/jest-native'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { cleanup, fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
 
 import ProofChangeCredential from '../../src/screens/ProofChangeCredential'
 import { testIdWithKey } from '../../src/utils/testable'
-import timeTravel from '../helpers/timetravel'
 import { BasicAppContext } from '../helpers/app'
 
 jest.mock('react-native/Libraries/EventEmitter/NativeEventEmitter')
@@ -277,11 +276,7 @@ describe('ProofChangeCredential Screen', () => {
         </BasicAppContext>
       )
 
-      await waitFor(() => {
-        timeTravel(1000)
-      })
-
-      const firstCred = tree.getByTestId(testIdWithKey(`select:${credentialId}`))
+      const firstCred = await tree.findByTestId(testIdWithKey(`select:${credentialId}`))
       expect(firstCred).not.toBeNull()
       fireEvent(firstCred, 'press')
       expect(navigation.goBack).toBeCalledTimes(1)
@@ -317,12 +312,10 @@ describe('ProofChangeCredential Screen', () => {
         </BasicAppContext>
       )
 
-      await waitFor(() => {
-        timeTravel(1000)
-      })
+      const firstCred = await tree.findByTestId(testIdWithKey(`select:${credentialId}`))
 
       // The card inside names the credential, so the touchable around it is not a stop of its own.
-      expect(tree.getByTestId(testIdWithKey(`select:${credentialId}`)).props.accessible).toBe(false)
+      expect(firstCred.props.accessible).toBe(false)
       expect(tree.getAllByRole('button', { selected: true })).toHaveLength(1)
       expect(tree.getAllByRole('button', { selected: false })).toHaveLength(1)
     })
