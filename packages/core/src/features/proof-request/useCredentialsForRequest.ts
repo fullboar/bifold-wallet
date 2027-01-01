@@ -1,6 +1,6 @@
 import { useCredentials } from '@bifold/react-hooks'
 import { DidCommProofExchangeRecord, DidCommProofState } from '@credo-ts/didcomm'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../../container-api'
@@ -127,9 +127,10 @@ const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onF
 // A finished request's choice can't be shown or shared, so a reply is dropped. A missing record may come back.
 const useSelection = (proof: DidCommProofExchangeRecord | undefined) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  // Read through a ref: a reply arrives after the render that asked.
+  // Read through a ref: a reply arrives after the render that asked. Set in a layout effect, because a
+  // reply can land between the commit and a passive effect, and would read the old record.
   const proofRef = useRef(proof)
-  useEffect(() => {
+  useLayoutEffect(() => {
     proofRef.current = proof
   }, [proof])
 

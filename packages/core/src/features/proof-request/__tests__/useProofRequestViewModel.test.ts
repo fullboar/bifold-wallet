@@ -1,6 +1,7 @@
 import { useConnectionById, useCredentials, useProofById } from '@bifold/react-hooks'
 import { DidCommProofState } from '@credo-ts/didcomm'
 import { act, renderHook } from '@testing-library/react-native'
+import { useLayoutEffect, useState } from 'react'
 import { inspect } from 'util'
 
 import { useServices } from '../../../container-api'
@@ -1261,6 +1262,39 @@ describe('useProofRequestViewModel', () => {
         expect(logger.warn).not.toHaveBeenCalled()
       }
     )
+
+    // Outside act, so that passive effects run after the reply's handler, as they can on a device.
+    test('ignores a reply that lands in the commit that finishes the request', async () => {
+      let renderAgain = () => {}
+      const hook = renderHook(() => {
+        const model = useHook()
+        const [, setRenders] = useState(0)
+        renderAgain = () => setRenders((renders) => renders + 1)
+        useLayoutEffect(() => {
+          if (proof?.state === Done) {
+            reply.resolve({ status: 'chosen', credentialId: 'paint-old' })
+          }
+        })
+        return model
+      })
+      await settle()
+      act(() => ask(hook.result.current))
+
+      const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+      const wasActEnvironment = environment.IS_REACT_ACT_ENVIRONMENT
+      environment.IS_REACT_ACT_ENVIRONMENT = false
+      try {
+        proof = proofRecord(Done)
+        renderAgain()
+        await new Promise<void>((resolve) => setTimeout(resolve, 20))
+      } finally {
+        environment.IS_REACT_ACT_ENVIRONMENT = wasActEnvironment
+      }
+      await settle()
+
+      expect(hook.result.current.heldCards).toHaveLength(2)
+      expect(heldIds(hook)).toEqual(['paint-new', 'library'])
+    })
 
     test('keeps a reply that comes while the record is missing, and shows it when the record is back', async () => {
       const hook = await mount()
