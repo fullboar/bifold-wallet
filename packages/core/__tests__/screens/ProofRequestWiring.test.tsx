@@ -550,10 +550,14 @@ describe('what the proof request screen is wired to', () => {
 
     expect(acceptRequest.mock.calls).toEqual([[expect.objectContaining({ proofExchangeRecordId: proofId })]])
 
+    await emit(failed, attestationFailure)
+
+    expect(errors.errors).toEqual([attestationFailure, attestationFailure])
+
     tree.unmount()
     await emit(failed, attestationFailure)
 
-    expect(errors.errors).toHaveLength(1)
+    expect(errors.errors).toHaveLength(2)
   })
 
   test('after an attestation failure a missing credential still blocks Share', async () => {
@@ -577,13 +581,15 @@ describe('what the proof request screen is wired to', () => {
     const tree = await mount()
     await emit(AttestationEventTypes.Started)
     await emit(AttestationEventTypes.FailedHandleProof, attestationFailure)
-    await emit(AttestationEventTypes.Completed)
 
     expect(has(tree, 'ProofRequestLoading')).toBe(false)
 
     await confirmDecline(tree)
 
     expect(declineRequest.mock.calls).toEqual([[{ proofExchangeRecordId: proofId }]])
+
+    await emit(AttestationEventTypes.Completed)
+
     expect(errors.errors).toEqual([attestationFailure])
 
     await emit(AttestationEventTypes.Started)

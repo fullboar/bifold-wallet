@@ -802,6 +802,13 @@ describe('Connection screen wiring', () => {
         shows: ['loading connecting', 'home', 'history', 'blank', 'error', 'blank', 'blank', 'blank'],
       },
       {
+        name: 'a failure after a cancel while connecting raises its error and draws nothing',
+        oobRecordId: OFFER,
+        options: { config: REDIRECT },
+        steps: [start, pressCancel, fail, arrive, wait(10_000)],
+        shows: ['loading connecting', 'home', 'history', 'blank', 'error', 'blank', 'blank', 'blank'],
+      },
+      {
         name: 'a failure just before the timeout ends its timer',
         oobRecordId: VERIFY,
         options: { config: REDIRECT, items: [proofFor(VERIFY)] },
