@@ -67,7 +67,7 @@ export const useCredentialPickerViewModel = ({
   const isWaitingForAnswer = proof?.state === DidCommProofState.RequestReceived
   // Until this render's lookup has finished: a record that has just arrived must not look empty for one render.
   const isLoading = proof ? isWaitingForAnswer && !isFinished : isRecordListLoading
-  // A choice for any other request would be ignored, so it gets no cards.
+  // The proof request ignores a choice once the request has been answered or has ended.
   const found = isWaitingForAnswer ? shown?.data : undefined
 
   const cards = useMemo(() => {
