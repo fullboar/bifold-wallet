@@ -1,0 +1,5 @@
+---
+'@bifold/core': patch
+---
+
+The proof request screen no longer crashes when its record is missing. It waits for the proof list to finish loading, then reports error 1034 once and goes Home, also when the record disappears while the request is open with nothing pressed, and also when another screen is on top of it, closing the proof request tour first if it is up. A missing record does not make the screen leave while a share, decline or cancel is running or after one has succeeded, and 1034 is not reported after the request was declined or abandoned elsewhere. If the share, decline or cancel fails, its error is reported first and 1034 follows. After a failed decline the screen has already gone Home, so 1034 follows only if the app keeps it mounted. The loading view has no Cancel until there is a record, `ProofRequestAccept` shows "sending" instead of throwing when it has no record, and the proof request tour starts only when there is a request to show. French gains the detail text of 1034.
