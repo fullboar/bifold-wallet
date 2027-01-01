@@ -274,7 +274,7 @@ const useDeclineOffer = (
       return
     }
 
-    handleToggleDeclineConfirmation()
+    setDeclineConfirmationVisible(false)
     onDeclined({ credentialId, ...describeOffer(credential) })
   }, [
     credential,
@@ -282,7 +282,6 @@ const useDeclineOffer = (
     findConnection,
     declineOffer,
     sendProblemReport,
-    handleToggleDeclineConfirmation,
     describeOffer,
     onDeclined,
     onFailed,
