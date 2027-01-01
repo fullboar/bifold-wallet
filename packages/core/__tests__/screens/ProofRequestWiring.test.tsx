@@ -118,11 +118,13 @@ const ConnectionAlert = ({ connectionLabel }: { connectionLabel?: string }) => (
 
 const deferred = <T,>() => {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((done, fail) => {
     resolve = done
+    reject = fail
   })
 
-  return { promise, resolve }
+  return { promise, resolve, reject }
 }
 
 const press = async (tree: RenderAPI, key: string) => {
@@ -325,6 +327,85 @@ describe('what the proof request screen is wired to', () => {
     expect(errors.errors).toEqual([expect.objectContaining({ code: 1043, message: 'lookup failed' })])
     expect(saveHistory).not.toHaveBeenCalled()
     doubles.expectWentNowhere()
+  })
+
+  describe('when a credential arrives while the first lookup is still running', () => {
+    const formatData = {
+      request: { indy: { requested_attributes: { level: levelRequest }, requested_predicates: {} } },
+    }
+    const found = (matches: object) => ({ proofFormats: { indy: lodash.cloneDeep(matches) } }) as never
+
+    // Unused queued answers would reach the next test.
+    afterEach(() => {
+      getFormatData.mockReset()
+      getCredentialsForRequest.mockReset()
+    })
+
+    // The first lookup waits for its format data, so its two credential queries come after the newer lookup's two.
+    const startBoth = async (newer: 'answers' | 'waits') => {
+      const first = deferred<object>()
+      holding([])
+      getFormatData.mockReset()
+      getFormatData.mockReturnValueOnce(first.promise as never)
+      getCredentialsForRequest.mockReset()
+      if (newer === 'answers') {
+        getFormatData.mockResolvedValueOnce(formatData as never)
+        getCredentialsForRequest.mockResolvedValueOnce(found(answerable)).mockResolvedValueOnce(found(answerable))
+      } else {
+        getFormatData.mockReturnValueOnce(deferred<never>().promise)
+      }
+      getCredentialsForRequest.mockResolvedValueOnce(found(unanswerable)).mockResolvedValueOnce(found(unanswerable))
+      const tree = await mount()
+      holding([libraryCard()])
+      tree.rerender(element())
+      await settle()
+      expect(getFormatData).toHaveBeenCalledTimes(2)
+
+      return { tree, first }
+    }
+
+    const finish = async (settleLookup: () => void) => {
+      await act(async () => settleLookup())
+      await settle()
+    }
+
+    test('the slower first lookup does not replace the newer one', async () => {
+      const { tree, first } = await startBoth('answers')
+      expect(has(tree, 'Share')).toBe(true)
+
+      await finish(() => first.resolve(formatData))
+
+      expect(getCredentialsForRequest).toHaveBeenCalledTimes(4)
+      expect(has(tree, 'Share')).toBe(true)
+      expect(has(tree, 'Cancel')).toBe(false)
+      expect(errors.errors).toHaveLength(0)
+    })
+
+    test('the first lookup failing afterwards emits no error and is logged by class', async () => {
+      const { tree, first } = await startBoth('answers')
+
+      await finish(() => first.reject(new Error('lookup failed')))
+
+      expect(errors.errors).toHaveLength(0)
+      expect(jest.mocked(logger().warn).mock.calls).toEqual([
+        ['[ProofRequest] Ignored a failed credential lookup that a newer one replaced', { errorName: 'BifoldError' }],
+      ])
+      expect(has(tree, 'Share')).toBe(true)
+    })
+
+    test('the loading view stays after the first lookup finishes, and its Cancel declines the request', async () => {
+      const { tree, first } = await startBoth('waits')
+
+      await finish(() => first.resolve(formatData))
+
+      expect(has(tree, 'ProofRequestLoading')).toBe(true)
+      expect(has(tree, 'Share')).toBe(false)
+
+      await press(tree, 'Cancel')
+
+      expect(declineRequest.mock.calls).toEqual([[{ proofExchangeRecordId: proofId }]])
+      expectWentHome('prop')
+    })
   })
 
   test('reads the format by the proof id alone, and shares an AnonCreds request as anoncreds', async () => {

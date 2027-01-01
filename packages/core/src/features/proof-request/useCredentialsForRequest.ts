@@ -80,6 +80,7 @@ type UseLookupArgs = {
 
 const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onFailed }: UseLookupArgs) => {
   const { t } = useTranslation()
+  const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const walletCredentials = useCredentials().records
   const [isLoading, setLoading] = useState(true)
   const [shown, setShown] = useState<ShownResult>()
@@ -95,11 +96,25 @@ const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onF
     () => (proof ? startLookup(getCredentialsForRequest, proof, walletCredentials) : undefined),
     [proof, walletCredentials, getCredentialsForRequest]
   )
+  // Not an effect cleanup: a load still running when the feature is removed must still report its failure.
+  const latestRun = useRef<{ lookup: typeof lookup } | undefined>(undefined)
 
   useEffect(() => {
     setLoading(true)
+    const run = { lookup }
+    latestRun.current = run
     const showResult = async () => {
       const result = await lookup
+      if (run !== latestRun.current) {
+        // The newest run reports a failure of the lookup it shares with this one.
+        if (result?.isFailed && lookup !== latestRun.current?.lookup && !reportedFailures.current.has(result)) {
+          reportedFailures.current.add(result)
+          logger.warn('[ProofRequest] Ignored a failed credential lookup that a newer one replaced', {
+            errorName: errorName(result.thrown),
+          })
+        }
+        return
+      }
       setLoading(false)
 
       if (result?.isFailed) {
@@ -115,7 +130,7 @@ const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onF
     }
 
     showResult()
-  }, [lookup, selectedIds, t])
+  }, [lookup, selectedIds, t, logger])
 
   return { isLoading, shown }
 }
