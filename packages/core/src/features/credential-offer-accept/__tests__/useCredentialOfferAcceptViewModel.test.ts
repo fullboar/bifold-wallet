@@ -371,13 +371,19 @@ describe('useCredentialOfferAcceptViewModel', () => {
     expect(fillCredentialMetadata.mock.calls[1][0]).toBe(done)
   })
 
-  test('stays slow when hidden and shown again, with no new timer', async () => {
+  test('counts from zero again when shown again after it was slow', async () => {
     const hook = await mount()
     await settle(10_000)
+    expect(hook.result.current.isTakingTooLong).toBe(true)
 
     await update(hook, { visible: false })
+    expect(hook.result.current.isTakingTooLong).toBe(false)
     await update(hook)
 
+    await settle(9_999)
+    expect(hook.result.current.isTakingTooLong).toBe(false)
+
+    await settle(1)
     expect(hook.result.current.isTakingTooLong).toBe(true)
     expect(jest.getTimerCount()).toBe(0)
   })
