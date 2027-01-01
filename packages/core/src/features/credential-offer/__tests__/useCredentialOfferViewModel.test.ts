@@ -458,20 +458,27 @@ describe('useCredentialOfferViewModel', () => {
       expect(services.declineOffer).toHaveBeenCalledTimes(2)
     })
 
-    test('opens the confirmation again when it was cancelled during the decline', async () => {
+    test.each([
+      ['cancelled', [false]],
+      ['cancelled and opened again', [false, true]],
+    ])('is closed after the decline when it was %s during it', async (_, visibleAfterEachPress) => {
       const call = deferred()
       services.declineOffer.mockReturnValue(call.promise)
       const hook = await mount()
       toggleDecline(hook)
       const [running] = await start(hook.result.current.handleConfirmDecline)
 
-      toggleDecline(hook)
+      for (const visible of visibleAfterEachPress) {
+        toggleDecline(hook)
+        expect(hook.result.current.isDeclineConfirmationVisible).toBe(visible)
+      }
+      expect(onDeclined).not.toHaveBeenCalled()
       await act(async () => {
         call.resolve()
         await running
       })
 
-      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
       expect(onDeclined).toHaveBeenCalledTimes(1)
     })
 
