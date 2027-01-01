@@ -1,0 +1,310 @@
+import {
+  AnonCredsCredentialsForProofRequest,
+  AnonCredsRequestedAttributeMatch,
+  AnonCredsRequestedPredicateMatch,
+} from '@credo-ts/anoncreds'
+import { ClaimFormat, DifPexInputDescriptorToCredentials, SubmissionEntryCredential } from '@credo-ts/core'
+import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
+import { MutableRefObject, useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { TOKENS, useServices } from '../../container-api'
+import { BifoldLogger } from '../../services/logger'
+import { ProofCredentialItems } from '../../types/proof-items'
+import { DescriptorMetadata } from '../../utils/anonCredsProofRequestMapper'
+import { errorName, toBifoldError } from '../failure'
+
+import type { ProofRequestServices, ProofRequestViewModelArgs } from './useProofRequestViewModel'
+import { toProofRequestResult } from './useRecordReports'
+
+type ShareSelection = {
+  retrievedCredentials: AnonCredsCredentialsForProofRequest
+  activeCredentials: ProofCredentialItems[]
+  descriptorMetadata: DescriptorMetadata | undefined
+}
+
+type Translate = (key: string) => string
+
+const getDescriptorRecords = (
+  descriptorMetadata: DescriptorMetadata,
+  activeCredentialIds: string[],
+  t: Translate
+): DifPexInputDescriptorToCredentials =>
+  Object.fromEntries(
+    Object.entries(descriptorMetadata).map(([descriptorId, meta]) => {
+      const selected = meta.find((item) => activeCredentialIds.includes(item.record.id))
+      if (!selected) {
+        throw new Error(t('ProofRequest.CredentialMetadataNotFound'))
+      }
+      const entry: SubmissionEntryCredential = { claimFormat: ClaimFormat.JwtVc, credentialRecord: selected.record }
+      return [descriptorId, [entry]]
+    })
+  )
+
+const getFirstMatches = (
+  matches: Record<string, (AnonCredsRequestedAttributeMatch | AnonCredsRequestedPredicateMatch)[]>,
+  activeCredentialIds: string[]
+) =>
+  Object.fromEntries(
+    Object.entries(matches).map(([referent, options]) => [
+      referent,
+      options.find((match) => activeCredentialIds.includes(match.credentialId)),
+    ])
+  )
+
+const getShare = (
+  request: Awaited<ReturnType<ProofRequestServices['getRequestFormatData']>>['request'],
+  { retrievedCredentials, activeCredentials, descriptorMetadata }: ShareSelection,
+  t: Translate
+) => {
+  const activeCredentialIds = activeCredentials.map((item) => item.credId)
+
+  if (request?.presentationExchange) {
+    if (!descriptorMetadata) {
+      throw new Error(t('ProofRequest.PresentationMetadataNotFound'))
+    }
+    const credentials = getDescriptorRecords(descriptorMetadata, activeCredentialIds, t)
+    return {
+      format: 'presentationExchange' as const,
+      proofFormats: { presentationExchange: { credentials } },
+    }
+  }
+
+  const format = request?.anoncreds ? ('anoncreds' as const) : ('indy' as const)
+  // Naming one credential for each item stops Credo from choosing for the user.
+  const chosen = {
+    ...retrievedCredentials,
+    attributes: getFirstMatches(retrievedCredentials.attributes, activeCredentialIds),
+    predicates: getFirstMatches(retrievedCredentials.predicates, activeCredentialIds),
+    selfAttestedAttributes: {},
+  }
+  return { format, proofFormats: { [format]: chosen } }
+}
+
+const deleteOneTimeConnection = (
+  connectionId: string | undefined,
+  goalCode: string | undefined,
+  deleteConnection: ProofRequestServices['deleteConnection'],
+  logger: BifoldLogger
+) => {
+  if (!connectionId || !goalCode?.endsWith('verify.once')) {
+    return
+  }
+
+  const deletion = async () => {
+    await deleteConnection(connectionId)
+  }
+  // Not awaited: the exchange is over whatever becomes of the connection.
+  deletion().catch((thrown) =>
+    logger.warn('[ProofRequest] Failed to delete the one-time connection', { errorName: errorName(thrown) })
+  )
+}
+
+type ResponseArgs = Pick<
+  ProofRequestViewModelArgs,
+  'proofId' | 'services' | 'checkNetwork' | 'onShared' | 'onDeclined' | 'onCancelled' | 'onFailed'
+> & {
+  proof: DidCommProofExchangeRecord | undefined
+  contactName: string
+  goalCode: string | undefined
+  retrievedCredentials: AnonCredsCredentialsForProofRequest | undefined
+  activeCredentials: ProofCredentialItems[]
+  descriptorMetadata: DescriptorMetadata | undefined
+  abandonQuestion: () => void
+  /** Set when this screen ends the exchange itself, so the record's new state isn't taken for someone else's. */
+  isLocalExit: MutableRefObject<boolean>
+}
+
+const useShare = ({
+  proofId,
+  proof,
+  contactName,
+  goalCode,
+  retrievedCredentials,
+  activeCredentials,
+  descriptorMetadata,
+  services,
+  checkNetwork,
+  onShared,
+  onFailed,
+  abandonQuestion,
+}: ResponseArgs) => {
+  const { t } = useTranslation()
+  const [logger] = useServices([TOKENS.UTIL_LOGGER])
+  const [isSendingViewVisible, setSendingViewVisible] = useState(false)
+  const { getRequestFormatData, acceptRequest, deleteConnection } = services
+
+  const handleShare = useCallback(async () => {
+    if (!proof) {
+      return
+    }
+
+    let format: ReturnType<typeof getShare>['format']
+    try {
+      if (!checkNetwork()) {
+        return
+      }
+
+      abandonQuestion()
+      setSendingViewVisible(true)
+      if (!retrievedCredentials) {
+        throw new Error(t('ProofRequest.RequestedCredentialsCouldNotBeFound'))
+      }
+
+      const { request } = await getRequestFormatData(proof.id)
+      const share = getShare(request, { retrievedCredentials, activeCredentials, descriptorMetadata }, t)
+      await acceptRequest(proof.id, share.proofFormats)
+      format = share.format
+    } catch (thrown) {
+      setSendingViewVisible(false)
+      const error = toBifoldError(thrown, t('Error.Title1027'), t('Error.Message1027'), 1027)
+      onFailed({ operation: 'share', error })
+      return
+    }
+
+    deleteOneTimeConnection(proof.connectionId, goalCode, deleteConnection, logger)
+    onShared({ ...toProofRequestResult(proofId, proof, contactName), format })
+  }, [
+    proofId,
+    proof,
+    contactName,
+    goalCode,
+    retrievedCredentials,
+    activeCredentials,
+    descriptorMetadata,
+    getRequestFormatData,
+    acceptRequest,
+    deleteConnection,
+    checkNetwork,
+    onShared,
+    onFailed,
+    abandonQuestion,
+    logger,
+    t,
+  ])
+
+  return { isSendingViewVisible, handleShare }
+}
+
+const useDecline = ({
+  proofId,
+  proof,
+  contactName,
+  goalCode,
+  services,
+  onDeclined,
+  onFailed,
+  abandonQuestion,
+  isLocalExit,
+}: ResponseArgs) => {
+  const { t } = useTranslation()
+  const [logger] = useServices([TOKENS.UTIL_LOGGER])
+  const [isDeclineConfirmationVisible, setDeclineConfirmationVisible] = useState(false)
+  const { findConnection, sendProblemReport, declineRequest, deleteConnection } = services
+
+  const handleToggleDeclineConfirmation = useCallback(() => setDeclineConfirmationVisible((visible) => !visible), [])
+
+  const handleConfirmDecline = useCallback(async () => {
+    isLocalExit.current = true
+    abandonQuestion()
+
+    try {
+      if (proof) {
+        const connectionId = proof.connectionId ?? ''
+        if (await findConnection(connectionId)) {
+          await sendProblemReport(proof.id, t('ProofRequest.Declined'))
+        }
+        await declineRequest(proof.id)
+        deleteOneTimeConnection(connectionId, goalCode, deleteConnection, logger)
+      }
+    } catch (thrown) {
+      handleToggleDeclineConfirmation()
+      const error = toBifoldError(thrown, t('Error.Title1028'), t('Error.Message1028'), 1028)
+      onFailed({ operation: 'decline', error })
+      return
+    }
+
+    handleToggleDeclineConfirmation()
+    if (proof) {
+      onDeclined(toProofRequestResult(proofId, proof, contactName))
+    }
+  }, [
+    proofId,
+    proof,
+    contactName,
+    goalCode,
+    findConnection,
+    sendProblemReport,
+    declineRequest,
+    deleteConnection,
+    handleToggleDeclineConfirmation,
+    onDeclined,
+    onFailed,
+    abandonQuestion,
+    isLocalExit,
+    logger,
+    t,
+  ])
+
+  return { isDeclineConfirmationVisible, handleToggleDeclineConfirmation, handleConfirmDecline }
+}
+
+const useCancel = ({
+  proofId,
+  proof,
+  contactName,
+  goalCode,
+  services,
+  onCancelled,
+  onFailed,
+  abandonQuestion,
+  isLocalExit,
+}: ResponseArgs) => {
+  const { t } = useTranslation()
+  const [logger] = useServices([TOKENS.UTIL_LOGGER])
+  const [isCancelledViewVisible, setCancelledViewVisible] = useState(false)
+  const { sendProblemReport, declineRequest, deleteConnection } = services
+
+  const handleCancel = useCallback(async () => {
+    isLocalExit.current = true
+    abandonQuestion()
+    setCancelledViewVisible((visible) => !visible)
+    if (!proof) {
+      return
+    }
+
+    try {
+      await sendProblemReport(proof.id, t('ProofRequest.Declined'))
+      await declineRequest(proof.id)
+    } catch (thrown) {
+      const error = toBifoldError(thrown, t('Error.Title1028'), t('Error.Message1028'), 1028)
+      onFailed({ operation: 'cancel', error })
+      return
+    }
+
+    deleteOneTimeConnection(proof.connectionId, goalCode, deleteConnection, logger)
+    onCancelled(toProofRequestResult(proofId, proof, contactName))
+  }, [
+    proofId,
+    proof,
+    contactName,
+    goalCode,
+    sendProblemReport,
+    declineRequest,
+    deleteConnection,
+    onCancelled,
+    onFailed,
+    abandonQuestion,
+    isLocalExit,
+    logger,
+    t,
+  ])
+
+  return { isCancelledViewVisible, handleCancel }
+}
+
+export const useProofRequestResponses = (args: ResponseArgs) => ({
+  ...useShare(args),
+  ...useDecline(args),
+  ...useCancel(args),
+})

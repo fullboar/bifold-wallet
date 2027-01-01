@@ -1,0 +1,282 @@
+import { useProofById } from '@bifold/react-hooks'
+import { Attribute, Predicate } from '@bifold/oca/build/legacy'
+import { AnonCredsCredentialsForProofRequest } from '@credo-ts/anoncreds'
+import {
+  AcceptProofRequestOptions,
+  DidCommCredentialExchangeRecord,
+  DidCommProofExchangeRecord,
+  DidCommProofState,
+} from '@credo-ts/didcomm'
+import { TFunction } from 'i18next'
+import { useCallback, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import {
+  arePredicatesSatisfied,
+  getCredentialFields,
+  getShareBlockers,
+  hasMatchForEveryItem,
+  isShareBlocked,
+  ShareBlockers,
+} from '../../state/proof-request/rules'
+import { CredentialErrors } from '../../types/credentials'
+import { CredentialDataForProof, ProofCredentialItems } from '../../types/proof-items'
+import { Failure } from '../failure'
+import { FindGoalCode } from '../useGoalCode'
+import { ResolveOcaBundle, useSensitiveAttributeWarning } from './useSensitiveAttributeWarning'
+
+import { useCredentialsForRequest } from './useCredentialsForRequest'
+import { useOpenQuestion } from './useOpenQuestion'
+import { useProofRequestResponses } from './useProofRequestResponses'
+import { useEndedElsewhereReport, useMissingRecordReport, useStateError } from './useRecordReports'
+import { useRequester } from './useRequester'
+
+export type ProofRequestResult = { proofId: string; connectionId?: string; contactName?: string }
+
+export type ChooseCredentialRequest = {
+  proofId: string
+  selectedCredentialId: string
+  alternativeCredentialIds: string[]
+}
+
+export type ChooseCredentialReply = { status: 'chosen'; credentialId: string } | { status: 'cancelled' }
+
+export type ProofRequestOutcomeActions = {
+  /** `acceptRequest` has resolved. Deleting a one-time connection has started. Can fire after the feature is removed. */
+  onShared: (result: ProofRequestResult & { format: 'anoncreds' | 'indy' | 'presentationExchange' }) => void
+  /** `declineRequest` has resolved. Final. Can fire after the feature is removed. */
+  onDeclined: (result: ProofRequestResult) => void
+  /** `declineRequest` has resolved, for a request the user gave up on. Final. Can fire after the feature is removed. */
+  onCancelled: (result: ProofRequestResult) => void
+  /** At most once for each proof id while the feature stays mounted, however the record changes afterwards. */
+  onEndedElsewhere: (result: ProofRequestResult & { state: 'declined' | 'abandoned' }) => void
+  /**
+   * Can fire more than once, and after the feature is removed. Keep it stable: a new identity reports a missing record
+   * again.
+   */
+  onFailed: (failure: Failure<'load' | 'share' | 'decline' | 'cancel'>) => void
+  /** Without it, no card offers a change. */
+  onChooseCredential?: (request: ChooseCredentialRequest) => Promise<ChooseCredentialReply>
+  /** The text holds credential values. Never log it. */
+  onViewJson?: (json: string) => void
+}
+
+export type ShareFormats = NonNullable<AcceptProofRequestOptions['proofFormats']>
+
+type RequestFormatData = { request?: { anoncreds?: unknown; indy?: unknown; presentationExchange?: unknown } }
+
+export type ProofRequestServices = {
+  /** Resolves with nothing for a record that isn't `request-received`. Throws when the credentials can't be read. A new identity starts a new lookup. */
+  getCredentialsForRequest: (
+    proof: DidCommProofExchangeRecord,
+    walletCredentials: DidCommCredentialExchangeRecord[]
+  ) => Promise<CredentialDataForProof | undefined>
+  /** Credo's `getFormatData`. */
+  getRequestFormatData: (proofId: string) => Promise<RequestFormatData>
+  acceptRequest: (proofId: string, proofFormats: ShareFormats) => Promise<unknown>
+  declineRequest: (proofId: string) => Promise<unknown>
+  sendProblemReport: (proofId: string, description: string) => Promise<unknown>
+  /** Resolves with nothing when there is none. Called with `''` for a request without a connection. */
+  findConnection: (connectionId: string) => Promise<unknown>
+  /** Best effort and not awaited. A failure is logged and changes no outcome. */
+  deleteConnection: (connectionId: string) => Promise<unknown>
+  /** A new identity restarts the sensitive attribute check. */
+  resolveOcaBundle: ResolveOcaBundle
+  findGoalCode: FindGoalCode
+  findInvitation: (receivedInvitationId: string) => Promise<{ label?: string } | undefined>
+}
+
+export type ProofRequestViewModelArgs = {
+  proofId: string
+  services: ProofRequestServices
+  /** The user's own names for contacts, by connection id. */
+  contactNames: Record<string, string>
+  workflowInProgress: boolean
+  /** Asked on each Share press, after the record is found. On `false`, nothing happens and nothing is reported. */
+  checkNetwork: () => boolean
+} & ProofRequestOutcomeActions
+
+export type ProofRequestCard = {
+  item: ProofCredentialItems
+  displayItems: (Attribute | Predicate)[]
+  errors: CredentialErrors[]
+  /** Only when the credential has alternatives and `onChooseCredential` was passed. */
+  handleChooseCredential?: () => void
+}
+
+export type ProofRequestViewModel = {
+  connectionId: string | undefined
+  /** The credentials for the request are being read. The footer follows this alone. */
+  isLoading: boolean
+  /** `isLoading` or `workflowInProgress`: the loading view replaces the header and the cards. */
+  isLoadingViewVisible: boolean
+  /** The contact name, then the invitation's label, then "a contact". */
+  headerContactName: string
+  contactName: string
+  credentialCount: number
+  missingCards: ProofRequestCard[]
+  heldCards: ProofRequestCard[]
+  /** False when nothing was retrieved. Decline is then the primary button. */
+  hasMatches: boolean
+  isShareBlocked: boolean
+  shareBlockedMessage: string
+  isShareBlockedDetailsVisible: boolean
+  hasSensitiveAttributes: boolean
+  showsConnectionAlert: boolean
+  isSendingViewVisible: boolean
+  isDeclineConfirmationVisible: boolean
+  isCancelledViewVisible: boolean
+  isStateErrorVisible: boolean
+  stateErrorMessage: string
+  /** Each of these four settles when its outcome has been reported. Give them to the buttons as they are. */
+  handleShare: () => Promise<void>
+  handleConfirmDecline: () => Promise<void>
+  handleCancel: () => Promise<void>
+  handleRetryAfterStateError: () => Promise<void>
+  handleToggleDeclineConfirmation: () => void
+  handleShowShareBlockedDetails: () => void
+  handleHideShareBlockedDetails: () => void
+  /** Absent without `onViewJson`. */
+  handleViewJson?: () => void
+}
+
+const getShareBlockedMessage = (
+  t: TFunction<'translation', undefined>,
+  blockers: ShareBlockers,
+  proofState: DidCommProofState | undefined
+) => {
+  const reasons = [
+    blockers.hasCredentialError && t('ProofRequest.CredentialIsMissing'),
+    blockers.hasSatisfiedPredicateError && t('ProofRequest.ProofRequestPredicateError'),
+    blockers.hasRevokedOffense && t('ProofRequest.CredentialForProofIsRevoked'),
+    blockers.hasProofStateReceivedError && t('ProofRequest.ProofRequestStateError', { state: proofState }),
+  ]
+  const bullets = reasons
+    .filter(Boolean)
+    .map((reason) => `\n \u2022 ${reason}`)
+    .join('')
+
+  return `${t('ProofRequest.YouCantRespondReasons')}\n${bullets}\n\n${t('ProofRequest.PleaseAddress')}`
+}
+
+const useShareBlock = (
+  proofState: DidCommProofState | undefined,
+  {
+    retrievedCredentials,
+    activeCredentials,
+    hasRevocationOffense,
+  }: {
+    retrievedCredentials: AnonCredsCredentialsForProofRequest | undefined
+    activeCredentials: ProofCredentialItems[]
+    hasRevocationOffense: boolean
+  }
+) => {
+  const { t } = useTranslation()
+  const [isShareBlockedDetailsVisible, setShareBlockedDetailsVisible] = useState(false)
+  const handleShowShareBlockedDetails = useCallback(() => setShareBlockedDetailsVisible(true), [])
+  const handleHideShareBlockedDetails = useCallback(() => setShareBlockedDetailsVisible(false), [])
+
+  const blockers = getShareBlockers({
+    hasMatchForEveryItem: hasMatchForEveryItem(retrievedCredentials),
+    arePredicatesSatisfied: arePredicatesSatisfied(activeCredentials, getCredentialFields(retrievedCredentials)),
+    hasRevocationOffense,
+    proofState,
+  })
+
+  return {
+    isShareBlocked: isShareBlocked(blockers),
+    shareBlockedMessage: getShareBlockedMessage(t, blockers, proofState),
+    isShareBlockedDetailsVisible,
+    handleShowShareBlockedDetails,
+    handleHideShareBlockedDetails,
+  }
+}
+
+const useViewJson = (
+  onViewJson: ProofRequestOutcomeActions['onViewJson'],
+  proof: DidCommProofExchangeRecord | undefined,
+  retrievedCredentials: AnonCredsCredentialsForProofRequest | undefined
+) => {
+  const viewJson = useCallback(
+    () =>
+      onViewJson?.(
+        '"proof":' +
+          JSON.stringify(proof, null, 2) +
+          '\n"retrievedCredentials":' +
+          JSON.stringify(retrievedCredentials, null, 2)
+      ),
+    [onViewJson, proof, retrievedCredentials]
+  )
+
+  return onViewJson ? viewJson : undefined
+}
+
+export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): ProofRequestViewModel => {
+  const { proofId, services, contactNames, workflowInProgress, onFailed } = args
+  const proof = useProofById(proofId)
+  const { contactName, headerContactName, goalCode } = useRequester(proof, contactNames, services)
+  const isLocalExit = useRef(false)
+  const { askQuestion, abandonQuestion } = useOpenQuestion()
+
+  const { isStateErrorVisible, stateErrorMessage, hideStateError } = useStateError(proof, isLocalExit)
+  useEndedElsewhereReport({
+    proofId,
+    proof,
+    contactName,
+    isLocalExit,
+    abandonQuestion,
+    onEndedElsewhere: args.onEndedElsewhere,
+  })
+  useMissingRecordReport(proof, onFailed)
+  const credentials = useCredentialsForRequest({
+    proofId,
+    proof,
+    getCredentialsForRequest: services.getCredentialsForRequest,
+    onFailed,
+    onChooseCredential: args.onChooseCredential,
+    askQuestion,
+  })
+  const { isLoading, retrievedCredentials, activeCredentials } = credentials
+  const hasSensitiveAttributes = useSensitiveAttributeWarning(activeCredentials, services.resolveOcaBundle)
+
+  const responses = useProofRequestResponses({
+    ...args,
+    proof,
+    contactName,
+    goalCode,
+    retrievedCredentials,
+    activeCredentials,
+    descriptorMetadata: credentials.descriptorMetadata,
+    abandonQuestion,
+    isLocalExit,
+  })
+  const { handleCancel } = responses
+
+  const handleRetryAfterStateError = useCallback(async () => {
+    hideStateError()
+    await handleCancel()
+  }, [hideStateError, handleCancel])
+
+  const shareBlock = useShareBlock(proof?.state, credentials)
+  const handleViewJson = useViewJson(args.onViewJson, proof, retrievedCredentials)
+
+  return {
+    connectionId: proof?.connectionId,
+    isLoading,
+    isLoadingViewVisible: isLoading || workflowInProgress,
+    headerContactName,
+    contactName,
+    credentialCount: activeCredentials.length,
+    missingCards: credentials.missingCards,
+    heldCards: credentials.heldCards,
+    hasMatches: !!retrievedCredentials,
+    hasSensitiveAttributes,
+    showsConnectionAlert: !isLoading && Boolean(contactName) && goalCode === 'aries.vc.verify',
+    isStateErrorVisible,
+    stateErrorMessage,
+    ...shareBlock,
+    ...responses,
+    handleRetryAfterStateError,
+    handleViewJson,
+  }
+}
