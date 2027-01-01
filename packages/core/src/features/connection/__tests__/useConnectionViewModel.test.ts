@@ -842,6 +842,30 @@ describe('useConnectionViewModel', () => {
     expect(reported()).toHaveLength(times)
   })
 
+  test.each([
+    ['the invitation', 'another-invitation'],
+    ['the agent', INVITATION],
+  ])("after %s changes, the connection in an earlier agent answer isn't used", async (changed, ownedBy) => {
+    const own = connectionWith('own', { outOfBandId: ownedBy })
+    const unanswered = () => new Promise<never>(() => {})
+    useListed()
+    listConnections.mockResolvedValue([own])
+    findOutOfBandRecord.mockImplementation((id: string) => Promise.resolve(invitation({ id, goalCode: OFFER })))
+    const { rerender } = await open()
+    const next: Partial<ConnectionViewModelArgs> =
+      changed === 'the agent'
+        ? { services: { findOutOfBandRecord, listConnections: jest.fn(unanswered) } }
+        : { oobRecordId: ownedBy }
+
+    listConnections.mockImplementation(unanswered)
+    rerender(args(next))
+    await settle()
+    rerender(args({ ...next, notifications: list(offer('matched', { connectionId: own.id })) }))
+    await settle()
+
+    expect(reported()).toEqual([])
+  })
+
   test('a later agent answer stands when an earlier one arrives after it', async () => {
     const contact = connectionWith('contact')
     const answers: ((connections: DidCommConnectionRecord[]) => void)[] = []
