@@ -661,40 +661,35 @@ describe('Connection screen wiring', () => {
         ],
       },
       {
-        name: '#134: cancel keeps loading, stops matching, and a new start brings loading back',
+        name: 'a cancel while connecting ends loading and stops matching, and a new start shows nothing',
         oobRecordId: OFFER,
-        steps: [start, pressCancel, arrive, complete, start],
-        shows: [
-          'loading connecting',
-          'home',
-          'history',
-          'loading connecting',
-          'loading connecting',
-          'blank',
-          'loading connecting',
-        ],
+        options: { config: REDIRECT },
+        steps: [start, pressCancel, pressCancel, arrive, wait(10_000), complete, start, wait(10_000)],
+        shows: ['loading connecting', 'home', 'history', 'blank', 'blank', 'blank', 'blank', 'blank', 'blank', 'blank'],
       },
       {
-        name: '#134: after connecting, a timeout goes home and loading can return',
+        name: 'after connecting, nothing is drawn and no timeout follows, whatever the workflow does',
         oobRecordId: NO_GOAL,
         options: { config: { ...REDIRECT, enableChat: false } },
-        steps: [start, wait(10_000), complete, start],
-        shows: [
-          'home',
-          'toast',
-          'history',
-          'loading connecting',
-          'home',
-          'loading connecting, slow',
-          'blank',
-          'loading connecting',
-        ],
+        steps: [start, wait(10_000), pressCancel, complete, start, wait(10_000)],
+        shows: ['home', 'toast', 'history', 'blank', 'blank', 'blank', 'blank', 'blank', 'blank'],
       },
       {
-        name: '#134: a ready proof request is set aside, and every cancel goes home',
+        name: 'a ready proof request is set aside: a timeout and one cancel go home, then it is drawn only between workflows',
         oobRecordId: VERIFY,
         options: { config: REDIRECT, items: [proofFor(VERIFY)] },
-        steps: [wait(0), start, wait(10_000), pressCancel, pressCancel, complete],
+        steps: [
+          wait(0),
+          start,
+          wait(10_000),
+          pressCancel,
+          pressCancel,
+          wait(10_000),
+          complete,
+          start,
+          wait(10_000),
+          complete,
+        ],
         shows: [
           'title Screens.ProofRequest',
           'history',
@@ -703,9 +698,12 @@ describe('Connection screen wiring', () => {
           'home',
           'loading proof, slow',
           'home',
-          'loading proof, slow',
-          'home',
-          'loading proof, slow',
+          'blank',
+          'blank',
+          'blank',
+          'proof a-proof',
+          'blank',
+          'blank',
           'proof a-proof',
         ],
       },
@@ -986,32 +984,78 @@ describe('Connection screen wiring', () => {
     expect(logger().error).not.toHaveBeenCalled()
   })
 
-  test('a second cancel, after the connection arrived, still writes no history', async () => {
+  test('a cancel after the offer is shown, once the connection arrived, still writes no history', async () => {
     const connections = observable({ records: [] } as unknown as typeof listed)
     jest.mocked(useConnections).mockImplementation(connections.useValue)
     getAll.mockResolvedValue([])
-    const { tree } = open({ oobRecordId: OFFER }, { history: true })
+    findOob.mockImplementation((async () => ({
+      createdAt: RECEIVED,
+      outOfBandInvitation: { goalCode: 'aries.vc.issue', invitationDids: [] },
+      getTags: () => ({ invitationRequestsThreadIds: [THREAD] }),
+    })) as unknown as typeof findById)
+    const { tree } = open({ oobRecordId: OFFER }, { items: [connectionlessOffer], history: true })
     await settle()
 
-    await cancel(tree)
+    expect(trace).toEqual(['title Screens.CredentialOffer'])
+
     await connections.set(listed)
     await emit(Started)
     await cancel(tree)
+    await settle()
 
-    expect(trace).toEqual(['home', 'home'])
+    expect(trace).toEqual(['title Screens.CredentialOffer', 'home'])
+    expect(findConnection).not.toHaveBeenCalled()
   })
 
   test('each invitation the route names gets one entry, however often it comes back', async () => {
-    const { tree, setParams } = open({ oobRecordId: OFFER }, { items: [offerFor(OFFER)], history: true })
+    const { tree, setParams } = open(
+      { oobRecordId: OFFER },
+      { config: REDIRECT, items: [offerFor(OFFER)], history: true }
+    )
     await settle()
     await emit(Started)
 
-    for (const oobRecordId of [VERIFY, OFFER, VERIFY]) {
-      setParams({ oobRecordId })
-      await cancel(tree)
-    }
+    setParams({ oobRecordId: VERIFY })
+    await settle(10_000)
+    setParams({ oobRecordId: OFFER })
+    await emit(Completed)
+    await emit(Started)
+    await settle(10_000)
+    setParams({ oobRecordId: VERIFY })
+    await cancel(tree)
 
+    expect(parent.navigate.mock.calls).toEqual([HOME, HOME, HOME])
     expect(saveHistory.mock.calls).toEqual([[historyFor(OFFER)], [historyFor(VERIFY)]])
+  })
+
+  test.each([
+    ['a cancel', OFFER, ['home'], cancel],
+    ['connecting', NO_GOAL, ['chat'], async () => {}],
+  ])('a screen given an id after %s shows it, and a workflow loads until one cancel', async (_, id, first, end) => {
+    const { tree, setParams } = open({ oobRecordId: id })
+    await settle()
+    await end(tree)
+
+    expect(trace).toEqual(first)
+    expect(onScreen(tree)).toBe('blank')
+
+    setParams({ credentialId: 'an-offer' })
+    await emit(Started)
+
+    expect(onScreen(tree)).toBe('loading offer')
+
+    await cancel(tree)
+
+    expect(onScreen(tree)).toBe('blank')
+
+    await emit(Completed)
+
+    expect(onScreen(tree)).toBe('offer an-offer')
+
+    await emit(Started)
+
+    expect(trace).toEqual([...first, 'title Screens.CredentialOffer', 'home'])
+    expect(onScreen(tree)).toBe('blank')
   })
 
   test('a second report while the connection is being read starts no second read or entry', async () => {

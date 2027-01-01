@@ -39,6 +39,7 @@ describe('ConnectionView', () => {
   const given = (state: Partial<ConnectionViewModel> = {}) =>
     jest.mocked(useConnectionViewModel).mockReturnValue({
       isLoading: true,
+      isBlank: false,
       isOfferReady: false,
       isProofRequestReady: false,
       handleCancel,
@@ -116,6 +117,26 @@ describe('ConnectionView', () => {
 
     expect(tree.getByTestId('child')).toBeTruthy()
     expect(tree.queryByTestId(testIdWithKey('ConnectionLoading'))).toBeNull()
+  })
+
+  test('while blank, draws neither the loading view nor its children', () => {
+    given({ isLoading: false, isBlank: true })
+    const tree = render(view())
+
+    expect(tree.queryByTestId('child')).toBeNull()
+    expect(tree.queryByTestId(testIdWithKey('ConnectionLoading'))).toBeNull()
+    expect(tree.queryByTestId(testIdWithKey('Cancel'))).toBeNull()
+  })
+
+  test('once loading ends, its timer does not time out', async () => {
+    const tree = render(view())
+    await wait(9999)
+
+    given({ isLoading: false })
+    tree.rerender(view())
+    await wait(60_000)
+
+    expect(handleTimedOut).not.toHaveBeenCalled()
   })
 
   test('leaves the Android back button to the app', () => {

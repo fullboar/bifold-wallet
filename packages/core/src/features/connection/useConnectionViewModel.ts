@@ -18,7 +18,10 @@ import { errorName } from '../failure'
 export type ConnectionInfo = { connectionId?: string; goalCode?: string }
 
 export type ConnectionActions = {
-  /** A connection exists and the goal code is not one the wallet handles. Nothing follows. */
+  /**
+   * A connection exists and the goal code is not one the wallet handles.
+   * Nothing follows, unless an id is then given.
+   */
   onConnected: (result: { connectionId: string; goalCode?: string }) => void
   /** Fires once, or once for each `credentialId` the feature is opened with. */
   onOfferReady: (result: ConnectionInfo & { credentialId: string }) => void
@@ -42,13 +45,15 @@ export type ConnectionViewModelArgs = {
   proofId?: string
   /** The app's own list. Only these are matched to the invitation. */
   notifications: NotificationReturnType
-  /** Keeps the feature loading. It does not hold back any action. */
+  /** Keeps the feature loading until `onConnected` or `onCancelled`, then blank. It does not hold back any action. */
   workflowInProgress: boolean
   services: ConnectionServices
 } & ConnectionActions
 
 export type ConnectionViewModel = {
   isLoading: boolean
+  /** Finished while a workflow runs: the view draws nothing, not even its children. */
+  isBlank: boolean
   /** With `isProofRequestReady`, only for choosing the loading label. The proof request wins. */
   isOfferReady: boolean
   isProofRequestReady: boolean
@@ -205,11 +210,31 @@ type State = {
   isConnecting: boolean
   isOfferReady: boolean
   isProofRequestReady: boolean
+  // After `onConnected` or `onCancelled`. A `proofId` or `credentialId` given later opens the feature again.
+  isFinished: boolean
 }
 
-const initialState: State = { isConnecting: true, isOfferReady: false, isProofRequestReady: false }
+const initialState: State = { isConnecting: true, isOfferReady: false, isProofRequestReady: false, isFinished: false }
 
 const merge = (current: State, next: Partial<State>): State => ({ ...current, ...next })
+
+// A cancel or a timeout can be called before the next render, so `isFinished` is also kept where it is read at once.
+const useFeatureState = () => {
+  const [state, update] = useReducer(merge, initialState)
+  const isFinished = useRef(false)
+
+  const dispatch = useCallback((next: Partial<State>) => {
+    isFinished.current = next.isFinished ?? isFinished.current
+    update(next)
+  }, [])
+
+  return { state, dispatch, isFinished }
+}
+
+const getDisplay = ({ isConnecting, isFinished }: State, workflowInProgress: boolean) => ({
+  isLoading: isConnecting || (workflowInProgress && !isFinished),
+  isBlank: isFinished && workflowInProgress,
+})
 
 const useOutOfBandRecord = (
   oobRecordId: string | undefined,
@@ -368,13 +393,13 @@ const useOpenedWithId = (
 
   useEffect(() => {
     if (proofId) {
-      dispatch({ isConnecting: false, isProofRequestReady: true })
+      dispatch({ isConnecting: false, isProofRequestReady: true, isFinished: false })
       actionsRef.current.onProofRequestReady({ proofId })
       return
     }
 
     if (credentialId) {
-      dispatch({ isConnecting: false, isOfferReady: true })
+      dispatch({ isConnecting: false, isOfferReady: true, isFinished: false })
       actionsRef.current.onOfferReady({ credentialId })
     }
   }, [proofId, credentialId, dispatch])
@@ -390,7 +415,7 @@ const reportConnected = (
   { logger, dispatch, onConnected }: Reporters
 ) => {
   logger.info('Connection: Handling connection without goal code, navigate to Chat')
-  dispatch({ isConnecting: false })
+  dispatch({ isConnecting: false, isFinished: true })
   onConnected(result)
 }
 
@@ -596,17 +621,30 @@ const findScannedItem = ({
 const useLoadingHandlers = (
   info: ConnectionInfo,
   { onCancelled, onTimedOut }: Pick<ConnectionActions, 'onCancelled' | 'onTimedOut'>,
-  dispatch: Dispatch<Partial<State>>
+  { dispatch, isFinished }: Pick<ReturnType<typeof useFeatureState>, 'dispatch' | 'isFinished'>
 ) => {
   const infoRef = useRef(info)
   infoRef.current = info
 
   const handleCancel = useCallback(() => {
-    dispatch({ isConnecting: false })
-    onCancelled(infoRef.current)
-  }, [onCancelled, dispatch])
+    if (isFinished.current) {
+      return
+    }
 
-  const handleTimedOut = useMemo(() => onTimedOut && (() => onTimedOut(infoRef.current)), [onTimedOut])
+    dispatch({ isConnecting: false, isFinished: true })
+    onCancelled(infoRef.current)
+  }, [onCancelled, dispatch, isFinished])
+
+  const handleTimedOut = useMemo(
+    () =>
+      onTimedOut &&
+      (() => {
+        if (!isFinished.current) {
+          onTimedOut(infoRef.current)
+        }
+      }),
+    [onTimedOut, isFinished]
+  )
 
   return { handleCancel, handleTimedOut }
 }
@@ -628,7 +666,7 @@ export const useConnectionViewModel = ({
   const { findOutOfBandRecord, listConnections } = services
   const oobRecord = useOutOfBandRecord(oobRecordId, findOutOfBandRecord, logger)
   const invitation = useInvitationDetails(oobRecord, logger)
-  const [state, dispatch] = useReducer(merge, initialState)
+  const { state, dispatch, isFinished } = useFeatureState()
   const { agentConnections, isAgentSettled, storeAnswer } = useAgentAnswer(oobRecordId, listConnections)
   const known = useInvitationConnection(oobRecordId, oobRecord?.reuseConnectionId, agentConnections)
   const { isCreatedConnection } = known
@@ -663,11 +701,11 @@ export const useConnectionViewModel = ({
       goalCode: oobRecord?.outOfBandInvitation?.goalCode,
     },
     { onCancelled, onTimedOut },
-    dispatch
+    { dispatch, isFinished }
   )
 
   return {
-    isLoading: state.isConnecting || workflowInProgress,
+    ...getDisplay(state, workflowInProgress),
     isOfferReady: state.isOfferReady,
     isProofRequestReady: state.isProofRequestReady,
     ...handlers,

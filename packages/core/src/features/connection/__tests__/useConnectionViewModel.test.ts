@@ -391,6 +391,127 @@ describe('useConnectionViewModel', () => {
     expect(result.current.isLoading).toBe(false)
   })
 
+  test.each([
+    ['while connecting', { workflowInProgress: false }],
+    ['after a ready, while a workflow runs', { notifications: list(offer('matched')), workflowInProgress: true }],
+  ])('a cancel %s is reported once, and no cancel or timeout follows it', async (_, over) => {
+    const { result, rerender } = await open(over)
+
+    act(() => {
+      result.current.handleCancel()
+      result.current.handleCancel()
+      result.current.handleTimedOut!()
+    })
+
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: over.workflowInProgress })
+
+    rerender(args({ ...over, workflowInProgress: false }))
+
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: false })
+
+    rerender(args({ ...over, workflowInProgress: true }))
+    act(() => result.current.handleCancel())
+    act(() => result.current.handleTimedOut!())
+
+    expect(actions.onCancelled.mock.calls).toEqual([[{ connectionId: connection.id, goalCode: OFFER }]])
+    expect(actions.onTimedOut).not.toHaveBeenCalled()
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: true })
+  })
+
+  test('a cancel or a timeout made while onCancelled runs is not reported', async () => {
+    const { result } = await open({ notifications: list(offer('matched')), workflowInProgress: true })
+    actions.onCancelled.mockImplementationOnce(() => {
+      result.current.handleCancel()
+      result.current.handleTimedOut!()
+    })
+
+    act(() => result.current.handleCancel())
+
+    expect(actions.onCancelled.mock.calls).toEqual([[{ connectionId: connection.id, goalCode: OFFER }]])
+    expect(actions.onTimedOut).not.toHaveBeenCalled()
+  })
+
+  test('after connected, no cancel or timeout is reported and a workflow shows no loading', async () => {
+    findOutOfBandRecord.mockResolvedValue(invitation({}))
+    const { result, rerender } = await open({ workflowInProgress: true })
+
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: true })
+
+    act(() => result.current.handleCancel())
+    act(() => result.current.handleTimedOut!())
+    rerender(args())
+
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: false })
+
+    rerender(args({ workflowInProgress: true }))
+
+    expect(reported()).toEqual([['onConnected', { connectionId: connection.id, goalCode: undefined }]])
+    expect(result.current).toMatchObject({ isLoading: false, isBlank: true })
+  })
+
+  test('a cancel or a timeout made while onConnected runs is not reported', async () => {
+    findOutOfBandRecord.mockResolvedValue(invitation({}))
+    const hook = renderHook((props: ConnectionViewModelArgs) => useConnectionViewModel(props), {
+      initialProps: args({
+        onConnected: actions.onConnected.mockImplementation(() => {
+          hook.result.current.handleCancel()
+          hook.result.current.handleTimedOut!()
+        }),
+      }),
+    })
+    await settle()
+
+    expect(reported()).toEqual([['onConnected', { connectionId: connection.id, goalCode: undefined }]])
+  })
+
+  test('after a ready, each timeout is reported until the cancel', async () => {
+    const info = { connectionId: connection.id, goalCode: OFFER }
+    const { result } = await open({ notifications: list(offer('matched')), workflowInProgress: true })
+
+    act(() => result.current.handleTimedOut!())
+    act(() => result.current.handleTimedOut!())
+
+    expect(result.current).toMatchObject({ isLoading: true, isBlank: false })
+
+    act(() => result.current.handleCancel())
+    act(() => result.current.handleTimedOut!())
+
+    expect(reported()).toEqual([
+      ['onOfferReady', { ...info, credentialId: 'matched' }],
+      ['onCancelled', info],
+      ['onTimedOut', info],
+      ['onTimedOut', info],
+    ])
+  })
+
+  test.each([
+    ['a cancel', OFFER, 'onCancelled', 2],
+    ['connected', undefined, 'onConnected', 1],
+  ] as const)(
+    'an id given after %s is reported, and a workflow then loads until one cancel',
+    async (_, goalCode, first, cancels) => {
+      findOutOfBandRecord.mockResolvedValue(invitation({ goalCode }))
+      const info = { connectionId: connection.id, goalCode }
+      const { result, rerender } = await open()
+      const { handleCancel, handleTimedOut } = result.current
+      act(() => result.current.handleCancel())
+
+      expect(reported()).toEqual([[first, info]])
+
+      rerender(args({ credentialId: 'from-the-route', workflowInProgress: true }))
+      await settle()
+
+      expect(result.current).toMatchObject({ isLoading: true, isBlank: false, handleCancel, handleTimedOut })
+
+      act(() => result.current.handleCancel())
+      act(() => result.current.handleCancel())
+
+      expect(actions.onOfferReady.mock.calls).toEqual([[{ credentialId: 'from-the-route' }]])
+      expect(actions.onCancelled.mock.calls).toEqual(Array(cancels).fill([info]))
+      expect(result.current).toMatchObject({ isLoading: false, isBlank: true })
+    }
+  )
+
   test('has no timeout handler without onTimedOut', async () => {
     const { result } = await open({ onTimedOut: undefined })
 
