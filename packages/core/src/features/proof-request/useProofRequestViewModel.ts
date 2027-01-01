@@ -259,9 +259,8 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
     proof,
     contactName,
     isLocalExit,
-    isReportHeld: reportHold.isReportHeld,
+    ...reportHold,
     abandonQuestion,
-    holdReport: reportHold.holdReport,
     onEndedElsewhere: args.onEndedElsewhere,
   })
   const credentials = useCredentialsForRequest({
