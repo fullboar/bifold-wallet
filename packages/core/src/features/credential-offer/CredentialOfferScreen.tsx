@@ -14,12 +14,15 @@ import { useTheme } from '../../contexts/theme'
 import { ModalUsage } from '../../types/remove'
 import { testIdWithKey } from '../../utils/testable'
 import CredentialOfferAcceptView from '../credential-offer-accept/CredentialOfferAcceptView'
-import { CredentialOfferAcceptActions } from '../credential-offer-accept/useCredentialOfferAcceptViewModel'
 
-import { CredentialOfferViewModelArgs, useCredentialOfferViewModel } from './useCredentialOfferViewModel'
+import {
+  CredentialOfferActions,
+  CredentialOfferViewModelArgs,
+  useCredentialOfferViewModel,
+} from './useCredentialOfferViewModel'
 
 export type CredentialOfferScreenProps = CredentialOfferViewModelArgs &
-  CredentialOfferAcceptActions & {
+  CredentialOfferActions & {
     /** For the accept view this screen draws. */
     timeoutMs?: number
     animations: Pick<AnimatedComponents, 'RecordLoading' | 'CredentialAdded' | 'CredentialPending'>
