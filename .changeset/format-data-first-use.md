@@ -9,4 +9,6 @@ An app that first uses one of these hooks some time after the providers mount se
 - `loading` is `true`, and the by-id hooks return `undefined`, until that first read finishes.
 - A record saved between the providers mounting and that first use is listed where the wallet returns it, not first.
 
-To keep the earlier timing, use the hook in a component near the top of the app, under `AgentProvider`, so that the read starts as the app mounts.
+A read starts only once a component using the hook has mounted. A component that throws or suspends until the data is there never starts it.
+
+To keep the earlier timing, or to serve a component like that, use one hook of each kind you need in another component near the top of the app, under `AgentProvider`, so that the reads start as the app mounts. A credential hook doesn't start the proof reads.
