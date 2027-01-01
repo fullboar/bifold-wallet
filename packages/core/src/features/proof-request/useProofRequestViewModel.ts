@@ -48,7 +48,7 @@ export type ProofRequestOutcomeActions = {
   onDeclined: (result: ProofRequestResult) => void
   /** `declineRequest` has resolved, for a request the user gave up on. Final. Can fire after the feature is removed. */
   onCancelled: (result: ProofRequestResult) => void
-  /** At most once for the proof id, however the record changes afterwards. */
+  /** At most once for each proof id while the feature stays mounted, however the record changes afterwards. */
   onEndedElsewhere: (result: ProofRequestResult & { state: 'declined' | 'abandoned' }) => void
   /**
    * Can fire more than once, and after the feature is removed. Keep it stable: a new identity reports a missing record
@@ -71,7 +71,7 @@ export type ProofRequestServices = {
     proof: DidCommProofExchangeRecord,
     walletCredentials: DidCommCredentialExchangeRecord[]
   ) => Promise<CredentialDataForProof | undefined>
-  /** Credo's `getFormatData(proofId)`: the id goes in as a plain string, not in an options object. */
+  /** Credo's `getFormatData`. */
   getRequestFormatData: (proofId: string) => Promise<RequestFormatData>
   acceptRequest: (proofId: string, proofFormats: ShareFormats) => Promise<unknown>
   declineRequest: (proofId: string) => Promise<unknown>
@@ -83,7 +83,6 @@ export type ProofRequestServices = {
   /** A new identity restarts the sensitive attribute check. */
   resolveOcaBundle: ResolveOcaBundle
   findGoalCode: FindGoalCode
-  /** Resolves with nothing when there is none. */
   findInvitation: (receivedInvitationId: string) => Promise<{ label?: string } | undefined>
 }
 

@@ -130,7 +130,6 @@ type UseCredentialsForRequestArgs = {
   askQuestion: AskQuestion
 }
 
-/** The credentials that answer the request, as last read, and the user's choice among alternatives. */
 export const useCredentialsForRequest = ({
   proofId,
   proof,

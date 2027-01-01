@@ -22,7 +22,7 @@ jest.mock('../../../container-api', () => ({
 
 const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 
-// Enough of an agent for the record providers: nothing stored yet, and a stream of record events.
+// Enough of an agent for the record providers.
 const fakeAgent = () => {
   const events = new Subject<{ type: string; payload: { record: unknown } }>()
   const none = async () => []
@@ -51,7 +51,6 @@ const fakeAgent = () => {
   return { agent: agent as any, save }
 }
 
-// What the lookup would find with this wallet: one missing card until a credential answers the request.
 const answerFrom = async (
   _: DidCommProofExchangeRecord,
   wallet: DidCommCredentialExchangeRecord[]
@@ -77,7 +76,6 @@ describe('useProofRequestViewModel with the record providers', () => {
       findConnection: async () => undefined,
       findGoalCode: async () => undefined,
       findInvitation: async () => undefined,
-      // Only the older paint holds a sensitive attribute.
       resolveOcaBundle: async ({ identifiers }: any) => ({
         bundle: { flaggedAttributes: identifiers.schemaId === 'paint-old-schema' ? ['colour'] : [] },
       }),

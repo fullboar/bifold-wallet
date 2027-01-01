@@ -26,7 +26,6 @@ export const useMissingRecordReport = (
   }, [proof, t, onFailed])
 }
 
-/** The error shown when the record leaves `request-received` for a state that doesn't end the exchange. */
 export const useStateError = (
   proof: DidCommProofExchangeRecord | undefined,
   isLocalExit: MutableRefObject<boolean>

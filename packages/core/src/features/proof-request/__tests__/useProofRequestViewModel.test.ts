@@ -959,7 +959,7 @@ describe('useProofRequestViewModel', () => {
       expect(heldIds(hook)).toEqual(['paint-old', 'library'])
     })
 
-    // The first call of each is left waiting, so the reply arrives while it runs.
+    // Each press's first call is left waiting, so the reply arrives while it runs.
     const overtaken: [string, (hook: Hook) => Promise<unknown>][] = [
       [
         'Share has started',

@@ -39,7 +39,6 @@ const useInvitationLabel = (
   return invitation?.label
 }
 
-/** Who is asking: the names to show for them, and the goal code of their invitation. */
 export const useRequester = (
   proof: DidCommProofExchangeRecord | undefined,
   contactNames: Record<string, string>,

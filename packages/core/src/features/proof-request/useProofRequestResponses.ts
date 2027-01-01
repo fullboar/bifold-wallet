@@ -303,7 +303,6 @@ const useCancel = ({
   return { isCancelledViewVisible, handleCancel }
 }
 
-/** Share, decline and cancel, and the views they open. Each handler settles after its outcome is reported. */
 export const useProofRequestResponses = (args: ResponseArgs) => ({
   ...useShare(args),
   ...useDecline(args),
