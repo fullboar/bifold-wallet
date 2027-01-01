@@ -722,6 +722,7 @@
     "RejectThisProof?": "Rejeter cette preuve?",
     "AcceptingProof": "Acceptation de la preuve",
     "MultipleCredentials": "Vous avez le choix entre plusieurs attestations d'identification :",
+    "NoCredentialsToChoose": "Il n'y a aucune attestation d'identification à choisir pour le moment.",
     "AvailableCards": "Available cards (FR)",
     "SuccessfullyAcceptedProof": "Preuve acceptée avec succès",
     "SensitiveInformation": "Cette requête contient des données sensibles.",

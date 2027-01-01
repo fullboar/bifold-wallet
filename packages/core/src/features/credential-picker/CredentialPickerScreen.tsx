@@ -1,6 +1,6 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FlatList, StyleSheet, TouchableOpacity, View } from 'react-native'
+import { AccessibilityInfo, FlatList, StyleSheet, TouchableOpacity, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import RecordLoading from '../../components/animated/RecordLoading'
@@ -34,6 +34,13 @@ const CredentialPickerScreen: React.FC<CredentialPickerScreenProps> = (props) =>
       paddingHorizontal: 10,
     },
   })
+  const isNothingToChoose = !isLoading && cards.length === 0
+
+  useEffect(() => {
+    if (isNothingToChoose) {
+      AccessibilityInfo.announceForAccessibility(t('ProofRequest.NoCredentialsToChoose'))
+    }
+  }, [isNothingToChoose, t])
 
   const listHeader = () => {
     return (
@@ -43,7 +50,9 @@ const CredentialPickerScreen: React.FC<CredentialPickerScreenProps> = (props) =>
             <RecordLoading />
           </View>
         ) : (
-          <ThemedText>{t('ProofRequest.MultipleCredentials')}</ThemedText>
+          <ThemedText>
+            {t(isNothingToChoose ? 'ProofRequest.NoCredentialsToChoose' : 'ProofRequest.MultipleCredentials')}
+          </ThemedText>
         )}
       </View>
     )

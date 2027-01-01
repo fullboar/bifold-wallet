@@ -172,7 +172,15 @@ type CredentialPickerActions = {
 | `onChosen`         | The user tapped a credential. It fires for each tap. The id is a stored credential record id, not an exchange id. | Nothing in Credo. The choice is the proof request's until it is shared. It takes the first reply and ignores the rest. | For the first tap only, calls the route's `onCredChange(id)`, then `navigation.goBack()`. |
 | `onFailed`, `load` | The credentials for the request couldn't be read (1043).                                                          | Nothing changed.                                                                                                       | Emits the error.                                                                          |
 
-**Order.** `onFailed` can fire more than once, because the lookup runs again when the records change, and after the picker is removed. The user can back out, or choose once a lookup succeeds. `onChosen` fires for each tap, so the app closes its picker on the first.
+**Order.** `onFailed` can fire more than once, because the lookup runs again when the records change, and after the picker is removed. A failure of a lookup that a newer one replaced is only logged. The user can back out, or choose from the cards that a successful lookup found. `onChosen` fires for each tap, so the app closes its picker on the first.
+
+**What it shows.** A loading view while the proof record list loads, and then until the latest lookup has answered; an older one that answers late is ignored. After that, the cards, or `ProofRequest.NoCredentialsToChoose`, which is also announced to screen readers. The picker doesn't close itself.
+
+| Case                                                                       | What the picker shows                                                                                |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| The lookup fails, or a waiting request's lookup answers with nothing       | The cards of an earlier lookup, which can still be chosen. Without any, the message.                 |
+| The request is not `request-received`, or is not in the loaded record list | The message, and no cards. If the record comes back to `request-received`, the cards can return too. |
+| The lookup holds none of the alternatives                                  | The message.                                                                                         |
 
 The picker has no cancel control. Backing out is navigation, so the app answers `cancelled`.
 
@@ -250,9 +258,7 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **[#128](https://github.com/fullboar/bifold-wallet/issues/128):** after a cancel or a decline fails, the proof request doesn't fire `onEndedElsewhere` if the verifier then ends the request, unless a new `request-received` record arrives first.
 - **[#134](https://github.com/fullboar/bifold-wallet/issues/134):** while a workflow runs after "ready", Cancel can be pressed again and a timeout can follow it. After `onConnected` or `onCancelled`, a workflow that starts brings the loading view back, with its Cancel and timer.
 - **[#135](https://github.com/fullboar/bifold-wallet/issues/135):** the `Connection` wrapper misses a workflow that started before it opened. The logic takes the flag, so a wallet that passes its own doesn't.
-- **[#147](https://github.com/fullboar/bifold-wallet/issues/147):** in the picker, a lookup that fails or finds the request no longer waiting, and a record that goes missing, leave the loading view up until a later lookup succeeds. Cards from an earlier lookup stay and can still be chosen.
 - **A failed first read of a record list** (what [#116](https://github.com/fullboar/bifold-wallet/issues/116) left): the provider logs it, and its list stays empty and loading until the agent changes again or the provider remounts. With an empty list, the hooks that read by id find nothing. The offer shows its loading animation and reports nothing, and the credential accept view keeps waiting: `onFailed` for `load` never fires, because the list never finishes loading. The proof request and its accept view throw as in #43. With the connection list stuck, the offer's contact name falls back to the bundle's issuer name or the connection id, and its connection alert never shows. The proof view's header then names the invitation's label or "a contact", and its connection alert never shows either.
-- **The picker's credential lookup** isn't cancelled when a newer one starts, so an older one that finishes last replaces the newer cards.
 - **The offer's goal code lookup** isn't cancelled when a newer one starts, so an older one that finishes last overwrites it.
 - **[#124](https://github.com/fullboar/bifold-wallet/issues/124):** the offer still writes its values to the shared record, through a service its wrapper supplies.
 

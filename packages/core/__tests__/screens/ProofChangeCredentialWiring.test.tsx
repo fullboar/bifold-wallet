@@ -1,4 +1,4 @@
-import { useAgent, useCredentials, useProofById } from '@bifold/react-hooks'
+import { useAgent, useCredentials, useProofById, useProofs } from '@bifold/react-hooks'
 import { DidCommProofExchangeRecord, DidCommProofState } from '@credo-ts/didcomm'
 import { fireEvent, render, RenderAPI } from '@testing-library/react-native'
 import React from 'react'
@@ -94,6 +94,13 @@ describe('what the credential picker is wired to', () => {
     expect(tree.queryByText('ProofRequest.MultipleCredentials')).not.toBeNull()
   }
 
+  const expectNothingToChoose = (tree: RenderAPI) => {
+    expect(tree.queryByTestId(testIdWithKey('RecordLoading'))).toBeNull()
+    expect(tree.queryByText('ProofRequest.MultipleCredentials')).toBeNull()
+    expect(tree.queryByText('ProofRequest.NoCredentialsToChoose')).not.toBeNull()
+    expect(listed(tree)).toEqual([])
+  }
+
   const expectAsked = (times: number) => {
     expect(getFormatData).toHaveBeenCalledTimes(times)
     expect(getCredentialsForRequest).toHaveBeenCalledTimes(2 * times)
@@ -129,6 +136,7 @@ describe('what the credential picker is wired to', () => {
     }
 
     jest.mocked(useProofById).mockImplementation(() => record!)
+    jest.mocked(useProofs).mockReturnValue({ records: [], loading: false } as never)
     jest.mocked(useCredentials).mockImplementation(() => wallet as never)
     getFormatData.mockReset().mockResolvedValue(paintFormatData() as never)
     getCredentialsForRequest.mockReset().mockImplementation(async () => credentialsAnswer() as never)
@@ -245,8 +253,7 @@ describe('what the credential picker is wired to', () => {
     expect(listed(tree)).toEqual(['paint-new', 'paint-old'])
   })
 
-  // Pins #147.
-  test('a read that fails emits one 1043 and leaves loading on', async () => {
+  test('a read that fails emits one 1043, ends loading and says there is nothing to choose', async () => {
     const held = deferred<never>()
     getFormatData.mockReturnValue(held.promise)
     const tree = await mount()
@@ -258,8 +265,7 @@ describe('what the credential picker is wired to', () => {
 
     const expectFailed = () => {
       expect(errors.errors).toEqual([expect.objectContaining({ code: 1043, message: 'the store is closed' })])
-      expectLoading(tree)
-      expect(listed(tree)).toEqual([])
+      expectNothingToChoose(tree)
       expectNothingDone()
     }
     expectFailed()
@@ -267,7 +273,7 @@ describe('what the credential picker is wired to', () => {
     expectFailed()
   })
 
-  test('a refresh that fails keeps the cards under loading, until a later one succeeds', async () => {
+  test('a refresh that fails ends loading and keeps the cards, which still answer', async () => {
     const tree = await mount()
     expectLoaded(tree)
     const held = deferred<never>()
@@ -280,10 +286,9 @@ describe('what the credential picker is wired to', () => {
     held.reject(new Error('the store is closed'))
     await settle()
 
-    // Pins #147.
     const expectFailed = () => {
       expect(errors.errors).toEqual([expect.objectContaining({ code: 1043, message: 'the store is closed' })])
-      expectLoading(tree)
+      expectLoaded(tree)
       expect(listed(tree)).toEqual(['paint-new', 'paint-old'])
     }
     expectFailed()
@@ -299,11 +304,14 @@ describe('what the credential picker is wired to', () => {
     expect(getFormatData).toHaveBeenCalledTimes(3)
     expect(errors.errors).toHaveLength(1)
     expectNothingDone()
+
+    choose(tree, 'paint-old')
+
+    expect(calls).toEqual([['onCredChange', 'paint-old'], ['goBack']])
   })
 
-  // Pins #147.
   test.each([DidCommProofState.PresentationSent, DidCommProofState.Done, DidCommProofState.Declined])(
-    'a request in %s asks the agent nothing and leaves loading on',
+    'a request in %s asks the agent nothing and says there is nothing to choose',
     async (state) => {
       record = proofRecord(state)
 
@@ -311,32 +319,33 @@ describe('what the credential picker is wired to', () => {
       await waitForLateCalls()
 
       expectAsked(0)
-      expectLoading(tree)
-      expect(listed(tree)).toEqual([])
+      expectNothingToChoose(tree)
       expect(errors.errors).toEqual([])
     }
   )
 
-  // Pins #147.
   test.each([
     { change: 'ends', next: () => proofRecord(DidCommProofState.Declined) },
     { change: 'goes missing', next: () => undefined },
-  ])('a record that $change brings loading back for good, and the cards still answer', async ({ next }) => {
+  ])('a record that $change takes the cards away, until it is back', async ({ next }) => {
     const tree = await mount()
     expectLoaded(tree)
 
     record = next()
     await rerender(tree)
 
-    expectLoading(tree)
+    expectNothingToChoose(tree)
     await waitForLateCalls()
-    expectLoading(tree)
-    expect(listed(tree)).toEqual(['paint-new', 'paint-old'])
+    expectNothingToChoose(tree)
     expectAsked(1)
+    expectNothingDone()
 
-    choose(tree, 'paint-old')
+    record = proofRecord()
+    await rerender(tree)
 
-    expect(calls).toEqual([['onCredChange', 'paint-old'], ['goBack']])
+    expectLoaded(tree)
+    expect(listed(tree)).toEqual(['paint-new', 'paint-old'])
+    expectAsked(2)
     expect(errors.errors).toEqual([])
   })
 
@@ -371,22 +380,20 @@ describe('what the credential picker is wired to', () => {
     expectAsked(1)
   })
 
-  test('alternatives that the lookup did not return leave a loaded list with no cards', async () => {
+  test('alternatives that the lookup did not return say there is nothing to choose', async () => {
     const tree = await mount()
 
     params = { ...params, altCredentials: ['elsewhere'] }
     await rerender(tree)
     await waitForLateCalls()
 
-    expectLoaded(tree)
-    expect(listed(tree)).toEqual([])
+    expectNothingToChoose(tree)
     expectAsked(1)
     expect(errors.errors).toEqual([])
     expectNothingDone()
   })
 
-  // Pins today's picker: nothing cancels an older lookup.
-  test('an older lookup that finishes last replaces the newer one', async () => {
+  test('an older lookup that finishes last does not replace the newer one', async () => {
     const older = deferred<Answer>()
     getCredentialsForRequest.mockReturnValue(older.promise as never)
     const tree = await mount()
@@ -402,7 +409,8 @@ describe('what the credential picker is wired to', () => {
     older.resolve(credentialsAnswer())
     await settle()
 
-    expect(listed(tree)).toEqual(['paint-new', 'paint-old'])
+    expectLoaded(tree)
+    expect(listed(tree)).toEqual(['paint-old'])
   })
 
   test.each([

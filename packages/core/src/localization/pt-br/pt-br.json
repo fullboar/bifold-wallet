@@ -697,6 +697,7 @@
     "DeclineThisProof?": "Recusar esta Requisição de Prova?",
     "AcceptingProof": "Aceitando Prova",
     "MultipleCredentials": "Você tem múltiplas credenciais para escolher:",
+    "NoCredentialsToChoose": "Não há credenciais para escolher no momento.",
     "AvailableCards": "Available cards (PT-BR)",
     "SuccessfullyAcceptedProof": "Prova Aceita com Sucesso",
     "SensitiveInformation": "Esta requisição está solicitando informações sensíveis.",
