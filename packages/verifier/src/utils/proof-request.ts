@@ -64,7 +64,9 @@ export const buildProofRequestDataForTemplate = (
           requestedPredicates[`referent_${index}`] = {
             name: requestedPredicate.name,
             p_value:
-              requestedPredicate.parameterizable && customValue ? customValue : requestedPredicate.predicateValue,
+              requestedPredicate.parameterizable && (customValue || customValue === 0)
+                ? customValue
+                : requestedPredicate.predicateValue,
             p_type: requestedPredicate.predicateType,
             non_revoked: requestedPredicate.nonRevoked,
             restrictions: requestedPredicate.restrictions,
