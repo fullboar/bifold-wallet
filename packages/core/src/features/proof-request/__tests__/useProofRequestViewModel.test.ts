@@ -60,6 +60,19 @@ const press: Record<Operation, (model: ProofRequestViewModel) => Promise<void>> 
   cancel: (model) => model.handleCancel(),
 }
 
+type Call = 'getRequestFormatData' | 'acceptRequest' | 'findConnection' | 'sendProblemReport' | 'declineRequest'
+
+const callsOf: Record<Operation, Call[]> = {
+  share: ['getRequestFormatData', 'acceptRequest'],
+  decline: ['findConnection', 'sendProblemReport', 'declineRequest'],
+  cancel: ['sendProblemReport', 'declineRequest'],
+}
+
+const answers: Partial<Record<Call, unknown>> = {
+  getRequestFormatData: { request: { anoncreds: {} } },
+  findConnection: connectionRecord(),
+}
+
 describe('useProofRequestViewModel', () => {
   let logger: MockLogger
   let proofId: string
@@ -186,6 +199,20 @@ describe('useProofRequestViewModel', () => {
     )
 
   const result = { proofId: 'proof-id', connectionId: 'connection-id', contactName: 'Library Desk' }
+
+  const reportOf: Record<Operation, object> = {
+    share: { ...result, format: 'anoncreds' },
+    decline: result,
+    cancel: result,
+  }
+
+  // Each call in `made` once, for the request that was pressed, and the operation's other calls not at all.
+  const expectCallsFor = (operation: Operation, made: Call[]) => {
+    for (const name of callsOf[operation]) {
+      const id = name === 'findConnection' ? 'connection-id' : 'proof-id'
+      expect(services[name].mock.calls.map(([first]) => first)).toEqual(made.includes(name) ? [id] : [])
+    }
+  }
 
   // Puts another request, with new callbacks, where the pressed one was.
   const showAnotherRequest = async (hook: Hook) => {
@@ -942,18 +969,7 @@ describe('useProofRequestViewModel', () => {
       expect(services.deleteConnection).not.toHaveBeenCalled()
     })
 
-    type Call = 'getRequestFormatData' | 'acceptRequest' | 'findConnection' | 'sendProblemReport' | 'declineRequest'
-    const calls: Call[] = (
-      {
-        share: ['getRequestFormatData', 'acceptRequest'],
-        decline: ['findConnection', 'sendProblemReport', 'declineRequest'],
-        cancel: ['sendProblemReport', 'declineRequest'],
-      } as const
-    )[operation].slice()
-    const answers: Partial<Record<Call, unknown>> = {
-      getRequestFormatData: { request: { anoncreds: {} } },
-      findConnection: connectionRecord(),
-    }
+    const calls = callsOf[operation]
 
     // Holds one call of the press, and puts another request on the screen while it waits.
     const pressAndReplaceDuring = async (call: Call) => {
@@ -963,13 +979,6 @@ describe('useProofRequestViewModel', () => {
       const pending = await start(hook, press[operation])
 
       return { held, pending, pressedWith: await showAnotherRequest(hook) }
-    }
-
-    const expectCallsFor = (made: Call[]) => {
-      for (const name of calls) {
-        const id = name === 'findConnection' ? 'connection-id' : 'proof-id'
-        expect(services[name].mock.calls.map(([first]) => first)).toEqual(made.includes(name) ? [id] : [])
-      }
     }
 
     const expectNothingFromTheNewCallbacks = () => {
@@ -984,10 +993,9 @@ describe('useProofRequestViewModel', () => {
       held.resolve(answers[call])
       await pending.settled()
 
-      expectCallsFor(calls)
+      expectCallsFor(operation, calls)
       const report = { share: 'onShared', decline: 'onDeclined', cancel: 'onCancelled' } as const
-      const expected = { share: { ...result, format: 'anoncreds' }, decline: result, cancel: result }
-      expect(pressedWith[report[operation]].mock.calls).toEqual([[expected[operation]]])
+      expect(pressedWith[report[operation]].mock.calls).toEqual([[reportOf[operation]]])
       expect(pressedWith.onFailed).not.toHaveBeenCalled()
       expectNothingFromTheNewCallbacks()
     })
@@ -998,7 +1006,7 @@ describe('useProofRequestViewModel', () => {
       held.reject(new Error('no route'))
       await pending.settled()
 
-      expectCallsFor(calls.slice(0, calls.indexOf(call) + 1))
+      expectCallsFor(operation, calls.slice(0, calls.indexOf(call) + 1))
       expect(pressedWith.onFailed.mock.calls).toEqual([[{ operation, error: expect.any(BifoldError) }]])
       expectNothingFromTheNewCallbacks()
     })
@@ -1414,16 +1422,6 @@ describe('useProofRequestViewModel', () => {
     const outcome = (operation: Operation) =>
       ({ share: callbacks.onShared, decline: callbacks.onDeclined, cancel: callbacks.onCancelled })[operation]
     const ownCode = { share: 'share 1027', decline: 'decline 1028', cancel: 'cancel 1028' }
-    type Call = 'getRequestFormatData' | 'acceptRequest' | 'findConnection' | 'sendProblemReport' | 'declineRequest'
-    const callsOf: Record<Operation, Call[]> = {
-      share: ['getRequestFormatData', 'acceptRequest'],
-      decline: ['findConnection', 'sendProblemReport', 'declineRequest'],
-      cancel: ['sendProblemReport', 'declineRequest'],
-    }
-    const answers: Partial<Record<Call, unknown>> = {
-      getRequestFormatData: { request: { anoncreds: {} } },
-      findConnection: connectionRecord(),
-    }
 
     test('is reported once as a failed load, once the proof list has loaded', async () => {
       proof = undefined
@@ -1513,7 +1511,8 @@ describe('useProofRequestViewModel', () => {
         await pending.settled()
         await rerender(hook)
 
-        expect(outcome(operation)).toHaveBeenCalledTimes(1)
+        expectCallsFor(operation, callsOf[operation])
+        expect(outcome(operation).mock.calls).toEqual([[reportOf[operation]]])
         expect(callbacks.onFailed).not.toHaveBeenCalled()
       })
 
@@ -1527,6 +1526,17 @@ describe('useProofRequestViewModel', () => {
 
         expect(codes()).toEqual([ownCode[operation], 'load 1034'])
         expect(outcome(operation)).not.toHaveBeenCalled()
+      })
+
+      test('is not reported when the record goes after it succeeded', async () => {
+        const hook = await mount()
+        await run(hook, press[operation])
+        expect(outcome(operation)).toHaveBeenCalledTimes(1)
+
+        await recordGoes(hook)
+        await rerender(hook)
+
+        expect(callbacks.onFailed).not.toHaveBeenCalled()
       })
 
       test('is not reported when it fails after the feature is removed', async () => {
