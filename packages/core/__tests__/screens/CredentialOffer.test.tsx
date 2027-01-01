@@ -193,6 +193,7 @@ describe('CredentialOffer Screen', () => {
     acceptOffer.mockRejectedValueOnce(new Error('accept failed'))
     const tree = await renderOffer()
     await press(tree, 'AcceptCredentialOffer')
+    expect(shown(tree, 'CredentialOnTheWay')).toBe(false)
 
     await press(tree, 'DeclineCredentialOffer')
     await press(tree, 'ConfirmDeclineButton')
