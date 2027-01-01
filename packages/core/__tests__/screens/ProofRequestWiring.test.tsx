@@ -728,7 +728,6 @@ describe('what the proof request screen is wired to', () => {
         identifiers: { credentialDefinitionId: library.credentialDefinitionId, schemaId: library.schemaId },
       },
     ]
-    // One lookup asks twice: with and without the revocation filter.
     expect(getCredentialsForRequest).toHaveBeenCalledTimes(2)
     expect(sensitiveChecks()).toEqual([check])
 
@@ -937,7 +936,6 @@ describe('what the proof request screen is wired to', () => {
       await settle()
     }
 
-    /** Presses "Change credential" and returns the setter the picker route was given. */
     const askPicker = async (tree: RenderAPI): Promise<(credentialId: string) => void> => {
       await press(tree, 'ChangeCredential')
       return lodash.last(jest.mocked(propParentNavigate()).mock.calls as any[])[1].params.onCredChange

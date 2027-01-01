@@ -199,7 +199,6 @@ const useCredentialProvisioningLoading = (): boolean => {
   return credentialProvisioningLoading
 }
 
-// True while attestation or just-in-time provisioning is running.
 const useWorkflowInProgress = (): boolean => {
   const attestationLoading = useAttestationLoading()
   const credentialProvisioningLoading = useCredentialProvisioningLoading()
@@ -304,7 +303,6 @@ const useWaysOut = (goHome: () => void) => {
   return { onDone, onLeft, noteCancelEnded }
 }
 
-// What the screen does with each outcome: history, the error event and where it goes.
 const useProofRequestOutcomes = (navigation: ProofRequestProps['navigation'], proofId: string) => {
   const [historyEventsLogger] = useServices([TOKENS.HISTORY_EVENTS_LOGGER])
   const logHistoryRecord = useLogHistoryRecord(proofId)

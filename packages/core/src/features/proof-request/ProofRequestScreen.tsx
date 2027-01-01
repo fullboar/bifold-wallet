@@ -259,7 +259,6 @@ const RequestCard: React.FC<{ card: ProofRequestCard }> = ({ card }) => {
 
   return (
     <View style={{ marginVertical: 10, marginHorizontal: 20 }}>
-      {/*  Use for new arch CredentialCardGen */}
       <CredentialCardGen
         credential={item.credExchangeRecord}
         credDefId={item.credDefId}
@@ -375,7 +374,6 @@ const ProofRequestScreen: React.FC<ProofRequestScreenProps> = ({
       <ScrollView>
         <View style={styles.pageContent}>
           <RequestHeader viewModel={viewModel} workflowInProgress={args.workflowInProgress} />
-          {/* This list will render if any credentials in a proof request are not in the users wallet */}
           <CredentialList
             header={listHeading(t('ProofRequest.MissingCredentials'))}
             cards={missingCards}
