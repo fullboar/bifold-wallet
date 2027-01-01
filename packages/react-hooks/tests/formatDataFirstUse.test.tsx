@@ -291,7 +291,7 @@ describe.each(cases)('$name, read on first use', ({ Provider, api, useData, useD
       expect(fake.reads).toHaveLength(1)
     })
 
-    it('renders a hook user no more often for knowing it is there', () => {
+    it('resets only once for a hook used from the first render', () => {
       mountProvider(Provider, undefined, <List />)
 
       // The first render and the one after the provider's reset.

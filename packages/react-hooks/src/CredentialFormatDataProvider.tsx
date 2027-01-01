@@ -107,11 +107,25 @@ export const useCredentialFormatDataById = (id: string): CredentialFormatData | 
   return formattedData.find((c) => c.id === id)
 }
 
+// The agent to read, which is none until a hook is used. That is never undone, so a component that
+// comes back, or a new agent, doesn't wait.
+const useAgentOnceUsed = (agent: BifoldAgent | undefined, setState: (state: FormattedDataState) => void) => {
+  const [inUse, setInUse] = useState(false)
+  const startReading = useCallback(() => setInUse(true), [])
+
+  // Apart from the read, so a first use without an agent doesn't reset again and re-render the users.
+  useEffect(() => {
+    if (!agent) setState({ formattedData: [], loading: true })
+  }, [agent, setState])
+
+  return { agent: inUse ? agent : undefined, startReading }
+}
+
 interface Props {
   agent: BifoldAgent | undefined
 }
 
-const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent, children }) => {
+const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agent: providedAgent, children }) => {
   const [state, setState] = useState<{
     formattedData: Array<CredentialFormatData>
     loading: boolean
@@ -120,18 +134,10 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
     loading: true,
   })
 
-  // Set by the hooks and never cleared, so a component that comes back, or a new agent, doesn't wait.
-  const [inUse, setInUse] = useState(false)
-  const startReading = useCallback(() => setInUse(true), [])
-  // False without an agent, so a hook alone doesn't repeat the reset below and re-render its users.
-  const reading = inUse && agent !== undefined
+  const { agent, startReading } = useAgentOnceUsed(providedAgent, setState)
 
   useEffect(() => {
-    if (!agent) {
-      setState({ formattedData: [], loading: true })
-      return
-    }
-    if (!reading) return
+    if (!agent) return
 
     let active = true
     const changes = bufferUntilLoaded(setState)
@@ -176,7 +182,7 @@ const CredentialFormatDataProvider: React.FC<PropsWithChildren<Props>> = ({ agen
       credentialUpdate$.unsubscribe()
       credentialRemove$.unsubscribe()
     }
-  }, [agent, reading])
+  }, [agent])
 
   return (
     <StartReadingContext.Provider value={startReading}>
