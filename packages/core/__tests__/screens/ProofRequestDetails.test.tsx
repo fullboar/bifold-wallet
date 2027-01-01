@@ -223,7 +223,7 @@ describe('ProofRequestDetails Screen with editable conditions', () => {
     useTemplateReturns(template)
   })
 
-  const useTemplateReturns = (next: object) => {
+  const useTemplateReturns = (next: object | undefined) => {
     // @ts-expect-error useTemplate is a mock here, which does have this method
     useTemplate.mockImplementation(() => next)
   }
@@ -606,6 +606,17 @@ describe('ProofRequestDetails Screen with editable conditions', () => {
 
     expect(tree.queryByText(alertTitle)).toBeNull()
     expect(sentValues()).toEqual(expect.objectContaining({ age: 21 }))
+  })
+
+  test('A box is warned about when the template arrives after the screen has opened', async () => {
+    useTemplateReturns(undefined)
+    const tree = await open(connectionId)
+    useTemplateReturns(template)
+    tree.rerender(<BasicAppContext>{screen(connectionId)}</BasicAppContext>)
+    await settle()
+    await enter(tree, 0, 'abc')
+
+    expectAlert(tree, 'Age')
   })
 
   test('Tapping an untouched box whose default cannot be typed gives no alert', async () => {
