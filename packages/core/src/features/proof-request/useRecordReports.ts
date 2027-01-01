@@ -112,7 +112,7 @@ export const useEndedElsewhereReport = ({
     if (state !== DidCommProofState.Declined && state !== DidCommProofState.Abandoned) {
       return
     }
-    // A decline or cancel that fails releases its hold, and the mark counts only while the hold is taken.
+    // A decline or cancel that fails leaves the mark set, but releases its hold.
     const isOwnExit = isLocalExit.current && isReportHeld
     if (isOwnExit || reportedIds.current.has(proofId)) {
       return
