@@ -16,10 +16,7 @@ export interface CredentialOfferAcceptProps {
   confirmationOnly?: boolean
 }
 
-/**
- * Today's navigation for the accept view: Done to the credential list, "Back to home" to Home, through the hook's parent.
- * Only for the old-screen wrappers in this folder. Goes when they do.
- */
+/** The accept view's navigation, only for the old-screen wrappers in this folder. Goes when they do. */
 export const useCredentialOfferAcceptNavigation = (): CredentialOfferAcceptActions => {
   const navigation = useNavigation()
 
