@@ -209,15 +209,14 @@ describe('useProofRequestViewModel', () => {
       ['declined then abandoned', [Declined, Abandoned]],
       ['declined again after waiting for an answer', [Declined, RequestReceived, Declined]],
     ])('reports the end at most once: %s', async (_, states) => {
+      const report = callbacks.onEndedElsewhere
       const hook = await mount()
 
       for (const state of states) {
         await moveTo(hook, state)
       }
-      callbacks.onEndedElsewhere = jest.fn()
-      await rerender(hook)
 
-      expect(callbacks.onEndedElsewhere).not.toHaveBeenCalled()
+      expect(report).toHaveBeenCalledTimes(1)
     })
 
     test('reports the end once when the callback is new on every render', async () => {
