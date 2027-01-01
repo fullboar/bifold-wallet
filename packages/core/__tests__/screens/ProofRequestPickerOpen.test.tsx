@@ -2,7 +2,7 @@ import { useAgent, useConnectionById, useCredentials, useProofById } from '@bifo
 import { DidCommProofExchangeRecord, DidCommProofState } from '@credo-ts/didcomm'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { createNavigationContainerRef, NavigationContainer, ParamListBase } from '@react-navigation/native'
-import { createStackNavigator, StackScreenProps } from '@react-navigation/stack'
+import { CardStyleInterpolators, createStackNavigator, StackScreenProps } from '@react-navigation/stack'
 import { act, fireEvent, render, RenderAPI, within } from '@testing-library/react-native'
 import React, { useSyncExternalStore } from 'react'
 import { View } from 'react-native'
@@ -86,9 +86,10 @@ const TabStack = () => (
   </Tab.Navigator>
 )
 
-// Production presents this as a modal, which here keeps the test process from exiting.
 const ConnectionStack = () => (
-  <Delivery.Navigator>
+  <Delivery.Navigator
+    screenOptions={{ presentation: 'modal', cardStyleInterpolator: CardStyleInterpolators.forVerticalIOS }}
+  >
     <Delivery.Screen name={Screens.Connection} component={ProofRoute} />
   </Delivery.Navigator>
 )
@@ -106,7 +107,15 @@ const MainStack = () => {
   return store.authentication.didAuthenticate ? (
     <Root.Navigator screenOptions={{ headerShown: false }}>
       <Root.Screen name={Stacks.TabStack} component={TabStack} />
-      <Root.Screen name={Stacks.ConnectionStack} component={ConnectionStack} />
+      <Root.Screen
+        name={Stacks.ConnectionStack}
+        component={ConnectionStack}
+        options={{
+          gestureEnabled: false,
+          cardStyleInterpolator: CardStyleInterpolators.forVerticalIOS,
+          presentation: 'modal',
+        }}
+      />
       <Root.Screen name={Stacks.ProofRequestsStack} component={ProofRequestsStack} />
     </Root.Navigator>
   ) : null
@@ -189,6 +198,10 @@ describe('the proof request with the credential picker open', () => {
           .filter((child) => typeof child !== 'object')
           .join('')
       )
+
+  // What a screen reader is told about each card of the picker, in order.
+  const selectedStates = (tree: RenderAPI) =>
+    tree.getAllByTestId(/\/select:/).map((card) => within(card).getByRole('button').props.accessibilityState.selected)
 
   const where = () => navigation.getRootState().routes.map((route) => route.name)
 
@@ -287,6 +300,17 @@ describe('the proof request with the credential picker open', () => {
     expectShared('paint-old')
   })
 
+  test('a reopened picker marks the choice as selected', async () => {
+    const tree = await mount()
+    await openPicker(tree)
+    expect(selectedStates(tree)).toEqual([true, false])
+    await tapOldPaint(tree)
+
+    await openPicker(tree)
+
+    expect(selectedStates(tree)).toEqual([false, true])
+  })
+
   test('backing out changes nothing, and a later reply from that picker is ignored', async () => {
     const tree = await mount()
     const before = shown(tree)
@@ -340,7 +364,7 @@ describe('the proof request with the credential picker open', () => {
     expectNothingSent()
   })
 
-  // Pins today's behaviour: the second tap's "go back" takes the proof request away.
+  // Pins #175: the second tap's "go back" takes the proof request away.
   test('a second tap before the first is drawn leaves the proof request for Home', async () => {
     const tree = await mount()
     const before = shown(tree)
