@@ -1231,6 +1231,8 @@ describe('useProofRequestViewModel', () => {
         },
       ],
       ['the exchange has ended', (hook) => moveTo(hook, Abandoned)],
+      ['the request is presentation-sent', (hook) => moveTo(hook, PresentationSent)],
+      ['the request is done', (hook) => moveTo(hook, Done)],
     ]
 
     test.each(overtaken)('ignores a reply once %s', async (_, overtake) => {
@@ -1241,6 +1243,59 @@ describe('useProofRequestViewModel', () => {
       await answer()
 
       expect(heldIds(hook)).toEqual(['paint-new', 'library'])
+      expect(logger.warn).not.toHaveBeenCalled()
+    })
+
+    test.each([
+      ['paint-old', Done],
+      ['library', Done],
+      ['paint-old', Declined],
+      ['paint-old', Abandoned],
+    ])('ignores a reply of %s to a question asked after the request is %s', async (credentialId, state) => {
+      const hook = await mount()
+      await moveTo(hook, state)
+      act(() => ask(hook.result.current))
+      expect(callbacks.onChooseCredential).toHaveBeenCalledTimes(1)
+
+      reply.resolve({ status: 'chosen', credentialId })
+      await settle()
+
+      expect(heldIds(hook)).toEqual(['paint-new', 'library'])
+      expect(logger.warn).not.toHaveBeenCalled()
+    })
+
+    test('keeps a reply that comes while the record is missing, and shows it when the record is back', async () => {
+      const hook = await mount()
+      act(() => ask(hook.result.current))
+      proof = undefined
+      await rerender(hook)
+
+      await answer()
+      proof = proofRecord()
+      await rerender(hook)
+
+      expect(heldIds(hook)).toEqual(['paint-old', 'library'])
+    })
+
+    test('ignores a reply to a question that the end of the exchange closed', async () => {
+      const hook = await mount()
+      act(() => ask(hook.result.current))
+      await moveTo(hook, Abandoned)
+      await moveTo(hook, RequestReceived)
+
+      await answer()
+
+      expect(heldIds(hook)).toEqual(['paint-new', 'library'])
+    })
+
+    test('ignores a rejection of a question that the end of the exchange closed', async () => {
+      const hook = await mount()
+      act(() => ask(hook.result.current))
+      await moveTo(hook, Abandoned)
+
+      reply.reject(new Error(marker))
+      await settle()
+
       expect(logger.warn).not.toHaveBeenCalled()
     })
 

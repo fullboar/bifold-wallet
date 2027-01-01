@@ -1,6 +1,6 @@
 import { useCredentials } from '@bifold/react-hooks'
-import { DidCommCredentialExchangeRecord, DidCommProofExchangeRecord } from '@credo-ts/didcomm'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { DidCommProofExchangeRecord, DidCommProofState } from '@credo-ts/didcomm'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../../container-api'
@@ -19,10 +19,9 @@ import { CredentialDataForProof, ProofCredentialItems } from '../../types/proof-
 import { evaluatePredicates } from '../../utils/helpers'
 import { errorName, toBifoldError } from '../failure'
 
+import { LookupResult, startLookup } from './startLookup'
 import { AskQuestion } from './useOpenQuestion'
 import type { ProofRequestCard, ProofRequestOutcomeActions, ProofRequestServices } from './useProofRequestViewModel'
-
-type LookupResult = { isFailed: false; value: CredentialDataForProof | undefined } | { isFailed: true; thrown: unknown }
 
 type ShownResult = { data: CredentialDataForProof; selectedIds: string[] }
 
@@ -33,23 +32,6 @@ const NOTHING_SHOWN = {
   missingCredentials: [] as ProofCredentialItems[],
   hasRevocationOffense: false,
   descriptorMetadata: undefined,
-}
-
-// The rejection is handled here, where the promise is made: a render that React throws away never runs the effect.
-const startLookup = (
-  getCredentialsForRequest: ProofRequestServices['getCredentialsForRequest'],
-  proof: DidCommProofExchangeRecord,
-  walletCredentials: DidCommCredentialExchangeRecord[]
-): Promise<LookupResult> => {
-  const failed = (thrown: unknown): LookupResult => ({ isFailed: true, thrown })
-  try {
-    return getCredentialsForRequest(proof, walletCredentials).then(
-      (value): LookupResult => ({ isFailed: false, value }),
-      failed
-    )
-  } catch (thrown) {
-    return Promise.resolve(failed(thrown))
-  }
 }
 
 const deriveShown = (shown: ShownResult | undefined) => {
@@ -142,6 +124,30 @@ const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onF
   return { isLoading, shown }
 }
 
+// A finished request's choice can't be shown or shared, so a reply is dropped. A missing record may come back.
+const useSelection = (proof: DidCommProofExchangeRecord | undefined) => {
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  // Read through a ref: a reply arrives after the render that asked. Set in a layout effect, because a
+  // reply can land between the commit and a passive effect, and would read the old record.
+  const proofRef = useRef(proof)
+  useLayoutEffect(() => {
+    proofRef.current = proof
+  }, [proof])
+
+  const unlessFinished = useCallback(
+    <Value>(handle: (value: Value) => void) =>
+      (value: Value) => {
+        const record = proofRef.current
+        if (!record || record.state === DidCommProofState.RequestReceived) {
+          handle(value)
+        }
+      },
+    []
+  )
+
+  return { selectedIds, setSelectedIds, unlessFinished }
+}
+
 type UseCredentialsForRequestArgs = {
   proofId: string
   proof: DidCommProofExchangeRecord | undefined
@@ -160,7 +166,7 @@ export const useCredentialsForRequest = ({
   askQuestion,
 }: UseCredentialsForRequestArgs) => {
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const { selectedIds, setSelectedIds, unlessFinished } = useSelection(proof)
   const { isLoading, shown } = useCredentialLookup({ proof, selectedIds, getCredentialsForRequest, onFailed })
   const current = useMemo(() => deriveShown(shown), [shown])
 
@@ -175,7 +181,7 @@ export const useCredentialsForRequest = ({
 
       askQuestion(
         () => onChooseCredential({ proofId, selectedCredentialId, alternativeCredentialIds }),
-        (reply) => {
+        unlessFinished((reply) => {
           if (reply.status !== 'chosen') {
             return
           }
@@ -185,11 +191,11 @@ export const useCredentialsForRequest = ({
           }
           const others = selectionWhenAsked.filter((id) => !alternativeCredentialIds.includes(id))
           setSelectedIds([reply.credentialId, ...others])
-        },
+        }),
         (thrown) => logger.warn('[ProofRequest] Ignored a failed credential choice', { errorName: errorName(thrown) })
       )
     },
-    [onChooseCredential, selectedIds, current, askQuestion, proofId, logger]
+    [onChooseCredential, selectedIds, setSelectedIds, current, askQuestion, proofId, logger, unlessFinished]
   )
 
   const { missingCards, heldCards } = useMemo(() => {
