@@ -526,23 +526,91 @@ describe('what the proof request screen is wired to', () => {
     expect(tree.getByText('shelf-nine')).toBeTruthy()
   })
 
-  // Pins #71.
-  test.each([
+  const attestationFailures = [
     AttestationEventTypes.FailedHandleOffer,
     AttestationEventTypes.FailedHandleProof,
     AttestationEventTypes.FailedRequestCredential,
-  ])('%s emits its error once and leaves the cards hidden', async (failed) => {
-    const failure = new BifoldError('title', 'description', 'attestation failed', 2000)
+  ]
+  const attestationFailure = new BifoldError('title', 'description', 'attestation failed', 2000)
+
+  test.each(attestationFailures)('%s emits its error once and brings the request back to share', async (failed) => {
     const tree = await mount()
     await emit(AttestationEventTypes.Started)
 
-    await emit(failed, failure)
+    expect(has(tree, 'ProofRequestLoading')).toBe(true)
+
+    await emit(failed, attestationFailure)
 
     expect(errors.errors).toHaveLength(1)
-    expect(errors.errors[0]).toBe(failure)
-    expect(has(tree, 'ProofRequestLoading')).toBe(true)
-    expect(tree.queryByText('shelf-nine')).toBeNull()
+    expect(errors.errors[0]).toBe(attestationFailure)
+    expect(has(tree, 'ProofRequestLoading')).toBe(false)
+    expect(tree.getByText('shelf-nine')).toBeTruthy()
+
+    await press(tree, 'Share')
+
+    expect(acceptRequest.mock.calls).toEqual([[expect.objectContaining({ proofExchangeRecordId: proofId })]])
+
+    tree.unmount()
+    await emit(failed, attestationFailure)
+
+    expect(errors.errors).toHaveLength(1)
   })
+
+  test('after an attestation failure a missing credential still blocks Share', async () => {
+    holding([])
+    request(unanswerable)
+    const tree = await mount()
+    await emit(AttestationEventTypes.Started)
+
+    expect(has(tree, 'ProofRequestLoading')).toBe(true)
+
+    await emit(AttestationEventTypes.FailedHandleProof, attestationFailure)
+
+    expect(errors.errors).toEqual([attestationFailure])
+    expect(has(tree, 'ProofRequestLoading')).toBe(false)
+    expect(tree.getByText('Not available in your wallet')).toBeTruthy()
+    expect(has(tree, 'Cancel')).toBe(true)
+    expect(has(tree, 'Share')).toBe(false)
+  })
+
+  test('after an attestation failure the request can be declined, and a new start hides it again', async () => {
+    const tree = await mount()
+    await emit(AttestationEventTypes.Started)
+    await emit(AttestationEventTypes.FailedHandleProof, attestationFailure)
+    await emit(AttestationEventTypes.Completed)
+
+    expect(has(tree, 'ProofRequestLoading')).toBe(false)
+
+    await confirmDecline(tree)
+
+    expect(declineRequest.mock.calls).toEqual([[{ proofExchangeRecordId: proofId }]])
+    expect(errors.errors).toEqual([attestationFailure])
+
+    await emit(AttestationEventTypes.Started)
+
+    expect(has(tree, 'ProofRequestLoading')).toBe(true)
+  })
+
+  test.each(attestationFailures)(
+    '%s leaves the cards hidden while credential provisioning is still running',
+    async (failed) => {
+      const tree = await mount()
+      await emit(AttestationEventTypes.Started)
+      await emit(CredentialProvisioningEventTypes.Started)
+
+      await emit(failed, attestationFailure)
+
+      expect(errors.errors).toHaveLength(1)
+      expect(errors.errors[0]).toBe(attestationFailure)
+      expect(has(tree, 'ProofRequestLoading')).toBe(true)
+      expect(tree.queryByText('shelf-nine')).toBeNull()
+
+      await emit(CredentialProvisioningEventTypes.Completed)
+
+      expect(has(tree, 'ProofRequestLoading')).toBe(false)
+      expect(tree.getByText('shelf-nine')).toBeTruthy()
+    }
+  )
 
   test.each([
     CredentialProvisioningEventTypes.FailedHandleOffer,

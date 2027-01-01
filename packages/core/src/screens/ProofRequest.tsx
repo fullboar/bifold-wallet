@@ -142,6 +142,7 @@ const useAttestationLoading = (): boolean => {
     }
 
     const handleFailedAttestation = (error: BifoldError) => {
+      setAttestationLoading(false)
       DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
     }
 
