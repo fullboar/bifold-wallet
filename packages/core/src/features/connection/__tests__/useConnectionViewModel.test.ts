@@ -313,6 +313,16 @@ describe('useConnectionViewModel', () => {
     })
   })
 
+  test.each([
+    ['CredentialRecord', VERIFY, 'onProofRequestReady', { proofId: 'matched' }],
+    ['ProofRecord', OFFER, 'onOfferReady', { credentialId: 'matched' }],
+  ])('with a connection, a %s on a listed thread still follows %s', async (type, goalCode, action, id) => {
+    findOutOfBandRecord.mockResolvedValue(invitation({ goalCode, threadIds: ['a-thread'] }))
+    await open({ notifications: list(item('matched', { type, threadId: 'a-thread' })) })
+
+    expect(reported()).toEqual([[action, { connectionId: connection.id, goalCode, ...id }]])
+  })
+
   test('uses a connection the hook has not listed yet', async () => {
     useListed()
     await open({ notifications: list(item('matched')) })
