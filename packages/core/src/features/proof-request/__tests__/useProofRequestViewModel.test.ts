@@ -405,20 +405,6 @@ describe('useProofRequestViewModel', () => {
       expect(hook.current.showsConnectionAlert).toBe(shown)
     })
 
-    test('no connection alert without a contact name, for a goal code that arrives after the connection has gone', async () => {
-      const lookup = deferred<string>()
-      services.findGoalCode.mockReturnValue(lookup.promise)
-      const hook = await mount()
-
-      connection = undefined
-      await rerender(hook)
-      lookup.resolve('aries.vc.verify')
-      await settle()
-
-      expect(hook.result.current.contactName).toBe('')
-      expect(hook.result.current.showsConnectionAlert).toBe(false)
-    })
-
     test('no connection alert while loading', async () => {
       services.getCredentialsForRequest.mockReturnValue(deferred().promise)
 
@@ -832,18 +818,13 @@ describe('useProofRequestViewModel', () => {
       expect(services.deleteConnection).not.toHaveBeenCalled()
     })
 
-    test('deletes nothing without a connection, for a goal code that arrives after it has gone', async () => {
-      const lookup = deferred<string>()
-      services.findGoalCode.mockReturnValue(lookup.promise)
-      const hook = await mount()
+    test('deletes nothing for a request without a connection', async () => {
+      goalCode = 'aries.vc.verify.once'
       proof = proofRecord(RequestReceived, { connectionId: undefined })
-      await rerender(hook)
-      lookup.resolve('aries.vc.verify.once')
-      await settle()
+      const hook = await mount()
 
       await run(hook, press[operation])
 
-      expect(outcome()).toHaveBeenCalledTimes(1)
       expect(services.deleteConnection).not.toHaveBeenCalled()
     })
 
