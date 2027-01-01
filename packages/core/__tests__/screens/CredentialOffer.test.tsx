@@ -299,7 +299,7 @@ describe('CredentialOffer Screen', () => {
     expect(ownNavigate).not.toHaveBeenCalled()
   })
 
-  test('a failed decline reports error 1025, stays put and can be retried', async () => {
+  test('a failed decline reports error 1025, closes the confirmation and can be retried', async () => {
     findById.mockResolvedValueOnce(connectionRecord)
     declineOffer.mockRejectedValueOnce(new Error('decline failed'))
     const tree = await renderOffer()
@@ -316,9 +316,14 @@ describe('CredentialOffer Screen', () => {
     })
     expect(sendProblemReport).not.toHaveBeenCalled()
     expect(parentNavigate).not.toHaveBeenCalled()
-    expect(tree.getByTestId(testIdWithKey('ConfirmDeclineButton'))).toBeTruthy()
-    expect(tree.getByTestId(testIdWithKey('CancelDeclineButton'))).toBeTruthy()
+    expect(ownNavigate).not.toHaveBeenCalled()
+    expect(useNavigation().navigate).not.toHaveBeenCalled()
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
+    expect(shown(tree, 'CancelDeclineButton')).toBe(false)
+    expect(shown(tree, 'AcceptCredentialOffer')).toBe(true)
+    expect(shown(tree, 'DeclineCredentialOffer')).toBe(true)
 
+    await press(tree, 'DeclineCredentialOffer')
     await press(tree, 'ConfirmDeclineButton')
 
     expect(declineOffer).toHaveBeenCalledTimes(2)
@@ -332,6 +337,41 @@ describe('CredentialOffer Screen', () => {
     expect(parentNavigate).toHaveBeenCalledTimes(1)
     expect(parentNavigate).toHaveBeenCalledWith(TabStacks.HomeStack, { screen: Screens.Home })
     expect(errors).toHaveLength(1)
+  })
+
+  test('after a failed decline the error box shows by itself and can be dismissed', async () => {
+    declineOffer.mockRejectedValueOnce(new Error('decline failed'))
+    const tree = render(
+      <BasicAppContext>
+        <NetworkProvider>
+          <CredentialOffer credentialId="123" navigation={navigation} />
+          <ErrorModal />
+        </NetworkProvider>
+      </BasicAppContext>
+    )
+    await act(async () => {})
+
+    await press(tree, 'DeclineCredentialOffer')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
+    expect(tree.queryByText('Error.Title1025')).toBeNull()
+    await press(tree, 'ConfirmDeclineButton')
+
+    expect(tree.getByText('Error.Title1025')).toBeTruthy()
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
+
+    await press(tree, 'Okay')
+
+    expect(tree.queryByText('Error.Title1025')).toBeNull()
+    expect(shown(tree, 'AcceptCredentialOffer')).toBe(true)
+    expect(shown(tree, 'DeclineCredentialOffer')).toBe(true)
+    expect(parentNavigate).not.toHaveBeenCalled()
+    expect(ownNavigate).not.toHaveBeenCalled()
+    expect(useNavigation().navigate).not.toHaveBeenCalled()
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    expect(acceptOffer).toHaveBeenCalledTimes(1)
+    expect(acceptOffer).toHaveBeenCalledWith({ credentialExchangeRecordId: credentialRecord.id })
   })
 
   test('a failed problem report is not a failed decline', async () => {
