@@ -144,7 +144,7 @@ type ProofRequestActions = {
 - After Share: `onShared`, or `onFailed` for `share`, once. `onLeft` or `onDone` can come before either, because the sending view follows the record.
 - After Decline: `onDeclined`, and nothing follows. Or `onFailed`.
 - After Cancel: `onCancelled`, or `onFailed` for `cancel`, once. `onDone` can come before either.
-- `onEndedElsewhere` fires at most once. It can follow `onShared` or a failed operation, if the verifier abandons the exchange. If the request ended while a decline or cancel was running, it follows that operation's `onFailed`. It never follows `onDeclined` or `onCancelled`.
+- `onEndedElsewhere` fires at most once. It can follow `onShared` or a failed operation, if the verifier abandons the exchange. If the request ended while a decline or cancel was running, it follows that operation's `onFailed`, as long as the record is still there; if it has gone, 1034 follows instead. It never follows `onDeclined` or `onCancelled`.
 
 ## Proof request accept
 
