@@ -11,6 +11,7 @@ import { DispatchAction } from '../contexts/reducers/store'
 import { useStore } from '../contexts/store'
 import { useTheme } from '../contexts/theme'
 import { useTour } from '../contexts/tour/tour-context'
+import { isTourDue } from '../state/tours/rules'
 import { HomeStackParams, Screens } from '../types/navigators'
 import { BaseTourID } from '../types/tour'
 import { OpenIDCustomNotificationType } from '../modules/openid/refresh/types'
@@ -91,7 +92,11 @@ const Home: React.FC<HomeProps> = () => {
   )
 
   useEffect(() => {
-    const shouldShowTour = enableToursConfig && store.tours.enableTours && !store.tours.seenHomeTour
+    const shouldShowTour = isTourDue({
+      isEnabledByApp: enableToursConfig,
+      isEnabledByUser: store.tours.enableTours,
+      hasBeenSeen: store.tours.seenHomeTour,
+    })
     if (shouldShowTour && screenIsFocused) {
       if (store.tours.seenToursPrompt) {
         dispatch({

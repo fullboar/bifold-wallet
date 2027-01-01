@@ -119,7 +119,7 @@ describe('what the accept screen is wired to', () => {
 
     await deliver(tree)
 
-    expect(warn.mock.calls).toEqual([['Failed to restore credential metadata', { error }]])
+    expect(warn.mock.calls).toEqual([['Failed to restore credential metadata', { errorName: 'Error' }]])
     expectAdded(tree)
     doubles.expectWentNowhere()
   })

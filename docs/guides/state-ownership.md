@@ -4,7 +4,7 @@ Read before reworking a pilot screen, or passing a feature state it used to read
 
 A reworked feature is given the app's state. It doesn't read it from Bifold's store. This lists the saved and shared state the pilot screens use, who reads and writes each piece, and who owns it.
 
-**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `f0c8096c`, plus the change that moved the accept screens ([#93](https://github.com/fullboar/bifold-wallet/issues/93)).
+**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `f16bb63f`, plus the change that shared the tour rule ([#94](https://github.com/fullboar/bifold-wallet/issues/94)).
 
 To rework a screen, find it under [By screen](#by-screen), then read the entries it names and the [owner decisions](#owner-decisions).
 
@@ -32,7 +32,7 @@ The pilot screens are `Connection`, `CredentialOffer`, `ProofRequest`, `Credenti
 
 1. **Contact names stay in the app's store for the pilot.** Moving them to the connection record, where the package would own them, changes the shape of saved data. ([Entry 1](#1-alternate-contact-names))
 2. **`CredentialOffer` keeps today's behaviour and doesn't show the user's name for a contact.** A change would alter text the user sees, so it is decided in the rework issue. [#54](https://github.com/fullboar/bifold-wallet/issues/54) is the related bug. ([Entry 1](#1-alternate-contact-names))
-3. **The wrapper starts a tour and marks it seen. The feature takes nothing.** The trigger depends on screen focus, which is navigation, and these two tours attach to nothing inside the view. The "should show" expression, now in four places, becomes one pure rule in the package. ([Entry 3](#3-tour-flags))
+3. **The wrapper starts a tour and marks it seen. The feature takes nothing.** The trigger depends on screen focus, which is navigation, and these two tours attach to nothing inside the view. The "should show" expression is one pure rule in the package, `isTourDue`, which the four screens call. ([Entry 3](#3-tour-flags))
 4. **The wrapper writes history, from the outcome callbacks.** It removes three lookups from each feature, and what goes into history is an app decision. ([Entry 4](#4-history))
 5. **`Connection` takes the app's notification list, not pending records from Credo.** An app may filter that list, for example to hide attestation requests or expired proofs, and reading from Credo would bypass the filter. ([Entry 6](#6-the-notification-list))
 6. **Developer mode reaches a feature as an optional callback, not a flag.** The feature never learns what developer mode is. ([Entry 2](#2-developer-mode))
@@ -85,7 +85,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Holds:** three things. The app setting `enableTours`, `false` by default. The user's switch, `state.tours.enableTours`. A "seen" flag for each tour: the pilot uses `seenCredentialOfferTour` and `seenProofRequestTour`.
 - **Lives in:** the switch and flags are in the store, `state.tours`, saved as `ToursState`. The setting is in `TOKENS.CONFIG`.
 - **Survives a restart:** yes.
-- **Fact or conclusion:** the seen flags are facts, set when a tour starts. The switch is mixed. It is the user's choice, and the reducer also turns it off once all four base tours are seen. Turning it on clears the four flags. "Should the tour show" is computed on read, with the same expression in `CredentialOffer`, `ProofRequest`, `Home` and `ListCredentials`.
+- **Fact or conclusion:** the seen flags are facts, set when a tour starts. The switch is mixed. It is the user's choice, and the reducer also turns it off once all four base tours are seen. Turning it on clears the four flags. "Should the tour show" is computed on read by `isTourDue` in `state/tours/rules.ts`, which `CredentialOffer`, `ProofRequest`, `Home` and `ListCredentials` call.
 - **Read by (pilot):** `CredentialOffer` and `ProofRequest` read the setting, the switch and their own flag.
 - **Written by (pilot):** each sets its own flag when it starts its tour. Through the reducer, that can also turn the switch off.
 - **Read and written elsewhere:** read by `Settings`, `Tours`, `Home` and `ListCredentials`. Written by `Tours`, `Home` and `ListCredentials`. The running tour is separate and only in memory, in `TourProvider`. The two pilot screens start it, and `TourOverlay`, `AttachTourStep` and `MainStack` read it. Nothing in this repository wraps an element in `AttachTourStep` for either tour.

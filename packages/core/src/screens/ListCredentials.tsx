@@ -11,6 +11,7 @@ import { DispatchAction } from '../contexts/reducers/store'
 import { useStore } from '../contexts/store'
 import { useTheme } from '../contexts/theme'
 import { useTour } from '../contexts/tour/tour-context'
+import { isTourDue } from '../state/tours/rules'
 import { RootStackParams, Screens } from '../types/navigators'
 import { TOKENS, useServices } from '../container-api'
 import { EmptyListProps } from '../components/misc/EmptyList'
@@ -63,7 +64,11 @@ const ListCredentials: React.FC = () => {
   }
 
   useEffect(() => {
-    const shouldShowTour = enableToursConfig && store.tours.enableTours && !store.tours.seenCredentialsTour
+    const shouldShowTour = isTourDue({
+      isEnabledByApp: enableToursConfig,
+      isEnabledByUser: store.tours.enableTours,
+      hasBeenSeen: store.tours.seenCredentialsTour,
+    })
 
     if (shouldShowTour && screenIsFocused) {
       start(BaseTourID.CredentialsTour)

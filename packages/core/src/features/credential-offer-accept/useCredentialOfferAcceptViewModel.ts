@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { TOKENS, useServices } from '../../container-api'
 import { BifoldLogger } from '../../services/logger'
+import { errorName } from '../failure'
 
 export type CredentialOfferAcceptActions = {
   /** The user pressed Done, after the record was seen as `credential-received` or `done`, or with `confirmationOnly`. */
@@ -18,7 +19,7 @@ export type CredentialOfferAcceptViewModelArgs = {
   confirmationOnly?: boolean
   services: {
     /**
-     * Best effort: the result is ignored, and an error is logged, so it must carry no private data.
+     * Best effort: the result is ignored, and only the class name of a thrown error is logged.
      * Runs again when its identity changes, so keep it stable.
      */
     fillCredentialMetadata: (credential: DidCommCredentialExchangeRecord) => Promise<unknown>
@@ -53,7 +54,7 @@ const useRestoreMetadata = (
       try {
         await fillCredentialMetadata(credential)
       } catch (error) {
-        logger.warn('Failed to restore credential metadata', { error: error as Error })
+        logger.warn('Failed to restore credential metadata', { errorName: errorName(error) })
       }
     }
     restoreMetadata()
