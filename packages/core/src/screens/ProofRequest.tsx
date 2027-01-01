@@ -13,6 +13,7 @@ import { useNetwork } from '../contexts/network'
 import { DispatchAction } from '../contexts/reducers/store'
 import { useStore } from '../contexts/store'
 import { useTour } from '../contexts/tour/tour-context'
+import { createProofRequestServices } from '../features/proof-request/createProofRequestServices'
 import ProofRequestScreen from '../features/proof-request/ProofRequestScreen'
 import {
   ChooseCredentialReply,
@@ -37,90 +38,20 @@ type ProofRequestProps = {
   proofId: string
 }
 
-const useFindGoalCode = (): ProofRequestServices['findGoalCode'] => {
-  const { agent } = useAppAgent()
-
-  return useCallback(
-    async (outOfBandId: string) =>
-      (await agent.modules.didcomm.oob.findById(outOfBandId))?.outOfBandInvitation?.goalCode,
-    [agent]
-  )
-}
-
-const useFindInvitation = (): ProofRequestServices['findInvitation'] => {
-  const { agent } = useAppAgent()
-
-  return useCallback(
-    async (receivedInvitationId: string) => {
-      const found = await agent?.modules?.didcomm?.oob?.findByReceivedInvitationId?.(receivedInvitationId)
-      return found ? { label: found.outOfBandInvitation?.label } : undefined
-    },
-    [agent]
-  )
-}
-
 const useProofRequestServices = (): ProofRequestServices => {
   const { agent } = useAppAgent()
   const [bundleResolver] = useServices([TOKENS.UTIL_OCA_RESOLVER])
   const getCredentialsForRequest = useFindCredentialsForProof()
-  const findGoalCode = useFindGoalCode()
-  const findInvitation = useFindInvitation()
 
-  const getRequestFormatData = useCallback(
-    (proofId: string) => agent.modules.didcomm.proofs.getFormatData(proofId),
-    [agent]
-  )
-  const acceptRequest = useCallback<ProofRequestServices['acceptRequest']>(
-    (proofExchangeRecordId, proofFormats) =>
-      agent.modules.didcomm.proofs.acceptRequest({ proofExchangeRecordId, proofFormats }),
-    [agent]
-  )
-  const declineRequest = useCallback(
-    (proofExchangeRecordId: string) => agent.modules.didcomm.proofs.declineRequest({ proofExchangeRecordId }),
-    [agent]
-  )
-  const sendProblemReport = useCallback(
-    (proofExchangeRecordId: string, description: string) =>
-      agent.modules.didcomm.proofs.sendProblemReport({ proofExchangeRecordId, description }),
-    [agent]
-  )
-  const findConnection = useCallback(
-    (connectionId: string) => agent.modules.didcomm.connections.findById(connectionId),
-    [agent]
-  )
-  const deleteConnection = useCallback(
-    (connectionId: string) => agent.modules.didcomm.connections.deleteById(connectionId),
-    [agent]
-  )
+  const agentServices = useMemo(() => createProofRequestServices(agent), [agent])
   const resolveOcaBundle = useCallback<ProofRequestServices['resolveOcaBundle']>(
     (params) => bundleResolver.resolveAllBundles(params),
     [bundleResolver]
   )
+
   return useMemo(
-    () => ({
-      getCredentialsForRequest,
-      getRequestFormatData,
-      acceptRequest,
-      declineRequest,
-      sendProblemReport,
-      findConnection,
-      deleteConnection,
-      resolveOcaBundle,
-      findGoalCode,
-      findInvitation,
-    }),
-    [
-      getCredentialsForRequest,
-      getRequestFormatData,
-      acceptRequest,
-      declineRequest,
-      sendProblemReport,
-      findConnection,
-      deleteConnection,
-      resolveOcaBundle,
-      findGoalCode,
-      findInvitation,
-    ]
+    () => ({ ...agentServices, getCredentialsForRequest, resolveOcaBundle }),
+    [agentServices, getCredentialsForRequest, resolveOcaBundle]
   )
 }
 
