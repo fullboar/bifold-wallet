@@ -296,6 +296,40 @@ describe('useCredentialOfferAcceptViewModel', () => {
     expect(onLeft).not.toHaveBeenCalled()
   })
 
+  test('a failed restore logs the class of an Error subclass', async () => {
+    class StorageError extends Error {}
+    fillCredentialMetadata.mockRejectedValue(new StorageError('storage is unavailable'))
+    current = record(DidCommCredentialState.CredentialReceived)
+
+    await mount()
+
+    expect(logger.warn.mock.calls).toEqual([['Failed to restore credential metadata', { errorName: 'StorageError' }]])
+  })
+
+  test('counts as delivered once confirmationOnly is turned on', async () => {
+    const hook = await mount()
+
+    await update(hook, { confirmationOnly: true })
+
+    expect(hook.result.current.isDelivered).toBe(true)
+  })
+
+  test.each([
+    ['onLeft', DidCommCredentialState.RequestSent],
+    ['onDone', DidCommCredentialState.Done],
+  ] as const)('closing calls the %s passed last', async (callback, state) => {
+    current = record(state)
+    const hook = await mount()
+    const replacement = jest.fn()
+
+    await update(hook, { [callback]: replacement })
+    close(hook)
+
+    expect(replacement).toHaveBeenCalledTimes(1)
+    expect(onDone).not.toHaveBeenCalled()
+    expect(onLeft).not.toHaveBeenCalled()
+  })
+
   test('restores once when mounted with a delivered record', async () => {
     current = record(DidCommCredentialState.Done)
     await mount()

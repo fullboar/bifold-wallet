@@ -7,6 +7,5 @@ export type TourFacts = {
   hasBeenSeen: boolean
 }
 
-// A missing app setting counts as off.
 export const isTourDue = (facts: TourFacts): boolean =>
   Boolean(facts.isEnabledByApp && facts.isEnabledByUser && !facts.hasBeenSeen)

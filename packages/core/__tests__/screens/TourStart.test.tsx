@@ -69,7 +69,7 @@ const mount = async (Screen: React.FC, { isEnabledByApp = true, tours }: Setup =
   const tree = render(element(store.value))
   await act(async () => {})
 
-  /** Renders the mounted screen again with other tour state, keeping the same dispatch. */
+  // Keeps the same dispatch, so its calls add up across renders.
   const update = async (next: Partial<Tours> = {}) => {
     const [state] = toursStore({ ...tours, ...next }).value
     tree.rerender(element([state, store.dispatch]))
@@ -187,9 +187,10 @@ describe.each(screens)('the tour on $name', ({ Screen, tourId, seenFlag, markSee
 
 describe.each(screens.filter(({ name }) => name === 'Home' || name === 'ListCredentials'))(
   'leaving $name',
-  ({ Screen }) => {
+  ({ Screen, tourId }) => {
     test('stops the running tour', async () => {
-      const { tree } = await mount(Screen)
+      const { tree } = await mount(Screen, { tours: { seenToursPrompt: true } })
+      expect(mockTour.start.mock.calls).toEqual([[tourId]])
       expect(mockTour.stop).not.toHaveBeenCalled()
 
       tree.unmount()
