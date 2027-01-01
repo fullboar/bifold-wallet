@@ -2,7 +2,7 @@
 
 Read before building a new screen or feature in a package. New work uses MVVM. When editing existing code, follow the pattern in the file you're in; migrate to MVVM only when the issue asks for it.
 
-Reference implementation: [`features/credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/), with [`screens/CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx) as its old-screen wrapper.
+Reference implementation: [`features/credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/), with [`screens/CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx) as its old-screen wrapper. For a full flow, with services and outcomes, see [`features/credential-offer/`](../../packages/core/src/features/credential-offer/) and [`screens/CredentialOffer.tsx`](../../packages/core/src/screens/CredentialOffer.tsx).
 
 ## Layout
 
@@ -77,7 +77,7 @@ A wallet can also replace the offer or proof screen and keep Bifold's connection
 
 ## Keeping the old screen working
 
-When an existing screen is reworked, it stays exported under its current name and becomes a wrapper: it renders the new View, which calls the new ViewModel, and it turns each callback into the navigation the old screen used to do. There is one copy of the logic. The "Old-screen wrapper" columns in [`feature-actions.md`](feature-actions.md) say what that is for each pilot screen.
+When an existing screen is reworked, it stays exported under its current name and becomes a wrapper: it renders the new View, which calls the new ViewModel, and it turns each callback into the navigation the old screen used to do. There is one copy of the logic. The "Old-screen wrapper" columns in [`feature-actions.md`](feature-actions.md) say what that is for each pilot screen. Where two wrappers need the same navigation, see the one shared hook the [navigation guide](navigation.md#the-exception-lists) allows.
 
 ## Container lookups
 
@@ -104,7 +104,7 @@ Review has to catch:
 ## Testing
 
 - **ViewModel:** `renderHook`, passing fakes for its services and callbacks. Cover every handler, every branch of each returned value, and every callback: when it fires and with what. No container, store provider or navigator is needed; if a test needs one, a dependency is being reached for, not passed in. For a ViewModel that reads records, mock the `@bifold/react-hooks` module; it needs no provider. For a ViewModel that logs, mock `useServices` from `container-api` to return a fake logger.
-- **View:** mock the ViewModel module (`jest.mock('../use<Feature>ViewModel', ...)`) and assert rendering, `testID`s and that controls call the handlers. Business logic is tested in the ViewModel, not here.
+- **View:** mock the ViewModel module (`jest.mock('../use<Feature>ViewModel', ...)`) and assert rendering, `testID`s and that controls call the handlers. Stub a shared component that looks up the container. Business logic is tested in the ViewModel, not here.
 - **Wrapper:** for a reworked screen, the tests that pinned the old behaviour still pass unchanged.
 
 ## Checklist

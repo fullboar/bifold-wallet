@@ -1,0 +1,563 @@
+import { useAgent, useConnectionById, useCredentialById } from '@bifold/react-hooks'
+import { Attribute } from '@bifold/oca/build/legacy'
+import {
+  DidCommConnectionRecord,
+  DidCommCredentialExchangeRecord,
+  DidCommCredentialPreviewAttribute,
+  DidCommCredentialRole,
+  DidCommCredentialState,
+  DidCommDidExchangeRole,
+  DidCommDidExchangeState,
+} from '@credo-ts/didcomm'
+import { useNavigation } from '@react-navigation/native'
+import { fireEvent, render, RenderAPI } from '@testing-library/react-native'
+import React from 'react'
+import { Text, View } from 'react-native'
+
+import { animatedComponents } from '../../src/animated-components'
+import { TOKENS } from '../../src/container-api'
+import { MainContainer } from '../../src/container-impl'
+import { AnimatedComponentsProvider } from '../../src/contexts/animated-components'
+import CredentialOfferScreen from '../../src/features/credential-offer/CredentialOfferScreen'
+import { HistoryCardType } from '../../src/modules/history/types'
+import CredentialOffer from '../../src/screens/CredentialOffer'
+import { Screens, TabStacks } from '../../src/types/navigators'
+import { ensureCredentialMetadata } from '../../src/utils/credential'
+import { testIdWithKey } from '../../src/utils/testable'
+import networkContext from '../contexts/network'
+import { CustomBasicAppContext } from '../helpers/app'
+import { collectErrors, idsAskedFor, navigationDoubles, press, settle, shown } from '../helpers/screen'
+import { wiringContainer } from '../helpers/wiring'
+
+jest.mock('../../src/utils/credential', () => ({
+  ...jest.requireActual('../../src/utils/credential'),
+  ensureCredentialMetadata: jest.fn().mockResolvedValue(false),
+}))
+// Passes through, so that a test can read the props the wrapper gives the screen.
+jest.mock('../../src/features/credential-offer/CredentialOfferScreen', () => {
+  const actual = jest.requireActual('../../src/features/credential-offer/CredentialOfferScreen')
+  return { __esModule: true, default: jest.fn(actual.default) }
+})
+// The card resolves a bundle of its own, which would hide which calls are the offer's.
+jest.mock('../../src/components/misc/CredentialCardGen', () => ({ __esModule: true, default: () => null }))
+
+const offerId = 'offer-on-screen'
+const offerIds = { schema_id: 'offered-schema', cred_def_id: 'offered-cred-def' }
+const offerAttributes = [{ name: 'given_name', value: 'Ada', mimeType: 'text/plain' }]
+const identifiers = {
+  schemaId: '9SCcN6MXXaMTyDenJXYbTy:2:degree schema:24.27.3',
+  credentialDefinitionId: '9SCcN6MXXaMTyDenJXYbTy:3:CL:156201:faber.agent.degree_schema',
+}
+
+const offer = (
+  id = offerId,
+  state = DidCommCredentialState.OfferReceived,
+  createdAt = new Date('2022-02-22T19:55:43.975Z')
+) => {
+  const record = new DidCommCredentialExchangeRecord({
+    id,
+    state,
+    createdAt,
+    connectionId: 'the-connection',
+    threadId: `${id}-thread`,
+    protocolVersion: 'v2',
+    role: DidCommCredentialRole.Holder,
+  })
+  record.metadata.set('_anoncreds/credential', identifiers)
+  record.credentials.push({ credentialRecordType: 'anoncreds', credentialRecordId: '' })
+
+  return record
+}
+
+const connection = new DidCommConnectionRecord({
+  id: 'the-connection',
+  theirLabel: 'Faber College',
+  outOfBandId: 'the-invitation',
+  role: DidCommDidExchangeRole.Requester,
+  state: DidCommDidExchangeState.Completed,
+})
+
+const stub = (testID: string) => {
+  const Stub = () => <View testID={testID} />
+  return Stub
+}
+
+const animations = {
+  ...animatedComponents,
+  RecordLoading: stub('record-loading-stub'),
+  CredentialPending: stub('pending-stub'),
+  CredentialAdded: stub('added-stub'),
+}
+
+const ConnectionAlert = ({ connectionLabel }: { connectionLabel?: string }) => (
+  <Text testID="alert-stub">{connectionLabel}</Text>
+)
+
+const deferred = () => {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+
+  return { promise, resolve }
+}
+
+const pressByKey = async (tree: RenderAPI, key: string) => {
+  fireEvent.press(tree.getByTestId(testIdWithKey(key)))
+  await settle()
+}
+
+describe('what the credential offer screen is wired to', () => {
+  const { agent } = useAgent()
+  const { credentials, connections, oob } = agent!.modules.didcomm
+  const acceptOffer = jest.mocked(credentials.acceptOffer)
+  const declineOffer = jest.mocked(credentials.declineOffer)
+  const sendProblemReport = jest.mocked(credentials.sendProblemReport)
+  const getFormatData = jest.mocked(credentials.getFormatData)
+  const findConnection = jest.mocked(connections.findById)
+  const findInvitation = jest.mocked(oob.findById)
+
+  let doubles: ReturnType<typeof navigationDoubles>
+  let errors: ReturnType<typeof collectErrors>
+  let current: DidCommCredentialExchangeRecord | undefined
+  let context: MainContainer
+  let saveHistory: jest.Mock
+
+  const setUp = (overrides?: Parameters<typeof wiringContainer>[0]) => {
+    const wiring = wiringContainer({ ConnectionAlert, ...overrides })
+    context = wiring.context
+    saveHistory = wiring.saveHistory
+  }
+
+  const element = () => (
+    <CustomBasicAppContext container={context}>
+      <AnimatedComponentsProvider value={animations}>
+        <CredentialOffer credentialId={offerId} navigation={doubles.navigation} />
+      </AnimatedComponentsProvider>
+    </CustomBasicAppContext>
+  )
+
+  const mount = async () => {
+    const tree = render(element())
+    await settle()
+    return tree
+  }
+
+  // The helper swaps both while rendering, so they are only the screen's afterwards.
+  const logger = () => context.resolve(TOKENS.UTIL_LOGGER)
+  const resolver = () => context.resolve(TOKENS.UTIL_OCA_RESOLVER)
+  const logged = () =>
+    (['test', 'trace', 'debug', 'info', 'warn', 'error', 'fatal', 'report'] as const).flatMap((level) =>
+      jest.mocked(logger()[level]).mock.calls.map((call) => [level, ...call])
+    )
+
+  const propParent = () => jest.mocked(doubles.navigation.getParent().navigate)
+  let hookParentNavigate: jest.Mock
+  const home = [TabStacks.HomeStack, { screen: Screens.Home }]
+
+  const deliver = async (tree: RenderAPI) => {
+    current = offer(offerId, DidCommCredentialState.CredentialReceived)
+    tree.rerender(element())
+    await settle()
+  }
+
+  const confirmDecline = async (tree: RenderAPI) => {
+    await pressByKey(tree, 'DeclineCredentialOffer')
+    await press(tree, 'ConfirmDeclineButton')
+  }
+
+  const historyRecord = (type: HistoryCardType, createdAt = offer().createdAt) => ({
+    type,
+    message: 'Degree Schema',
+    createdAt,
+    correspondenceId: offerId,
+    correspondenceName: 'Faber College',
+  })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.useFakeTimers()
+    doubles = navigationDoubles(useNavigation())
+    const hook = useNavigation()
+    const { navigate } = hook.getParent()!
+    hookParentNavigate = navigate as jest.Mock
+    errors = collectErrors()
+    current = offer()
+    const another = offer('another-offer', DidCommCredentialState.OfferReceived, new Date(0))
+    jest.mocked(useCredentialById).mockImplementation((id) => (id === offerId ? current : another))
+    jest.mocked(useConnectionById).mockImplementation((id) => (id === connection.id ? connection : undefined))
+    jest.mocked(networkContext.assertNetworkConnected).mockReturnValue(true)
+    getFormatData.mockResolvedValue({ offer: { anoncreds: offerIds }, offerAttributes } as never)
+    findInvitation.mockImplementation(
+      async (id: string) =>
+        (id === 'the-invitation' ? { outOfBandInvitation: { goalCode: 'aries.vc.issue' } } : null) as never
+    )
+    acceptOffer.mockReset()
+    declineOffer.mockReset()
+    setUp()
+  })
+
+  afterEach(() => {
+    errors.stop()
+    doubles.restore()
+    jest.useRealTimers()
+  })
+
+  test('works on the record with the id it was given', async () => {
+    const tree = await mount()
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    expect(idsAskedFor(useCredentialById)).toEqual([offerId])
+    expect(getFormatData.mock.calls).toEqual([[offerId]])
+    expect(acceptOffer.mock.calls).toEqual([[{ credentialExchangeRecordId: offerId }]])
+  })
+
+  test('prepares the offer: its metadata, then its values on the record, then the bundle', async () => {
+    const tree = await mount()
+
+    const { agent: screenAgent } = jest.mocked(useAgent).mock.results[0].value
+    expect(ensureCredentialMetadata).toHaveBeenCalledTimes(1)
+    expect(ensureCredentialMetadata).toHaveBeenCalledWith(current, screenAgent, offerIds, logger())
+    expect(current!.credentialAttributes).toStrictEqual([new DidCommCredentialPreviewAttribute(offerAttributes[0])])
+
+    const resolveAllBundles = jest.mocked(resolver().resolveAllBundles)
+    expect(resolveAllBundles.mock.calls).toEqual([
+      [{ identifiers, attributes: [new Attribute(current!.credentialAttributes![0])], language: 'en' }],
+    ])
+    expect(resolveAllBundles.mock.contexts[0]).toBe(resolver())
+    expect(getFormatData.mock.contexts[0]).toBe(credentials)
+    expect(tree.getByText('Ada')).toBeTruthy()
+  })
+
+  test('waits for the metadata to be saved before writing the values and resolving the bundle', async () => {
+    const save = deferred()
+    jest.mocked(ensureCredentialMetadata).mockImplementationOnce(async (record) => {
+      await save.promise
+      record.metadata.set('_anoncreds/credential', identifiers)
+      return true
+    })
+    current!.metadata.delete('_anoncreds/credential')
+    await mount()
+
+    const resolveAllBundles = jest.mocked(resolver().resolveAllBundles)
+    expect(ensureCredentialMetadata).toHaveBeenCalledTimes(1)
+    expect(current!.credentialAttributes).toBeUndefined()
+    expect(resolveAllBundles).not.toHaveBeenCalled()
+
+    save.resolve()
+    await settle()
+
+    expect(current!.credentialAttributes).toHaveLength(1)
+    expect(resolveAllBundles.mock.calls).toEqual([[expect.objectContaining({ identifiers })]])
+  })
+
+  test('shows the registered alert when the invitation behind the connection issues a credential', async () => {
+    const tree = await mount()
+
+    expect(findInvitation.mock.calls).toEqual([['the-invitation']])
+    expect(findInvitation.mock.contexts[0]).toBe(oob)
+    expect(findInvitation.mock.invocationCallOrder[0]).toBeLessThan(getFormatData.mock.invocationCallOrder[0])
+    expect(tree.getByTestId('alert-stub')).toHaveTextContent('Faber College')
+  })
+
+  test.each([
+    ['is for something else', async () => ({ outOfBandInvitation: { goalCode: 'aries.vc.verify' } })],
+    ['is not found', async () => null],
+  ])('shows no alert, and logs nothing, when the invitation %s', async (_, invitation) => {
+    findInvitation.mockImplementation(invitation as never)
+
+    const tree = await mount()
+
+    expect(findInvitation.mock.calls).toEqual([['the-invitation']])
+    expect(tree.getByText('Ada')).toBeTruthy()
+    expect(tree.queryByTestId('alert-stub')).toBeNull()
+    expect(logged()).toEqual([])
+    expect(errors.errors).toHaveLength(0)
+  })
+
+  test('shows no alert, and logs only the class, when the invitation lookup fails', async () => {
+    findInvitation.mockRejectedValue(Object.assign(new TypeError('private detail'), { name: 'PrivateName' }))
+
+    const tree = await mount()
+
+    expect(tree.getByText('Ada')).toBeTruthy()
+    expect(tree.queryByTestId('alert-stub')).toBeNull()
+    expect(logged()).toEqual([['warn', 'Failed to look up the goal code', { errorName: 'TypeError' }]])
+    expect(errors.errors).toHaveLength(0)
+  })
+
+  test('draws the registered animations, while loading and through the accept', async () => {
+    getFormatData.mockReturnValue(new Promise(() => {}) as never)
+    const tree = await mount()
+    expect(tree.getByTestId('record-loading-stub')).toBeTruthy()
+
+    await press(tree, 'AcceptCredentialOffer')
+    expect(tree.getByTestId('pending-stub')).toBeTruthy()
+
+    await deliver(tree)
+    expect(tree.getByTestId('added-stub')).toBeTruthy()
+  })
+
+  test('does nothing when the network check says no', async () => {
+    jest.mocked(networkContext.assertNetworkConnected).mockReturnValue(false)
+    const tree = await mount()
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    expect(networkContext.assertNetworkConnected).toHaveBeenCalledTimes(1)
+    expect(acceptOffer).not.toHaveBeenCalled()
+    expect(saveHistory).not.toHaveBeenCalled()
+    expect(shown(tree, 'CredentialOnTheWay')).toBe(false)
+    expect(errors.errors).toHaveLength(0)
+    doubles.expectWentNowhere()
+  })
+
+  test('says it is taking too long after the configured delay', async () => {
+    setUp({ config: { connectionTimerDelay: 3000 } })
+    const tree = await mount()
+    await press(tree, 'AcceptCredentialOffer')
+
+    await settle(2_999)
+    expect(shown(tree, 'TakingTooLong')).toBe(false)
+
+    await settle(1)
+    expect(shown(tree, 'TakingTooLong')).toBe(true)
+  })
+
+  test('"Back to home" leaves through the parent of the navigation hook', async () => {
+    const tree = await mount()
+    await press(tree, 'AcceptCredentialOffer')
+
+    await doubles.expectPressGoesTo(tree, 'BackToHome', ...home)
+  })
+
+  test('Done restores the metadata and leaves for the credential list through the same parent', async () => {
+    const tree = await mount()
+    await press(tree, 'AcceptCredentialOffer')
+    jest.mocked(ensureCredentialMetadata).mockClear()
+
+    await deliver(tree)
+
+    const { agent: screenAgent } = jest.mocked(useAgent).mock.results[0].value
+    expect(ensureCredentialMetadata).toHaveBeenCalledWith(current, screenAgent, undefined, logger())
+    await doubles.expectPressGoesTo(tree, 'Done', TabStacks.CredentialStack, { screen: Screens.Credentials })
+  })
+
+  test('accepting writes "card accepted" history and navigates nowhere', async () => {
+    const tree = await mount()
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    const { agent: screenAgent } = jest.mocked(useAgent).mock.results[0].value
+    expect(context.resolve(TOKENS.FN_LOAD_HISTORY)).toHaveBeenCalledWith(screenAgent)
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardAccepted)]])
+    expect(acceptOffer.mock.contexts[0]).toBe(credentials)
+    doubles.expectWentNowhere()
+  })
+
+  test.each([
+    [HistoryCardType.CardAccepted, acceptOffer, (tree: RenderAPI) => press(tree, 'AcceptCredentialOffer')],
+    [HistoryCardType.CardDeclined, declineOffer, confirmDecline],
+  ])('%s history has the date of the record the screen held at the press', async (type, operation, act) => {
+    const call = deferred()
+    operation.mockReturnValue(call.promise as never)
+    const tree = await mount()
+    await act(tree)
+
+    current = offer(offerId, DidCommCredentialState.OfferReceived, new Date('2023-01-01T00:00:00.000Z'))
+    tree.rerender(element())
+    await settle()
+    call.resolve()
+    await settle()
+
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(type)]])
+  })
+
+  // Name metadata that isn't a string makes the name function throw, and the bundle gives no name to use instead.
+  const loseTheName = async (tree: RenderAPI) => {
+    jest.mocked(resolver().resolveAllBundles).mockResolvedValue({ presentationFields: [], metaOverlay: {} } as never)
+    current = offer()
+    current.metadata.set('_anoncreds/credential', { ...identifiers, credDefTag: 42 })
+    tree.rerender(element())
+    await settle()
+  }
+
+  test.each([
+    [HistoryCardType.CardAccepted, true, (tree: RenderAPI) => press(tree, 'AcceptCredentialOffer')],
+    [HistoryCardType.CardDeclined, true, confirmDecline],
+    [HistoryCardType.CardAccepted, false, (tree: RenderAPI) => press(tree, 'AcceptCredentialOffer')],
+    [HistoryCardType.CardDeclined, false, confirmDecline],
+  ])('%s with an unreadable credential name, history on: %s', async (type, historyOn, act) => {
+    context.container.registerInstance(TOKENS.HISTORY_ENABLED, historyOn)
+    const tree = await mount()
+    await loseTheName(tree)
+
+    await act(tree)
+
+    const entry = { ...historyRecord(type), message: 'Credential' }
+    expect(saveHistory.mock.calls).toEqual(historyOn ? [[entry]] : [])
+    expect(jest.mocked(logger().warn).mock.calls).toEqual([
+      ['Failed to read the credential name', { errorName: 'TypeError' }],
+    ])
+    expect(errors.errors).toHaveLength(0)
+  })
+
+  test('writes no "card accepted" history with that event off', async () => {
+    setUp({ history: { logAttestationAccepted: false } })
+    const tree = await mount()
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    expect(acceptOffer).toHaveBeenCalledTimes(1)
+    expect(saveHistory).not.toHaveBeenCalled()
+  })
+
+  test('with history off, writes nothing and says so in the trace log', async () => {
+    context.container.registerInstance(TOKENS.HISTORY_ENABLED, false)
+    const tree = await mount()
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    expect(saveHistory).not.toHaveBeenCalled()
+    expect(logger().trace).toHaveBeenCalledWith(
+      '[CredentialOffer]:[logHistoryRecord] Skipping history log, either history function disabled or agent undefined!'
+    )
+  })
+
+  test('declining writes "card declined" history, then goes home through the parent of the navigation prop', async () => {
+    findConnection.mockResolvedValueOnce(connection)
+    const tree = await mount()
+
+    await confirmDecline(tree)
+
+    expect(findConnection.mock.calls).toEqual([['the-connection']])
+    expect(declineOffer.mock.calls).toEqual([[{ credentialExchangeRecordId: offerId }]])
+    expect(findConnection.mock.contexts[0]).toBe(connections)
+    expect(declineOffer.mock.contexts[0]).toBe(credentials)
+    expect(sendProblemReport.mock.contexts[0]).toBe(credentials)
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardDeclined)]])
+    expect(propParent().mock.calls).toEqual([home])
+    expect(saveHistory.mock.invocationCallOrder[0]).toBeLessThan(propParent().mock.invocationCallOrder[0])
+    expect(hookParentNavigate).not.toHaveBeenCalled()
+    expect(doubles.navigation.navigate).not.toHaveBeenCalled()
+  })
+
+  test('with the "card declined" event off, writes nothing and still goes home', async () => {
+    setUp({ history: { logAttestationRefused: false } })
+    const tree = await mount()
+
+    await confirmDecline(tree)
+
+    expect(saveHistory).not.toHaveBeenCalled()
+    expect(propParent().mock.calls).toEqual([home])
+  })
+
+  test('a history manager that fails is logged, and the decline still goes home', async () => {
+    context.container.registerInstance(TOKENS.FN_LOAD_HISTORY, () => {
+      throw new Error('no history')
+    })
+    const tree = await mount()
+
+    await confirmDecline(tree)
+
+    expect(logger().error).toHaveBeenCalledWith(
+      '[CredentialOffer]:[logHistoryRecord] Error saving history: Error: no history'
+    )
+    expect(propParent().mock.calls).toEqual([home])
+    expect(errors.errors).toHaveLength(0)
+  })
+
+  test('an accept that settles after the user left is still written once', async () => {
+    const accept = deferred()
+    acceptOffer.mockReturnValue(accept.promise as never)
+    setUp({ config: { connectionTimerDelay: 3000 } })
+    const tree = await mount()
+
+    await press(tree, 'AcceptCredentialOffer')
+    await settle(3_000)
+    await press(tree, 'BackToHome')
+    tree.unmount()
+    expect(saveHistory).not.toHaveBeenCalled()
+
+    accept.resolve()
+    await settle()
+
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardAccepted)]])
+    expect(hookParentNavigate.mock.calls).toEqual([home])
+    expect(propParent()).not.toHaveBeenCalled()
+  })
+
+  test('a decline that settles after the screen is gone is written, then goes home', async () => {
+    const decline = deferred()
+    declineOffer.mockReturnValue(decline.promise as never)
+    const tree = await mount()
+
+    await confirmDecline(tree)
+    tree.unmount()
+    expect(saveHistory).not.toHaveBeenCalled()
+    expect(propParent()).not.toHaveBeenCalled()
+
+    decline.resolve()
+    await settle()
+
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardDeclined)]])
+    expect(propParent().mock.calls).toEqual([home])
+    expect(saveHistory.mock.invocationCallOrder[0]).toBeLessThan(propParent().mock.invocationCallOrder[0])
+  })
+
+  test('a second press of Accept or Confirm while the first runs does nothing', async () => {
+    const accept = deferred()
+    acceptOffer.mockReturnValue(accept.promise as never)
+    const decline = deferred()
+    declineOffer.mockReturnValue(decline.promise as never)
+    const tree = await mount()
+
+    await press(tree, 'AcceptCredentialOffer')
+    await press(tree, 'AcceptCredentialOffer')
+    expect(acceptOffer).toHaveBeenCalledTimes(1)
+
+    await confirmDecline(tree)
+    await press(tree, 'ConfirmDeclineButton')
+    expect(declineOffer).toHaveBeenCalledTimes(1)
+
+    decline.resolve()
+    await settle()
+
+    expect(saveHistory).toHaveBeenCalledTimes(1)
+    expect(propParent()).toHaveBeenCalledTimes(1)
+  })
+
+  test('a re-render with the same record prepares nothing again', async () => {
+    const tree = await mount()
+
+    tree.rerender(element())
+    await settle()
+
+    expect(getFormatData).toHaveBeenCalledTimes(1)
+    expect(findInvitation).toHaveBeenCalledTimes(1)
+  })
+
+  // A new `onFailed` would report a missing record again, which nothing can show until #33.
+  test('gives the screen the same services and onFailed on every render', async () => {
+    const tree = await mount()
+    tree.rerender(element())
+    await settle()
+
+    const given = jest.mocked(CredentialOfferScreen).mock.calls.map(([props]) => props)
+    expect(given.length).toBeGreaterThan(1)
+    expect(new Set(given.map(({ services }) => services)).size).toBe(1)
+    expect(new Set(given.map(({ onFailed }) => onFailed)).size).toBe(1)
+  })
+
+  // Pins #33: the accept view throws while drawing, before the screen can report the missing record.
+  test('a missing record throws while drawing, and no error is emitted', () => {
+    current = undefined
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(() => render(element())).toThrow('Unable to fetch credential from Credo')
+
+    expect(errors.errors).toHaveLength(0)
+    consoleError.mockRestore()
+  })
+})

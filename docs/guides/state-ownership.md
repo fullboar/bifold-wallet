@@ -4,7 +4,7 @@ Read before reworking a pilot screen, or passing a feature state it used to read
 
 A reworked feature is given the app's state. It doesn't read it from Bifold's store. This lists the saved and shared state the pilot screens use, who reads and writes each piece, and who owns it.
 
-**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `f16bb63f`, plus the change that shared the tour rule ([#94](https://github.com/fullboar/bifold-wallet/issues/94)).
+**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `2405f51c`, plus the change that reworked the credential offer ([#94](https://github.com/fullboar/bifold-wallet/issues/94)).
 
 To rework a screen, find it under [By screen](#by-screen), then read the entries it names and the [owner decisions](#owner-decisions).
 
@@ -40,7 +40,7 @@ The pilot screens are `Connection`, `CredentialOffer`, `ProofRequest`, `Credenti
 
 ## What is covered
 
-The six screens are in `packages/core/src/screens`. `Connection` renders `CredentialOffer` and `ProofRequest`, and those render the two accept screens. The accept screens' logic and views are in `packages/core/src/features/`, and the screens are their wrappers.
+The six screens are in `packages/core/src/screens`. `Connection` renders `CredentialOffer` and `ProofRequest`, and those render the two accept screens. The logic and views of `CredentialOffer` and the accept screens are in `packages/core/src/features/`, and the screens are their wrappers.
 
 The five screens in `modules/openid/screens` are left out. They are separate flows with their own state. The pilot screens don't write it directly, but when `openIDUri` is passed, `Connection`'s default notification hook runs the OpenID module's offer flow. [Entry 11](#11-openid-touch-points) records where the two meet. Add the rest when those screens are reworked.
 
@@ -177,7 +177,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Written by (pilot):** `CredentialOffer`.
 - **Read and written elsewhere:** nothing else in this repository assigns it. When the offer is accepted, Credo sets the same field on its own copy of the record and saves it. On saved records it is read by `wallet/map-to-card.ts`, `utils/oca.ts`, `ContactCredentialListItem` and `LocalizedCredential` in `packages/oca`.
 - **Owner and reason:** the package. It is working data from the offer, and one screen writes it.
-- **A reworked screen receives:** nothing. It keeps the values in its own state and doesn't write to the shared record. The credential card reads them from the record today, so the rework has to hand the card the values another way. Credo sets the field when an offer is accepted, not when it arrives, so `ProofRequest` would no longer find an unaccepted offer's values there.
+- **A reworked screen receives:** a service that writes the offer's values to the shared record, supplied by the wrapper, until [#124](https://github.com/fullboar/bifold-wallet/issues/124). A copy of the record (`clone()`) would serve the card, but `ProofRequest` would then stop showing an unaccepted offer's values, because Credo sets the field when an offer is accepted, not when it arrives. That is #124's decision.
 - **A reworked screen reports:** nothing.
 
 ### 10. State passed through route params
@@ -210,14 +210,14 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 
 What each reworked screen takes in and reports. Numbers are entries. Names, types and timing are in [`feature-actions.md`](feature-actions.md).
 
-| Reworked screen         | State it takes in                                                                          | What it reports                                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `Connection`            | Its ids (10), records (7), workflow in progress (5), the app's notification list (6)       | The outcome, and the timeout. The wrapper writes history (4).                                                                  |
-| `CredentialOffer`       | Credential id (7). The metadata service (8). It keeps the offer's attributes itself (9).   | Accepted or declined. The wrapper writes history (4) and handles the tour (3).                                                 |
-| `CredentialOfferAccept` | Credential id (7), the metadata service (8), the delay setting, `confirmationOnly` (11)    | Done, or the user left before the credential arrived                                                                           |
-| `ProofRequest`          | Proof id (7), contact names (1), workflow in progress (5), optional view-JSON callback (2) | Shared, declined, cancelled, or ended elsewhere. A request to choose a credential, which waits (10). The wrapper does 3 and 4. |
-| `ProofRequestAccept`    | Proof id (7), `confirmationOnly` (11)                                                      | Done, or the user left while sending                                                                                           |
-| `ProofChangeCredential` | Proof id (7), the current choice and the alternatives (10)                                 | The chosen stored credential id. "Cancelled" is the app's answer.                                                              |
+| Reworked screen         | State it takes in                                                                                                                                                                | What it reports                                                                                                                |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `Connection`            | Its ids (10), records (7), workflow in progress (5), the app's notification list (6)                                                                                             | The outcome, and the timeout. The wrapper writes history (4).                                                                  |
+| `CredentialOffer`       | Credential id (7). The metadata service (8). A service that writes the offer's attributes to the record (9), until [#124](https://github.com/fullboar/bifold-wallet/issues/124). | Accepted or declined. The wrapper writes history (4) and handles the tour (3).                                                 |
+| `CredentialOfferAccept` | Credential id (7), the metadata service (8), the delay setting, `confirmationOnly` (11)                                                                                          | Done, or the user left before the credential arrived                                                                           |
+| `ProofRequest`          | Proof id (7), contact names (1), workflow in progress (5), optional view-JSON callback (2)                                                                                       | Shared, declined, cancelled, or ended elsewhere. A request to choose a credential, which waits (10). The wrapper does 3 and 4. |
+| `ProofRequestAccept`    | Proof id (7), `confirmationOnly` (11)                                                                                                                                            | Done, or the user left while sending                                                                                           |
+| `ProofChangeCredential` | Proof id (7), the current choice and the alternatives (10)                                                                                                                       | The chosen stored credential id. "Cancelled" is the app's answer.                                                              |
 
 ## Settings and services
 

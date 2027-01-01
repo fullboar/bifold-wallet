@@ -1,98 +1,138 @@
 import { useCredentialById } from '@bifold/react-hooks'
-import { DidCommCredentialPreviewAttribute } from '@credo-ts/didcomm'
-import { BrandingOverlay, MetaOverlay } from '@bifold/oca'
-import { Attribute, CredentialOverlay } from '@bifold/oca/build/legacy'
+import {
+  DidCommCredentialExchangeRecord,
+  DidCommCredentialPreviewAttribute,
+  DidCommCredentialPreviewAttributeOptions,
+} from '@credo-ts/didcomm'
 import { useIsFocused } from '@react-navigation/native'
-import React, { useCallback, useEffect, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { DeviceEventEmitter, StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import React, { useCallback, useEffect, useMemo } from 'react'
+import { DeviceEventEmitter } from 'react-native'
 
-import Button, { ButtonType } from '../components/buttons/Button'
-import ConnectionImage from '../components/misc/ConnectionImage'
-import CommonRemoveModal from '../components/modals/CommonRemoveModal'
-import Record from '../components/record/Record'
 import { EventTypes } from '../constants'
 import { TOKENS, useServices } from '../container-api'
 import { useAnimatedComponents } from '../contexts/animated-components'
 import { useNetwork } from '../contexts/network'
 import { DispatchAction } from '../contexts/reducers/store'
 import { useStore } from '../contexts/store'
-import { useTheme } from '../contexts/theme'
 import { useTour } from '../contexts/tour/tour-context'
-import { useOutOfBandByConnectionId } from '../hooks/connections'
+import CredentialOfferScreen from '../features/credential-offer/CredentialOfferScreen'
+import {
+  CredentialOfferOutcomeActions,
+  CredentialOfferResult,
+  CredentialOfferServices,
+} from '../features/credential-offer/useCredentialOfferViewModel'
 import { HistoryCardType, HistoryRecord } from '../modules/history/types'
 import { isTourDue } from '../state/tours/rules'
-import { BifoldError } from '../types/error'
 import { Screens, TabStacks } from '../types/navigators'
-import { ModalUsage } from '../types/remove'
-import { useAppAgent } from '../utils/agent'
-import {
-  getCredentialIdentifiers,
-  isValidAnonCredsCredential,
-  ensureCredentialMetadata,
-  getEffectiveCredentialName,
-} from '../utils/credential'
-import { useCredentialConnectionLabel } from '../utils/helpers'
-import { buildFieldsFromAnonCredsCredential } from '../utils/oca'
-import { testIdWithKey } from '../utils/testable'
-
-import CredentialOfferAccept from './CredentialOfferAccept'
 import { BaseTourID } from '../types/tour'
-import { ThemedText } from '../components/texts/ThemedText'
-import CredentialCardGen from '../components/misc/CredentialCardGen'
+import { useAppAgent } from '../utils/agent'
+import { ensureCredentialMetadata } from '../utils/credential'
+
+import { useCredentialOfferAcceptNavigation } from './CredentialOfferAccept'
 
 type CredentialOfferProps = {
   navigation: any
   credentialId: string
 }
 
+// Writes to the record the provider holds, where the credential card and the proof request read it, until #124.
+const setOfferAttributes = (
+  credential: DidCommCredentialExchangeRecord,
+  attributes: DidCommCredentialPreviewAttributeOptions[]
+) => {
+  credential.credentialAttributes = attributes.map((item) => new DidCommCredentialPreviewAttribute(item))
+}
+
+const useCredentialOfferServices = (): CredentialOfferServices => {
+  const { agent } = useAppAgent()
+  const [bundleResolver, logger] = useServices([TOKENS.UTIL_OCA_RESOLVER, TOKENS.UTIL_LOGGER])
+
+  const acceptOffer = useCallback(
+    (credentialExchangeRecordId: string) =>
+      agent.modules.didcomm.credentials.acceptOffer({ credentialExchangeRecordId }),
+    [agent]
+  )
+  const declineOffer = useCallback(
+    (credentialExchangeRecordId: string) =>
+      agent.modules.didcomm.credentials.declineOffer({ credentialExchangeRecordId }),
+    [agent]
+  )
+  const sendProblemReport = useCallback(
+    (credentialExchangeRecordId: string, description: string) =>
+      agent.modules.didcomm.credentials.sendProblemReport({ credentialExchangeRecordId, description }),
+    [agent]
+  )
+  const findConnection = useCallback(
+    (connectionId: string) => agent.modules.didcomm.connections.findById(connectionId),
+    [agent]
+  )
+  const getOfferFormatData = useCallback(
+    (credentialExchangeRecordId: string) => agent.modules.didcomm.credentials.getFormatData(credentialExchangeRecordId),
+    [agent]
+  )
+  const fillCredentialMetadata = useCallback<CredentialOfferServices['fillCredentialMetadata']>(
+    (credential, offerIds) => ensureCredentialMetadata(credential, agent, offerIds, logger),
+    [agent, logger]
+  )
+  const resolveOcaBundle = useCallback<CredentialOfferServices['resolveOcaBundle']>(
+    (params) => bundleResolver.resolveAllBundles(params),
+    [bundleResolver]
+  )
+  const findGoalCode = useCallback(
+    async (outOfBandId: string) =>
+      (await agent.modules.didcomm.oob.findById(outOfBandId))?.outOfBandInvitation?.goalCode,
+    [agent]
+  )
+
+  return useMemo(
+    () => ({
+      acceptOffer,
+      declineOffer,
+      sendProblemReport,
+      findConnection,
+      getOfferFormatData,
+      fillCredentialMetadata,
+      setOfferAttributes,
+      resolveOcaBundle,
+      findGoalCode,
+    }),
+    [
+      acceptOffer,
+      declineOffer,
+      sendProblemReport,
+      findConnection,
+      getOfferFormatData,
+      fillCredentialMetadata,
+      resolveOcaBundle,
+      findGoalCode,
+    ]
+  )
+}
+
 const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentialId }) => {
   const { agent } = useAppAgent()
-  const { t, i18n } = useTranslation()
-  const { ColorPalette } = useTheme()
-  const { RecordLoading } = useAnimatedComponents()
+  const animations = useAnimatedComponents()
   const { assertNetworkConnected } = useNetwork()
   const [
-    bundleResolver,
-    { enableTours: enableToursConfig },
+    { enableTours: enableToursConfig, connectionTimerDelay },
     logger,
     historyManagerCurried,
     historyEnabled,
     historyEventsLogger,
   ] = useServices([
-    TOKENS.UTIL_OCA_RESOLVER,
     TOKENS.CONFIG,
     TOKENS.UTIL_LOGGER,
     TOKENS.FN_LOAD_HISTORY,
     TOKENS.HISTORY_ENABLED,
     TOKENS.HISTORY_EVENTS_LOGGER,
   ])
-  const [loading, setLoading] = useState<boolean>(true)
-  const [buttonsVisible, setButtonsVisible] = useState(true)
-  const [acceptModalVisible, setAcceptModalVisible] = useState(false)
-  const [declineModalVisible, setDeclineModalVisible] = useState(false)
-  const [overlay, setOverlay] = useState<CredentialOverlay<BrandingOverlay>>({ presentationFields: [] })
+  const [ConnectionAlert] = useServices([TOKENS.COMPONENT_CONNECTION_ALERT])
   const credential = useCredentialById(credentialId)
-  const credentialConnectionLabel = useCredentialConnectionLabel(credential, overlay)
   const [store, dispatch] = useStore()
   const { start } = useTour()
   const screenIsFocused = useIsFocused()
-  const goalCode = useOutOfBandByConnectionId(credential?.connectionId ?? '')?.outOfBandInvitation?.goalCode
-  const [ConnectionAlert] = useServices([TOKENS.COMPONENT_CONNECTION_ALERT])
-
-  const styles = StyleSheet.create({
-    headerTextContainer: {
-      paddingHorizontal: 25,
-      paddingVertical: 16,
-    },
-    headerText: {
-      flexShrink: 1,
-    },
-    footerButton: {
-      paddingTop: 10,
-    },
-  })
+  const services = useCredentialOfferServices()
+  const { onDone, onLeft } = useCredentialOfferAcceptNavigation()
 
   useEffect(() => {
     const shouldShowTour = isTourDue({
@@ -116,76 +156,8 @@ const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentia
     dispatch,
   ])
 
-  useEffect(() => {
-    if (!agent || !credential) {
-      DeviceEventEmitter.emit(
-        EventTypes.ERROR_ADDED,
-        new BifoldError(t('Error.Title1035'), t('Error.Message1035'), t('CredentialOffer.CredentialNotFound'), 1035)
-      )
-    }
-  }, [agent, credential, t])
-
-  useEffect(() => {
-    if (!(credential && isValidAnonCredsCredential(credential) && agent)) {
-      return
-    }
-
-    const updateCredentialPreview = async () => {
-      const { ...formatData } = await agent.modules.didcomm.credentials.getFormatData(credential.id)
-      const { offer, offerAttributes } = formatData
-      const offerData = offer?.anoncreds ?? offer?.indy
-
-      if (offerData) {
-        await ensureCredentialMetadata(
-          credential,
-          agent,
-          {
-            schema_id: offerData.schema_id,
-            cred_def_id: offerData.cred_def_id,
-          },
-          logger
-        )
-      }
-
-      if (offerAttributes) {
-        credential.credentialAttributes = [
-          ...offerAttributes.map((item) => new DidCommCredentialPreviewAttribute(item)),
-        ]
-      }
-    }
-
-    const resolvePresentationFields = async () => {
-      const identifiers = getCredentialIdentifiers(credential)
-      const attributes = buildFieldsFromAnonCredsCredential(credential)
-      const bundle = await bundleResolver.resolveAllBundles({ identifiers, attributes, language: i18n.language })
-      const fields = bundle?.presentationFields ?? []
-      const metaOverlay = bundle?.metaOverlay ?? {}
-
-      return { fields, metaOverlay }
-    }
-
-    /**
-     * FIXME: Formatted data needs to be added to the record in Credo extensions
-     * For now the order here matters. The credential preview must be updated to
-     * add attributes (since these are not available in the offer).
-     * Once the credential is updated the presentation fields can be correctly resolved
-     */
-    setLoading(true)
-    updateCredentialPreview()
-      .then(() => resolvePresentationFields())
-      .then(({ fields, metaOverlay }) => {
-        setOverlay({
-          metaOverlay: metaOverlay as MetaOverlay,
-          presentationFields: (fields as Attribute[]).filter((field) => field.value),
-        })
-        setLoading(false)
-      })
-  }, [credential, agent, bundleResolver, i18n.language, logger])
-
-  const toggleDeclineModalVisible = useCallback(() => setDeclineModalVisible((prev) => !prev), [])
-
   const logHistoryRecord = useCallback(
-    async (type: HistoryCardType) => {
+    (type: HistoryCardType, { credentialId, credentialName, contactName }: CredentialOfferResult) => {
       try {
         if (!(agent && historyEnabled)) {
           logger.trace(
@@ -199,149 +171,61 @@ const CredentialOffer: React.FC<CredentialOfferProps> = ({ navigation, credentia
           logger.error(`[${CredentialOffer.name}]:[logHistoryRecord] Cannot save history, credential undefined!`)
           return
         }
-        const name = getEffectiveCredentialName(credential, overlay.metaOverlay?.name)
 
         /** Save history record for card accepted */
         const recordData: HistoryRecord = {
           type: type,
-          message: name,
+          message: credentialName,
           createdAt: credential?.createdAt,
           correspondenceId: credentialId,
-          correspondenceName: credentialConnectionLabel,
+          correspondenceName: contactName,
         }
         historyManager.saveHistory(recordData)
       } catch (err: unknown) {
         logger.error(`[${CredentialOffer.name}]:[logHistoryRecord] Error saving history: ${err}`)
       }
     },
-    [agent, historyEnabled, logger, historyManagerCurried, credential, credentialId, credentialConnectionLabel, overlay]
+    [agent, historyEnabled, logger, historyManagerCurried, credential]
   )
 
-  const handleAcceptTouched = useCallback(async () => {
-    try {
-      if (!(agent && credential && assertNetworkConnected())) {
-        return
-      }
-
-      setAcceptModalVisible(true)
-
-      await agent.modules.didcomm.credentials.acceptOffer({ credentialExchangeRecordId: credential.id })
+  const onAccepted = useCallback<CredentialOfferOutcomeActions['onAccepted']>(
+    (result) => {
       if (historyEventsLogger.logAttestationAccepted) {
-        const type = HistoryCardType.CardAccepted
-        await logHistoryRecord(type)
+        logHistoryRecord(HistoryCardType.CardAccepted, result)
       }
-    } catch (err: unknown) {
-      setButtonsVisible(true)
-      const error = new BifoldError(t('Error.Title1024'), t('Error.Message1024'), (err as Error)?.message ?? err, 1024)
-      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
-    }
-  }, [agent, credential, assertNetworkConnected, logHistoryRecord, t, historyEventsLogger.logAttestationAccepted])
+    },
+    [logHistoryRecord, historyEventsLogger.logAttestationAccepted]
+  )
 
-  const handleDeclineTouched = useCallback(async () => {
-    try {
-      if (agent && credential) {
-        const connectionId = credential.connectionId ?? ''
-        const connection = await agent.modules.didcomm.connections.findById(connectionId)
-
-        await agent.modules.didcomm.credentials.declineOffer({ credentialExchangeRecordId: credential.id })
-
-        if (connection) {
-          await agent.modules.didcomm.credentials.sendProblemReport({
-            credentialExchangeRecordId: credential.id,
-            description: t('CredentialOffer.Declined'),
-          })
-        }
-      }
-
-      toggleDeclineModalVisible()
+  const onDeclined = useCallback<CredentialOfferOutcomeActions['onDeclined']>(
+    (result) => {
       if (historyEventsLogger.logAttestationRefused) {
-        const type = HistoryCardType.CardDeclined
-        await logHistoryRecord(type)
+        logHistoryRecord(HistoryCardType.CardDeclined, result)
       }
 
       navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
-    } catch (err: unknown) {
-      const error = new BifoldError(t('Error.Title1025'), t('Error.Message1025'), (err as Error)?.message ?? err, 1025)
-      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
-    }
-  }, [
-    agent,
-    credential,
-    t,
-    toggleDeclineModalVisible,
-    navigation,
-    logHistoryRecord,
-    historyEventsLogger.logAttestationRefused,
-  ])
+    },
+    [logHistoryRecord, historyEventsLogger.logAttestationRefused, navigation]
+  )
 
-  const header = () => {
-    return (
-      <>
-        <ConnectionImage connectionId={credential?.connectionId} />
-        <View style={styles.headerTextContainer}>
-          <ThemedText style={styles.headerText} testID={testIdWithKey('HeaderText')}>
-            <ThemedText>{credentialConnectionLabel || t('ContactDetails.AContact')}</ThemedText>{' '}
-            {t('CredentialOffer.IsOfferingYouACredential')}
-          </ThemedText>
-        </View>
-        {!loading && credential && (
-          <View style={{ marginHorizontal: 15, marginBottom: 16 }}>
-            <CredentialCardGen credential={credential} />
-          </View>
-        )}
-      </>
-    )
-  }
-
-  const footer = () => {
-    return (
-      <View
-        style={{
-          paddingHorizontal: 25,
-          paddingVertical: 16,
-          paddingBottom: 26,
-          backgroundColor: ColorPalette.brand.secondaryBackground,
-        }}
-      >
-        {loading ? <RecordLoading /> : null}
-        {Boolean(credentialConnectionLabel) && goalCode === 'aries.vc.issue' && (
-          <ConnectionAlert connectionLabel={credentialConnectionLabel} />
-        )}
-        <View style={styles.footerButton}>
-          <Button
-            title={t('Global.Accept')}
-            accessibilityLabel={t('Global.Accept')}
-            testID={testIdWithKey('AcceptCredentialOffer')}
-            buttonType={ButtonType.Primary}
-            onPress={handleAcceptTouched}
-            disabled={!buttonsVisible}
-          />
-        </View>
-        <View style={styles.footerButton}>
-          <Button
-            title={t('Global.Decline')}
-            accessibilityLabel={t('Global.Decline')}
-            testID={testIdWithKey('DeclineCredentialOffer')}
-            buttonType={ButtonType.Secondary}
-            onPress={toggleDeclineModalVisible}
-            disabled={!buttonsVisible}
-          />
-        </View>
-      </View>
-    )
-  }
+  const onFailed = useCallback<CredentialOfferOutcomeActions['onFailed']>(({ error }) => {
+    DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
+  }, [])
 
   return (
-    <SafeAreaView style={{ flexGrow: 1 }} edges={['bottom', 'left', 'right']}>
-      <Record fields={overlay.presentationFields || []} header={header} footer={footer} />
-      <CredentialOfferAccept visible={acceptModalVisible} credentialId={credentialId} />
-      <CommonRemoveModal
-        usage={ModalUsage.CredentialOfferDecline}
-        visible={declineModalVisible}
-        onSubmit={handleDeclineTouched}
-        onCancel={toggleDeclineModalVisible}
-      />
-    </SafeAreaView>
+    <CredentialOfferScreen
+      credentialId={credentialId}
+      services={services}
+      checkNetwork={assertNetworkConnected}
+      timeoutMs={connectionTimerDelay}
+      animations={animations}
+      ConnectionAlert={ConnectionAlert}
+      onDone={onDone}
+      onLeft={onLeft}
+      onAccepted={onAccepted}
+      onDeclined={onDeclined}
+      onFailed={onFailed}
+    />
   )
 }
 
