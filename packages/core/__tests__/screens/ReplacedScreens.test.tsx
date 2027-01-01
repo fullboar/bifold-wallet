@@ -551,4 +551,53 @@ describe('a wallet with its own offer and proof request screens', () => {
       ['load', 1034],
     ])
   })
+
+  test.each([
+    ['offer', 'offer-invitation', 'accept', 'offer-pending'],
+    ['proof request', 'proof-invitation', 'share', 'proof-sending'],
+  ])('leaving the wallet’s %s screen before it has finished goes where the wallet says', async (_, id, send, leave) => {
+    const tree = await mount({ oobRecordId: id })
+    await press(tree, send)
+
+    await press(tree, leave)
+
+    expect(route()).toBe('Home')
+  })
+
+  test.each([
+    ['offer', 'offer-invitation', 'accept', appAcceptOffer, ['accept', 1024]],
+    ['proof request', 'proof-invitation', 'share', appAcceptRequest, ['share', 1027]],
+  ])('a failure of the wallet’s own %s service is reported to the wallet', async (_, id, send, service, failure) => {
+    service.mockRejectedValue(new Error('not sent'))
+    const tree = await mount({ oobRecordId: id })
+
+    await press(tree, send)
+
+    expect(appReportsFailure.mock.calls.map(([{ operation, error }]) => [operation, error.code])).toEqual([failure])
+    expect(route()).toBe('Invitation')
+  })
+
+  test('the wallet’s proof request screen cancels a request it cannot answer', async () => {
+    const { predicates } = paintMatches()
+    jest
+      .mocked(proofs.getCredentialsForRequest)
+      .mockImplementation(async () => credentialsAnswer({ attributes: { colour: [] }, predicates }) as never)
+    const tree = await mount({ oobRecordId: 'proof-invitation' })
+    expect(has(tree, 'share')).toBe(false)
+
+    await press(tree, 'cancel')
+
+    expect(jest.mocked(proofs.declineRequest).mock.calls).toEqual([[{ proofExchangeRecordId: 'proof-one' }]])
+    expect(route()).toBe('Home')
+  })
+
+  test('the wallet’s proof request screen is left when the request ends elsewhere', async () => {
+    const tree = await mount({ oobRecordId: 'proof-invitation' })
+    expect(has(tree, 'app-proof proof-one')).toBe(true)
+
+    await act(async () => requests.set(proofRecord('proof-one', DidCommProofState.Abandoned)))
+    await moved()
+
+    expect(route()).toBe('Home')
+  })
 })
