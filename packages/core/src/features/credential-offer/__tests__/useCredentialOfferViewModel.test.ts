@@ -1,0 +1,898 @@
+import { useConnectionById, useCredentialById } from '@bifold/react-hooks'
+import {
+  DidCommConnectionRecord,
+  DidCommCredentialExchangeRecord,
+  DidCommCredentialPreviewAttribute,
+  DidCommCredentialPreviewAttributeOptions,
+  DidCommCredentialRole,
+  DidCommCredentialState,
+  DidCommDidExchangeRole,
+  DidCommDidExchangeState,
+} from '@credo-ts/didcomm'
+import { act, renderHook } from '@testing-library/react-native'
+
+import { useServices } from '../../../container-api'
+import { MockLogger } from '../../../testing/MockLogger'
+import { BifoldError } from '../../../types/error'
+import { CredentialOfferViewModelArgs, useCredentialOfferViewModel } from '../useCredentialOfferViewModel'
+
+jest.mock('../../../container-api', () => ({
+  ...jest.requireActual('../../../container-api'),
+  useServices: jest.fn(),
+}))
+
+let mockLanguage = 'en'
+const mockTranslate = (key: string) => key
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: mockTranslate, i18n: { language: mockLanguage } }),
+}))
+
+const metadataKey = '_anoncreds/credential'
+const identifiers = { schemaId: 'the-schema', credentialDefinitionId: 'the-cred-def' }
+const offerAttributes = [
+  { name: 'given_name', value: 'Ada' },
+  { name: 'nickname', value: '' },
+]
+
+type RecordOptions = {
+  id?: string
+  state?: DidCommCredentialState
+  connectionId?: string | null
+  metadata?: Record<string, unknown>
+}
+
+const offer = ({
+  id = 'offer',
+  state = DidCommCredentialState.OfferReceived,
+  connectionId = 'the-connection',
+  metadata = {},
+}: RecordOptions = {}) => {
+  const record = new DidCommCredentialExchangeRecord({
+    id,
+    state,
+    connectionId: connectionId ?? undefined,
+    threadId: `${id}-thread`,
+    protocolVersion: 'v2',
+    role: DidCommCredentialRole.Holder,
+  })
+  record.metadata.set(metadataKey, { ...identifiers, ...metadata })
+
+  return record
+}
+
+const connection = (theirLabel?: string) =>
+  new DidCommConnectionRecord({
+    id: 'the-connection',
+    theirLabel,
+    outOfBandId: 'the-invitation',
+    role: DidCommDidExchangeRole.Requester,
+    state: DidCommDidExchangeState.Completed,
+  })
+
+const deferred = <T = void>() => {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done
+    reject = fail
+  })
+
+  return { promise, resolve, reject }
+}
+
+const settle = () => act(async () => {})
+
+const writeAttributes = (
+  record: DidCommCredentialExchangeRecord,
+  attributes: DidCommCredentialPreviewAttributeOptions[]
+) => {
+  record.credentialAttributes = attributes.map((item) => new DidCommCredentialPreviewAttribute(item))
+}
+
+const fakeServices = () => ({
+  acceptOffer: jest.fn().mockResolvedValue(undefined),
+  declineOffer: jest.fn().mockResolvedValue(undefined),
+  sendProblemReport: jest.fn().mockResolvedValue(undefined),
+  findConnection: jest.fn().mockResolvedValue(undefined),
+  getOfferFormatData: jest.fn().mockResolvedValue({ offer: { anoncreds: {} }, offerAttributes }),
+  fillCredentialMetadata: jest.fn().mockResolvedValue(false),
+  setOfferAttributes: jest.fn(writeAttributes),
+  resolveOcaBundle: jest.fn(async ({ attributes }) => ({
+    presentationFields: attributes,
+    metaOverlay: { name: 'Bundle Name', issuer: 'Bundle Issuer' },
+  })) as jest.Mock,
+  findGoalCode: jest.fn().mockResolvedValue('aries.vc.issue'),
+})
+
+describe('useCredentialOfferViewModel', () => {
+  let current: DidCommCredentialExchangeRecord | undefined
+  let contact: DidCommConnectionRecord | undefined
+  let logger: MockLogger
+  let services: ReturnType<typeof fakeServices>
+  let checkNetwork: jest.Mock
+  let onAccepted: jest.Mock
+  let onDeclined: jest.Mock
+  let onFailed: jest.Mock
+
+  const args = (overrides: Partial<CredentialOfferViewModelArgs> = {}): CredentialOfferViewModelArgs => ({
+    credentialId: 'offer',
+    services,
+    checkNetwork,
+    onAccepted,
+    onDeclined,
+    onFailed,
+    ...overrides,
+  })
+
+  const mount = async (overrides?: Partial<CredentialOfferViewModelArgs>) => {
+    const hook = renderHook((props: CredentialOfferViewModelArgs) => useCredentialOfferViewModel(props), {
+      initialProps: args(overrides),
+    })
+    await settle()
+    return hook
+  }
+
+  type Hook = Awaited<ReturnType<typeof mount>>
+
+  const update = async (hook: Hook, overrides?: Partial<CredentialOfferViewModelArgs>) => {
+    hook.rerender(args(overrides))
+    await settle()
+  }
+
+  const accept = (hook: Hook) => act(() => hook.result.current.handleAccept())
+  const toggleDecline = (hook: Hook) => act(() => hook.result.current.handleToggleDeclineConfirmation())
+  const confirmDecline = (hook: Hook) => act(() => hook.result.current.handleConfirmDecline())
+  const decline = async (hook: Hook) => {
+    toggleDecline(hook)
+    await confirmDecline(hook)
+  }
+
+  // Starts a handler without waiting for it. The promise is boxed so that awaiting this doesn't wait for it.
+  const start = async (handler: () => Promise<void>) => {
+    let running!: Promise<void>
+    await act(async () => {
+      running = handler()
+    })
+    return [running]
+  }
+
+  const result = { credentialId: 'offer', credentialName: 'Bundle Name', contactName: 'Faber College' }
+
+  const expectNoOutcome = () => {
+    expect(onAccepted).not.toHaveBeenCalled()
+    expect(onDeclined).not.toHaveBeenCalled()
+  }
+
+  const expectOneFailure = (operation: 'accept' | 'decline', message: string) => {
+    const code = operation === 'accept' ? 1024 : 1025
+    expect(onFailed).toHaveBeenCalledTimes(1)
+    const [failure] = onFailed.mock.calls[0]
+    expect(failure.operation).toBe(operation)
+    expect(failure.error).toBeInstanceOf(BifoldError)
+    expect(failure.error).toMatchObject({
+      code,
+      title: `Error.Title${code}`,
+      description: `Error.Message${code}`,
+      message,
+    })
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockLanguage = 'en'
+    current = offer()
+    contact = connection('Faber College')
+    logger = new MockLogger()
+    services = fakeServices()
+    checkNetwork = jest.fn().mockReturnValue(true)
+    onAccepted = jest.fn()
+    onDeclined = jest.fn()
+    onFailed = jest.fn()
+    jest.mocked(useCredentialById).mockImplementation(() => current)
+    jest.mocked(useConnectionById).mockImplementation((id) => (id === contact?.id ? contact : undefined))
+    jest.mocked(useServices).mockReturnValue([logger] as never)
+  })
+
+  test('reads the offer by id and hands back that record object', async () => {
+    const hook = await mount()
+
+    expect(jest.mocked(useCredentialById).mock.calls[0]).toEqual(['offer'])
+    expect(hook.result.current.credential).toBe(current)
+  })
+
+  describe('accept', () => {
+    test('shows the accept view at the press, and reports accepted only when the call resolves', async () => {
+      const call = deferred()
+      services.acceptOffer.mockReturnValue(call.promise)
+      const hook = await mount()
+      expect(hook.result.current.isAcceptViewVisible).toBe(false)
+
+      const [running] = await start(hook.result.current.handleAccept)
+
+      expect(hook.result.current.isAcceptViewVisible).toBe(true)
+      expect(services.acceptOffer.mock.calls).toEqual([['offer']])
+      expect(onAccepted).not.toHaveBeenCalled()
+
+      await act(async () => {
+        call.resolve()
+        await running
+      })
+
+      expect(onAccepted.mock.calls).toEqual([[result]])
+      expect(onDeclined).not.toHaveBeenCalled()
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test('asks the network on each press', async () => {
+      const hook = await mount()
+
+      await accept(hook)
+      await accept(hook)
+
+      expect(checkNetwork).toHaveBeenCalledTimes(2)
+    })
+
+    test('does nothing and reports nothing when the network check says no', async () => {
+      checkNetwork.mockReturnValue(false)
+      const hook = await mount()
+
+      await accept(hook)
+
+      expect(hook.result.current.isAcceptViewVisible).toBe(false)
+      expect(services.acceptOffer).not.toHaveBeenCalled()
+      expect(onFailed).not.toHaveBeenCalled()
+      expectNoOutcome()
+    })
+
+    test('does nothing without a record, and does not ask the network', async () => {
+      current = undefined
+      const hook = await mount()
+      onFailed.mockClear()
+
+      await accept(hook)
+
+      expect(checkNetwork).not.toHaveBeenCalled()
+      expect(services.acceptOffer).not.toHaveBeenCalled()
+      expect(hook.result.current.isAcceptViewVisible).toBe(false)
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test('reports a rejected call once as 1024, and leaves the accept view up', async () => {
+      services.acceptOffer.mockRejectedValue(new Error('accept failed'))
+      const hook = await mount()
+
+      await accept(hook)
+
+      expectOneFailure('accept', 'accept failed')
+      expectNoOutcome()
+      expect(hook.result.current.isAcceptViewVisible).toBe(true)
+    })
+
+    test('reports a thrown value that is not an error as the message', async () => {
+      services.acceptOffer.mockRejectedValue('no route')
+      const hook = await mount()
+
+      await accept(hook)
+
+      expectOneFailure('accept', 'no route')
+    })
+
+    test('reports a failed network check as a failed accept', async () => {
+      checkNetwork.mockImplementation(() => {
+        throw new Error('no network service')
+      })
+      const hook = await mount()
+
+      await accept(hook)
+
+      expectOneFailure('accept', 'no network service')
+      expect(services.acceptOffer).not.toHaveBeenCalled()
+    })
+
+    test('reports one failure when the record moved on before the call rejected', async () => {
+      const call = deferred()
+      services.acceptOffer.mockReturnValue(call.promise)
+      const hook = await mount()
+      const [running] = await start(hook.result.current.handleAccept)
+
+      current = offer({ state: DidCommCredentialState.RequestSent })
+      await update(hook)
+      await act(async () => {
+        call.reject(new Error('send failed'))
+        await running
+      })
+
+      expectOneFailure('accept', 'send failed')
+      expectNoOutcome()
+      expect(hook.result.current.isAcceptViewVisible).toBe(true)
+    })
+
+    test('does not report a throwing onAccepted as a failed accept', async () => {
+      onAccepted.mockImplementation(() => {
+        throw new Error('bug in the app')
+      })
+      const hook = await mount()
+
+      await expect(accept(hook)).rejects.toThrow('bug in the app')
+
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('decline', () => {
+    test('opens and closes the confirmation, and calls nothing', async () => {
+      const hook = await mount()
+
+      toggleDecline(hook)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+
+      toggleDecline(hook)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+
+      expect(services.findConnection).not.toHaveBeenCalled()
+      expect(services.declineOffer).not.toHaveBeenCalled()
+    })
+
+    test('looks the connection up, declines, reports the problem, closes, then reports declined', async () => {
+      services.findConnection.mockResolvedValue(contact)
+      const hook = await mount()
+
+      await decline(hook)
+
+      expect(services.findConnection.mock.calls).toEqual([['the-connection']])
+      expect(services.declineOffer.mock.calls).toEqual([['offer']])
+      expect(services.sendProblemReport.mock.calls).toEqual([['offer', 'CredentialOffer.Declined']])
+      expect(onDeclined.mock.calls).toEqual([[result]])
+      const order = [services.findConnection, services.declineOffer, services.sendProblemReport, onDeclined].map(
+        (call) => call.mock.invocationCallOrder[0]
+      )
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+      expect(onAccepted).not.toHaveBeenCalled()
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test('sends no problem report without a connection', async () => {
+      const hook = await mount()
+
+      await decline(hook)
+
+      expect(services.declineOffer).toHaveBeenCalledTimes(1)
+      expect(services.sendProblemReport).not.toHaveBeenCalled()
+      expect(onDeclined).toHaveBeenCalledTimes(1)
+    })
+
+    test('looks up an empty id for an offer without a connection', async () => {
+      current = offer({ connectionId: null })
+      const hook = await mount()
+
+      await decline(hook)
+
+      expect(services.findConnection.mock.calls).toEqual([['']])
+    })
+
+    test('does nothing without a record', async () => {
+      current = undefined
+      const hook = await mount()
+      onFailed.mockClear()
+
+      await decline(hook)
+
+      expect(services.findConnection).not.toHaveBeenCalled()
+      expect(services.declineOffer).not.toHaveBeenCalled()
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+      expect(onFailed).not.toHaveBeenCalled()
+      expectNoOutcome()
+    })
+
+    // The problem report case pins #32.
+    test.each([
+      ['findConnection', 0, 0],
+      ['declineOffer', 1, 0],
+      ['sendProblemReport', 1, 1],
+    ] as const)('reports a rejected %s once as 1025, and stays open', async (failing, declines, reports) => {
+      services.findConnection.mockResolvedValue(contact)
+      services[failing].mockRejectedValue(new Error(`${failing} failed`))
+      const hook = await mount()
+
+      await decline(hook)
+
+      expectOneFailure('decline', `${failing} failed`)
+      expectNoOutcome()
+      expect(services.declineOffer).toHaveBeenCalledTimes(declines)
+      expect(services.sendProblemReport).toHaveBeenCalledTimes(reports)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+    })
+
+    test('declines and reports on a retry after a failure', async () => {
+      services.declineOffer.mockRejectedValueOnce(new Error('decline failed'))
+      const hook = await mount()
+      await decline(hook)
+
+      await confirmDecline(hook)
+
+      expect(services.declineOffer).toHaveBeenCalledTimes(2)
+      expect(onDeclined.mock.calls).toEqual([[result]])
+      expect(onFailed).toHaveBeenCalledTimes(1)
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+    })
+
+    // Pins #32 and #108: the record is already declined, so the retry can't work.
+    test('stays open and tries the decline again when the report rejects after the record moved on', async () => {
+      const report = deferred()
+      services.findConnection.mockResolvedValue(contact)
+      services.sendProblemReport.mockReturnValueOnce(report.promise)
+      const hook = await mount()
+      toggleDecline(hook)
+      const [running] = await start(hook.result.current.handleConfirmDecline)
+
+      current = offer({ state: DidCommCredentialState.Declined })
+      await update(hook)
+      await act(async () => {
+        report.reject(new Error('report failed'))
+        await running
+      })
+
+      expectOneFailure('decline', 'report failed')
+      expectNoOutcome()
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+
+      await confirmDecline(hook)
+
+      expect(services.declineOffer).toHaveBeenCalledTimes(2)
+    })
+
+    test('has closed by the time onDeclined runs, and does not report a throwing one as a failure', async () => {
+      onDeclined.mockImplementation(() => {
+        throw new Error('bug in the app')
+      })
+      const hook = await mount()
+      toggleDecline(hook)
+
+      await act(async () => {
+        await expect(hook.result.current.handleConfirmDecline()).rejects.toThrow('bug in the app')
+      })
+
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('what a handler returns and holds', () => {
+    test.each([
+      ['handleAccept', 'acceptOffer', 'resolves', () => onAccepted],
+      ['handleAccept', 'acceptOffer', 'rejects', () => onFailed],
+      ['handleConfirmDecline', 'declineOffer', 'resolves', () => onDeclined],
+      ['handleConfirmDecline', 'declineOffer', 'rejects', () => onFailed],
+    ] as const)('%s stays pending until %s %s and that is reported', async (handler, service, outcome, report) => {
+      const call = deferred()
+      services[service].mockReturnValue(call.promise)
+      const hook = await mount()
+      let reportsWhenSettled: number | undefined
+
+      await act(async () => {
+        hook.result.current[handler]().then(() => {
+          reportsWhenSettled = report().mock.calls.length
+        })
+      })
+      expect(reportsWhenSettled).toBeUndefined()
+
+      await act(async () => {
+        if (outcome === 'resolves') {
+          call.resolve()
+        } else {
+          call.reject(new Error('failed'))
+        }
+      })
+
+      expect(reportsWhenSettled).toBe(1)
+    })
+
+    test('uses the services, network check and callbacks of the render it was pressed in', async () => {
+      const hook = await mount()
+      const next = {
+        services: { ...fakeServices(), findConnection: jest.fn().mockResolvedValue(contact) },
+        checkNetwork: jest.fn().mockReturnValue(true),
+        onAccepted: jest.fn(),
+        onDeclined: jest.fn(),
+        onFailed: jest.fn(),
+      }
+      await update(hook, next)
+
+      await accept(hook)
+      await decline(hook)
+
+      expect(next.checkNetwork).toHaveBeenCalledTimes(1)
+      expect(next.services.acceptOffer).toHaveBeenCalledTimes(1)
+      expect(next.services.findConnection).toHaveBeenCalledTimes(1)
+      expect(next.services.declineOffer).toHaveBeenCalledTimes(1)
+      expect(next.services.sendProblemReport).toHaveBeenCalledTimes(1)
+      expect(next.onAccepted).toHaveBeenCalledTimes(1)
+      expect(next.onDeclined).toHaveBeenCalledTimes(1)
+      expectNoOutcome()
+
+      next.services.acceptOffer.mockRejectedValue(new Error('accept failed'))
+      next.services.declineOffer.mockRejectedValue(new Error('decline failed'))
+      await accept(hook)
+      await decline(hook)
+
+      expect(next.onFailed).toHaveBeenCalledTimes(2)
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test.each([
+      ['handleAccept', 'acceptOffer', 'onAccepted'],
+      ['handleConfirmDecline', 'declineOffer', 'onDeclined'],
+    ] as const)('%s keeps the callback it was pressed with', async (handler, service, callback) => {
+      const call = deferred()
+      services[service].mockReturnValue(call.promise)
+      const hook = await mount()
+      const pressedWith = args()[callback] as jest.Mock
+      const [running] = await start(hook.result.current[handler])
+      const later = jest.fn()
+
+      await update(hook, { [callback]: later })
+      await act(async () => {
+        call.resolve()
+        await running
+      })
+
+      expect(pressedWith).toHaveBeenCalledTimes(1)
+      expect(later).not.toHaveBeenCalled()
+    })
+
+    test.each([
+      ['handleAccept', 'acceptOffer', () => onAccepted],
+      ['handleConfirmDecline', 'declineOffer', () => onDeclined],
+    ] as const)('%s still reports when the feature is removed during the call', async (handler, service, report) => {
+      const call = deferred()
+      services[service].mockReturnValue(call.promise)
+      const hook = await mount()
+      const [running] = await start(hook.result.current[handler])
+
+      hook.unmount()
+      await act(async () => {
+        call.resolve()
+        await running
+      })
+
+      expect(report().mock.calls).toEqual([[result]])
+    })
+
+    test('reports the record it was pressed for when another takes its place', async () => {
+      const call = deferred()
+      services.acceptOffer.mockReturnValue(call.promise)
+      const hook = await mount()
+      const [running] = await start(hook.result.current.handleAccept)
+
+      current = offer({ id: 'next-offer' })
+      await update(hook, { credentialId: 'next-offer' })
+      await act(async () => {
+        call.resolve()
+        await running
+      })
+
+      expect(onAccepted.mock.calls).toEqual([[result]])
+    })
+  })
+
+  describe('the names in a result', () => {
+    const unnamedBundle = () => services.resolveOcaBundle.mockResolvedValue({ presentationFields: [], metaOverlay: {} })
+
+    test.each([
+      ['the credential definition tag', { credDefTag: 'Tag Name', schemaName: 'Schema Name' }, 'Tag Name'],
+      ['the schema name', { schemaName: 'Schema Name' }, 'Schema Name'],
+      ['the default', {}, 'Credential'],
+    ])('falls back from the bundle name to %s', async (_, metadata, credentialName) => {
+      unnamedBundle()
+      current = offer({ metadata })
+      const hook = await mount()
+
+      await accept(hook)
+
+      expect(onAccepted).toHaveBeenCalledWith({ ...result, credentialName })
+    })
+
+    test('names the contact by the bundle issuer when the connection has no name', async () => {
+      contact = connection()
+      const hook = await mount()
+
+      expect(hook.result.current.contactName).toBe('Bundle Issuer')
+      expect(hook.result.current.headerContactName).toBe('Bundle Issuer')
+      await accept(hook)
+      expect(onAccepted).toHaveBeenCalledWith({ ...result, contactName: 'Bundle Issuer' })
+    })
+
+    test('has what is known before the bundle loads', async () => {
+      services.getOfferFormatData.mockReturnValue(new Promise(() => {}))
+      contact = connection()
+      current = offer({ metadata: { schemaName: 'Schema Name' } })
+      const hook = await mount()
+
+      await accept(hook)
+
+      expect(onAccepted).toHaveBeenCalledWith({
+        credentialId: 'offer',
+        credentialName: 'Schema Name',
+        contactName: 'the-connection',
+      })
+    })
+
+    describe.each([
+      ['a credential definition tag', { credDefTag: 5 }],
+      ['a schema name', { schemaName: { secret: 'private' } }],
+    ])('with %s that is not a string', (_, metadata) => {
+      beforeEach(() => {
+        unnamedBundle()
+        current = offer({ metadata })
+      })
+
+      test.each([
+        ['accepted', accept, () => onAccepted],
+        ['declined', decline, () => onDeclined],
+      ])('still reports %s, under the default name, and logs only the class', async (_, press, report) => {
+        const hook = await mount()
+
+        await press(hook)
+
+        expect(report()).toHaveBeenCalledWith({ ...result, credentialName: 'Credential' })
+        expect(onFailed).not.toHaveBeenCalled()
+        expect(logger.warn.mock.calls).toEqual([['Failed to read the credential name', { errorName: 'TypeError' }]])
+      })
+    })
+  })
+
+  test.each([
+    ['accept', () => services.acceptOffer, accept],
+    ['decline', () => services.declineOffer, decline],
+  ])('reports a BifoldError from %s as that same error', async (operation, service, press) => {
+    const error = new BifoldError('title', 'description', 'message', 9999)
+    service().mockRejectedValue(error)
+    const hook = await mount()
+
+    await press(hook)
+
+    expect(onFailed).toHaveBeenCalledTimes(1)
+    expect(onFailed.mock.calls[0][0].operation).toBe(operation)
+    expect(onFailed.mock.calls[0][0].error).toBe(error)
+  })
+
+  describe('a missing record', () => {
+    test('is reported once as a failed load, without waiting', async () => {
+      current = undefined
+      const hook = renderHook(() => useCredentialOfferViewModel(args()))
+
+      expect(onFailed).toHaveBeenCalledTimes(1)
+      await update(hook)
+
+      expect(onFailed).toHaveBeenCalledTimes(1)
+      const [failure] = onFailed.mock.calls[0]
+      expect(failure.operation).toBe('load')
+      expect(failure.error).toMatchObject({
+        code: 1035,
+        title: 'Error.Title1035',
+        description: 'Error.Message1035',
+        message: 'CredentialOffer.CredentialNotFound',
+      })
+    })
+
+    test('is reported again to a new onFailed', async () => {
+      current = undefined
+      const hook = await mount()
+      const next = jest.fn()
+
+      await update(hook, { onFailed: next })
+
+      expect(next).toHaveBeenCalledTimes(1)
+    })
+
+    test('is reported when a record goes', async () => {
+      const hook = await mount()
+      expect(onFailed).not.toHaveBeenCalled()
+
+      current = undefined
+      await update(hook)
+
+      expect(onFailed).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('preparing the offer', () => {
+    const prepareCalls = () => [
+      services.getOfferFormatData,
+      services.fillCredentialMetadata,
+      services.setOfferAttributes,
+      services.resolveOcaBundle,
+    ]
+
+    const values = (hook: Hook) => hook.result.current.fields.map((field) => (field as { value?: unknown }).value)
+
+    test.each([
+      ['a record that is not a valid offer', () => offer({ state: DidCommCredentialState.RequestSent })],
+      ['no record', () => undefined],
+    ])('calls nothing and stays loading for %s', async (_, record) => {
+      current = record()
+
+      const hook = await mount()
+
+      prepareCalls().forEach((call) => expect(call).not.toHaveBeenCalled())
+      expect(hook.result.current.isLoading).toBe(true)
+    })
+
+    test('fills the metadata, writes the offered values, then resolves the bundle from the record', async () => {
+      const anoncreds = { schema_id: 'offered-schema', cred_def_id: 'offered-cred-def', nonce: 'unused' }
+      services.getOfferFormatData.mockResolvedValue({ offer: { anoncreds }, offerAttributes })
+
+      const hook = await mount()
+
+      expect(services.getOfferFormatData.mock.calls).toEqual([['offer']])
+      expect(services.fillCredentialMetadata.mock.calls).toEqual([
+        [current, { schema_id: 'offered-schema', cred_def_id: 'offered-cred-def' }],
+      ])
+      expect(services.fillCredentialMetadata.mock.calls[0][0]).toBe(current)
+      expect(services.setOfferAttributes.mock.calls).toEqual([[current, offerAttributes]])
+      expect(services.setOfferAttributes.mock.calls[0][0]).toBe(current)
+      const [{ identifiers: asked, attributes, language }] = services.resolveOcaBundle.mock.calls[0]
+      expect(asked).toEqual(identifiers)
+      expect(attributes).toMatchObject(offerAttributes)
+      expect(language).toBe('en')
+      const order = prepareCalls().map((call) => call.mock.invocationCallOrder[0])
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+      expect(values(hook)).toEqual(['Ada'])
+      expect(hook.result.current.isLoading).toBe(false)
+    })
+
+    test.each([
+      [
+        'anoncreds before indy',
+        { anoncreds: { schema_id: 'anoncreds' }, indy: { schema_id: 'indy' } },
+        [{ schema_id: 'anoncreds' }],
+      ],
+      ['indy without anoncreds', { indy: { schema_id: 'indy' } }, [{ schema_id: 'indy' }]],
+      ['nothing without either', {}, []],
+      ['nothing without an offer', undefined, []],
+    ])('fills the metadata from %s', async (_, offered, expected) => {
+      services.getOfferFormatData.mockResolvedValue({ offer: offered })
+
+      const hook = await mount()
+
+      expect(services.fillCredentialMetadata.mock.calls.map(([, ids]) => ids)).toEqual(expected)
+      expect(hook.result.current.isLoading).toBe(false)
+    })
+
+    test('writes no values when the offer has none', async () => {
+      services.getOfferFormatData.mockResolvedValue({})
+
+      await mount()
+
+      expect(services.setOfferAttributes).not.toHaveBeenCalled()
+    })
+
+    test('has no fields, and stops loading, without a bundle', async () => {
+      services.resolveOcaBundle.mockResolvedValue(undefined)
+
+      const hook = await mount()
+
+      expect(hook.result.current.fields).toEqual([])
+      expect(hook.result.current.isLoading).toBe(false)
+    })
+
+    test('asks for the bundle in the current language, and again when it changes', async () => {
+      const hook = await mount()
+      mockLanguage = 'fr'
+
+      await update(hook)
+
+      expect(services.resolveOcaBundle.mock.calls.map(([params]) => params.language)).toEqual(['en', 'fr'])
+    })
+
+    test('runs again, loading, for a new record object', async () => {
+      const hook = await mount()
+      services.getOfferFormatData.mockReturnValue(new Promise(() => {}))
+      current = offer()
+
+      await update(hook)
+
+      expect(services.getOfferFormatData).toHaveBeenCalledTimes(2)
+      expect(hook.result.current.isLoading).toBe(true)
+    })
+
+    test.each(['getOfferFormatData', 'fillCredentialMetadata', 'setOfferAttributes', 'resolveOcaBundle'] as const)(
+      'runs again when %s is replaced',
+      async (name) => {
+        const hook = await mount()
+        const next = { ...services, [name]: fakeServices()[name] }
+
+        await update(hook, { services: next })
+
+        expect(next[name]).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    test('does not run again for a new services object with the same functions', async () => {
+      const hook = await mount()
+
+      await update(hook, { services: { ...services } })
+      await update(hook)
+
+      prepareCalls().forEach((call) => expect(call).toHaveBeenCalledTimes(1))
+    })
+
+    // Pins #107.
+    test.each(['getOfferFormatData', 'fillCredentialMetadata', 'setOfferAttributes', 'resolveOcaBundle'] as const)(
+      'stays loading, reports nothing and logs only the class when %s fails',
+      async (name) => {
+        const error = new TypeError('private detail')
+        if (name === 'setOfferAttributes') {
+          services.setOfferAttributes.mockImplementation(() => {
+            throw error
+          })
+        } else {
+          services[name].mockRejectedValue(error)
+        }
+
+        const hook = await mount()
+
+        expect(hook.result.current.isLoading).toBe(true)
+        expect(onFailed).not.toHaveBeenCalled()
+        expectNoOutcome()
+        expect(logger.error.mock.calls).toEqual([
+          ['Failed to prepare the credential offer for display', { errorName: 'TypeError' }],
+        ])
+      }
+    )
+
+    // Pins #122.
+    test('lets an older run that finishes last overwrite a newer one', async () => {
+      const older = deferred<unknown>()
+      services.resolveOcaBundle.mockReturnValueOnce(older.promise)
+      const hook = await mount()
+      current = offer()
+      await update(hook)
+      expect(values(hook)).toEqual(['Ada'])
+
+      await act(async () => older.resolve({ presentationFields: [{ name: 'given_name', value: 'Grace' }] }))
+
+      expect(values(hook)).toEqual(['Grace'])
+    })
+  })
+
+  describe('the connection alert and header', () => {
+    test.each([
+      ['aries.vc.issue', true],
+      ['aries.vc.verify', false],
+      [undefined, false],
+    ])('for the goal code %s, shows the alert: %s', async (goalCode, shown) => {
+      services.findGoalCode.mockResolvedValue(goalCode)
+
+      const hook = await mount()
+
+      expect(services.findGoalCode.mock.calls).toEqual([['the-invitation']])
+      expect(hook.result.current.showsConnectionAlert).toBe(shown)
+    })
+
+    test('shows no alert without a contact name', async () => {
+      const lookup = deferred<string>()
+      services.findGoalCode.mockReturnValue(lookup.promise)
+      const hook = await mount()
+      current = undefined
+      await update(hook)
+
+      await act(async () => lookup.resolve('aries.vc.issue'))
+
+      expect(hook.result.current.showsConnectionAlert).toBe(false)
+    })
+
+    test('names the contact, or "a contact" without one', async () => {
+      const hook = await mount()
+      expect(hook.result.current.contactName).toBe('Faber College')
+      expect(hook.result.current.headerContactName).toBe('Faber College')
+
+      current = undefined
+      await update(hook)
+
+      expect(hook.result.current.contactName).toBe('')
+      expect(hook.result.current.headerContactName).toBe('ContactDetails.AContact')
+    })
+  })
+})
