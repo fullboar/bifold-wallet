@@ -129,16 +129,20 @@ const getDescriptorId = (
 }
 
 const groupRequestItems = ({
+  groupedProof,
   retrievedCredentials,
   descriptorMetadata,
-}: Pick<CredentialDataForProof, 'retrievedCredentials' | 'descriptorMetadata'>): RequestItem[][] => {
+}: Pick<CredentialDataForProof, 'groupedProof' | 'retrievedCredentials' | 'descriptorMetadata'>): RequestItem[][] => {
+  // Share can only send a credential that has a card.
+  const cardIds = new Set(groupedProof.map((card) => card.credId))
   const groups = new Map<string, RequestItem[]>()
   for (const kind of ['attributes', 'predicates'] as const) {
     for (const [key, matches] of Object.entries(retrievedCredentials?.[kind] ?? {})) {
       const descriptorId = getDescriptorId(kind, key, descriptorMetadata)
       const id = `${kind}:${key}`
       const group = descriptorId === undefined ? id : `descriptor:${descriptorId}`
-      groups.set(group, [...(groups.get(group) ?? []), { id, descriptorId, matches }])
+      const onCards = matches.filter((match) => cardIds.has(match.credentialId))
+      groups.set(group, [...(groups.get(group) ?? []), { id, descriptorId, matches: onCards }])
     }
   }
   return [...groups.values()]

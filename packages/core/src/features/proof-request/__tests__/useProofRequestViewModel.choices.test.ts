@@ -184,6 +184,48 @@ describe('the proof request with a choice of credential', () => {
   })
 })
 
+// A wallet's own lookup can list a match that it makes no card for. Here that is `X`.
+describe('a match without a card', () => {
+  const mountWithout = async (answeredBy: string[]) => {
+    const holdings: Holdings = { held: ['A', 'B', 'X'] }
+    const request: Request = { attributes: { first: { answeredBy } } }
+    const lookup = anoncredsLookup(request, () => holdings)
+
+    return mountRequest({
+      lookup: async (...args) => {
+        const data = await lookup(...args)
+        return data && { ...data, groupedProof: data.groupedProof.filter((card) => card.credId !== 'X') }
+      },
+      holdings,
+    })
+  }
+
+  test('is not the default', async () => {
+    const request = await mountWithout(['X', 'A'])
+
+    expect(request.listed()).toEqual({ 'attributes:first': ['A'] })
+    expect(await request.sent()).toEqual({ 'attributes:first': 'A' })
+  })
+
+  test('cannot be chosen', async () => {
+    const request = await mountWithout(['A', 'X', 'B'])
+
+    await request.choose('A', 'X')
+
+    expect(request.callbacks.onChooseCredential.mock.lastCall![0].alternativeCredentialIds).toEqual(['A', 'B'])
+    expect(await request.sent()).toEqual({ 'attributes:first': 'A' })
+  })
+
+  test('is no match when no other credential has a card', async () => {
+    const request = await mountWithout(['X'])
+
+    expect(request.model().isShareBlocked).toBe(true)
+    expect(await request.share()).toEqual({
+      anoncreds: { attributes: { first: undefined }, predicates: {}, selfAttestedAttributes: {} },
+    })
+  })
+})
+
 describe('a presentation exchange request with a descriptor that asks for no readable field', () => {
   const descriptors = {
     named: { attributes: 1, answeredBy: ['A'] },

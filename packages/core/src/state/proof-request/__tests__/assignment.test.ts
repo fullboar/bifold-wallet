@@ -33,13 +33,21 @@ type Data = {
   descriptorMetadata?: DescriptorMetadata
 }
 
-const requestOf = ({ groupedProof = [], attributes = {}, predicates = {}, descriptorMetadata }: Data) =>
-  ({
-    groupedProof,
-    retrievedCredentials: { attributes: matchesFor(attributes), predicates: matchesFor(predicates) },
+// The lookup makes a card for each match. One with no alternative adds nothing to the default list.
+const requestOf = ({ groupedProof = [], attributes = {}, predicates = {}, descriptorMetadata }: Data) => {
+  const retrievedCredentials = { attributes: matchesFor(attributes), predicates: matchesFor(predicates) }
+  const matched = Object.values(retrievedCredentials).flatMap((items) => Object.values(items).flat())
+  const others = [...new Set(matched.map(({ credentialId }) => credentialId))].filter(
+    (id) => !groupedProof.some((item) => item.credId === id)
+  )
+
+  return {
+    groupedProof: [...groupedProof, ...others.map((id) => card(id, []))],
+    retrievedCredentials,
     fullCredentials: [],
     descriptorMetadata,
-  }) as unknown as CredentialDataForProof
+  } as unknown as CredentialDataForProof
+}
 
 const itemsOf = (data: Data, choices: Record<string, string> = {}) =>
   Object.fromEntries(assignCredentials(requestOf(data), choices).byItem)
