@@ -50,7 +50,7 @@
   },
   "peerDependencies": {
     "@credo-ts/core": "0.7.0",
-    "axios": "~1.15.0",
+    "axios": "^1.15.0",
     "buffer": "~6.0.3",
     "react": "19.2.3",
     "react-native": "0.86.3",
@@ -62,7 +62,7 @@
   "dependencies": {
     "@bifold/core": "3.1.6",
     "@credo-ts/core": "0.7.0",
-    "axios": "~1.15.0",
+    "axios": "^1.15.0",
     "buffer": "~6.0.3",
     "react": "19.2.3",
     "react-native": "0.86.3",

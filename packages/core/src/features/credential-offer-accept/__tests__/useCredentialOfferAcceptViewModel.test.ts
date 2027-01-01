@@ -5,6 +5,7 @@ import { act, renderHook } from '@testing-library/react-native'
 import { useServices } from '../../../container-api'
 import { MockLogger } from '../../../testing/MockLogger'
 import {
+  CredentialOfferAcceptViewModel,
   CredentialOfferAcceptViewModelArgs,
   useCredentialOfferAcceptViewModel,
 } from '../useCredentialOfferAcceptViewModel'
@@ -34,6 +35,7 @@ describe('useCredentialOfferAcceptViewModel', () => {
   let fillCredentialMetadata: jest.Mock
   let onDone: jest.Mock
   let onLeft: jest.Mock
+  let renders: CredentialOfferAcceptViewModel[]
 
   const args = (overrides: Partial<CredentialOfferAcceptViewModelArgs> = {}): CredentialOfferAcceptViewModelArgs => ({
     visible: true,
@@ -45,9 +47,14 @@ describe('useCredentialOfferAcceptViewModel', () => {
   })
 
   const mount = async (overrides?: Partial<CredentialOfferAcceptViewModelArgs>) => {
-    const hook = renderHook((props: CredentialOfferAcceptViewModelArgs) => useCredentialOfferAcceptViewModel(props), {
-      initialProps: args(overrides),
-    })
+    const hook = renderHook(
+      (props: CredentialOfferAcceptViewModelArgs) => {
+        const viewModel = useCredentialOfferAcceptViewModel(props)
+        renders.push(viewModel)
+        return viewModel
+      },
+      { initialProps: args(overrides) }
+    )
     await settle()
     return hook
   }
@@ -74,6 +81,7 @@ describe('useCredentialOfferAcceptViewModel', () => {
     fillCredentialMetadata = jest.fn().mockResolvedValue(true)
     onDone = jest.fn()
     onLeft = jest.fn()
+    renders = []
     jest.mocked(useCredentialById).mockImplementation(() => current)
     jest.mocked(useServices).mockReturnValue([logger] as never)
   })
@@ -189,6 +197,7 @@ describe('useCredentialOfferAcceptViewModel', () => {
     await update(hook)
 
     expect(hook.result.current.isTakingTooLong).toBe(false)
+    expect(renders.some(({ isDelivered, isTakingTooLong }) => isDelivered && isTakingTooLong)).toBe(false)
   })
 
   test('restores while hidden, and runs no timer', async () => {
@@ -371,13 +380,19 @@ describe('useCredentialOfferAcceptViewModel', () => {
     expect(fillCredentialMetadata.mock.calls[1][0]).toBe(done)
   })
 
-  test('stays slow when hidden and shown again, with no new timer', async () => {
+  test('counts from zero again when shown again after it was slow', async () => {
     const hook = await mount()
     await settle(10_000)
+    expect(hook.result.current.isTakingTooLong).toBe(true)
 
     await update(hook, { visible: false })
+    expect(hook.result.current.isTakingTooLong).toBe(false)
     await update(hook)
 
+    await settle(9_999)
+    expect(hook.result.current.isTakingTooLong).toBe(false)
+
+    await settle(1)
     expect(hook.result.current.isTakingTooLong).toBe(true)
     expect(jest.getTimerCount()).toBe(0)
   })

@@ -229,6 +229,7 @@ const useAcceptOffer = (
       setAcceptViewVisible(true)
       await acceptOffer(credential.id)
     } catch (thrown) {
+      setAcceptViewVisible(false)
       const error = toBifoldError(thrown, t('Error.Title1024'), t('Error.Message1024'), 1024)
       onFailed({ operation: 'accept', error })
       return
@@ -269,7 +270,7 @@ const useDeclineOffer = (
       return
     }
 
-    handleToggleDeclineConfirmation()
+    setDeclineConfirmationVisible(false)
     onDeclined({ credentialId, ...describeOffer(credential) })
   }, [
     credential,
@@ -277,7 +278,6 @@ const useDeclineOffer = (
     findConnection,
     declineOffer,
     sendProblemReport,
-    handleToggleDeclineConfirmation,
     describeOffer,
     onDeclined,
     onFailed,

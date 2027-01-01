@@ -74,15 +74,15 @@ type CredentialOfferActions = {
 | Action                | Fires when                                                                                                     | What is final                                                                                                                                                                                                                               | Old-screen wrapper                                          |
 | --------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `onAccepted`          | `acceptOffer` has resolved. The accept view has been up since the press.                                       | Credo's send of the credential request has completed. The credential may not have arrived, and may never. The offer can no longer be declined.                                                                                              | Writes "card accepted" history when enabled. No navigation. |
-| `onDeclined`          | `declineOffer` has resolved.                                                                                   | The record is `declined`. Final: it can't be accepted or declined again. Telling the issuer is best effort.                                                                                                                                 | Writes "card declined" history, then Home.                  |
+| `onDeclined`          | `declineOffer` has resolved. The confirmation closes.                                                          | The record is `declined`. Final: it can't be accepted or declined again. Telling the issuer is best effort.                                                                                                                                 | Writes "card declined" history, then Home.                  |
 | `onFailed`, `load`    | The record is missing once the record lists have loaded (1035), or the offer couldn't be prepared for display. | Nothing changed. With no record there is nothing to retry. If only preparing the display failed, the offer can still be accepted or declined.                                                                                               | Emits the error.                                            |
-| `onFailed`, `accept`  | `acceptOffer` rejected (1024).                                                                                 | Not final. If the record is still `offer-received`, nothing was sent, and the user can accept again or decline. If it is `request-sent`, the request was saved and may or may not have arrived, and it can't be accepted again or declined. | Emits the error.                                            |
-| `onFailed`, `decline` | `declineOffer` rejected (1025).                                                                                | The record is unchanged. The confirmation stays open; another try works only while the record is `offer-received`.                                                                                                                          | Emits the error.                                            |
+| `onFailed`, `accept`  | `acceptOffer` rejected (1024). The accept view closes.                                                         | Not final. If the record is still `offer-received`, nothing was sent, and the user can accept again or decline. If it is `request-sent`, the request was saved and may or may not have arrived, and it can't be accepted again or declined. | Emits the error.                                            |
+| `onFailed`, `decline` | `declineOffer` rejected (1025).                                                                                | The record is unchanged. The confirmation stays open unless the user has closed it ([#151](https://github.com/fullboar/bifold-wallet/issues/151)); another try works only while the record is `offer-received`.                             | Emits the error.                                            |
 
 **Order.**
 
 - `onFailed` for `load` with no record (1035) comes alone. With a record it can fire more than once, and the user can still accept or decline. The app must not treat it as the end of the exchange or leave the screen because of it.
-- After Accept: `onAccepted`, or `onFailed` for `accept`, once. `onLeft` can come before either. `onDone` normally follows `onAccepted`, but it follows the record, so don't rely on that.
+- After each press of Accept that calls `acceptOffer`: `onAccepted`, or `onFailed` for `accept`, once. `onLeft` can come before either. `onDone` normally follows `onAccepted`, but it follows the record, so don't rely on that. After `onFailed` the offer is back, and can be accepted again or declined if the record is still `offer-received` ([#108](https://github.com/fullboar/bifold-wallet/issues/108)).
 - After Decline: `onDeclined`, and nothing follows. Or `onFailed`.
 - `onDeclined` never follows `onAccepted`.
 
@@ -99,7 +99,7 @@ type CredentialOfferAcceptActions = { onDone: () => void; onLeft: () => void }
 
 **Order.** One of the two, when the user presses. The app is expected to leave.
 
-It reports no failure. A credential that hasn't arrived `timeoutMs` after the view is shown (default 10,000) shows "taking too long". Here 0 means at once, not off. A failure to restore the metadata is logged.
+It reports no failure. A credential that hasn't arrived `timeoutMs` after the view is shown (default 10,000) shows "taking too long". Each time the view is shown it counts from zero. Here 0 means at once, not off. A failure to restore the metadata is logged.
 
 ## Proof request
 
@@ -227,7 +227,6 @@ The app implements `onChooseCredential`, so the app settles the promise. The fea
 
 Each line is what the wrapper or view still does that differs from the tables.
 
-- **[#31](https://github.com/fullboar/bifold-wallet/issues/31):** after `onFailed` for `accept`, the accept view stays up, and the only way on is `onLeft`.
 - **[#32](https://github.com/fullboar/bifold-wallet/issues/32):** `onDeclined` waits for the problem report. If the report fails, `onFailed` for `decline` fires instead and the confirmation stays open, although Credo has `declined`.
 - **[#33](https://github.com/fullboar/bifold-wallet/issues/33), [#43](https://github.com/fullboar/bifold-wallet/issues/43):** without `confirmationOnly`, the accept views throw while rendering when the record is missing. The offer and proof screens always draw them, so those throw too, and `onFailed` for `load` never fires. Where it does fire, it doesn't wait for the record lists to load.
 - **[#40](https://github.com/fullboar/bifold-wallet/issues/40):**
