@@ -1,4 +1,4 @@
-import { useAgent, useConnectionById, useCredentialById } from '@bifold/react-hooks'
+import { useAgent, useConnectionById, useCredentialById, useCredentials } from '@bifold/react-hooks'
 import { Attribute } from '@bifold/oca/build/legacy'
 import {
   DidCommConnectionRecord,
@@ -10,24 +10,32 @@ import {
   DidCommDidExchangeState,
 } from '@credo-ts/didcomm'
 import { useNavigation } from '@react-navigation/native'
-import { fireEvent, render, RenderAPI } from '@testing-library/react-native'
-import React from 'react'
+import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
+import React, { useEffect } from 'react'
 import { Text, View } from 'react-native'
 
 import { animatedComponents } from '../../src/animated-components'
+import { tours } from '../../src/constants'
 import { TOKENS } from '../../src/container-api'
 import { MainContainer } from '../../src/container-impl'
 import { AnimatedComponentsProvider } from '../../src/contexts/animated-components'
+import { StoreProvider } from '../../src/contexts/store'
+import { Tour, useTour } from '../../src/contexts/tour/tour-context'
+import { TourProvider } from '../../src/contexts/tour/tour-provider'
 import CredentialOfferScreen from '../../src/features/credential-offer/CredentialOfferScreen'
 import { HistoryCardType } from '../../src/modules/history/types'
 import CredentialOffer from '../../src/screens/CredentialOffer'
+import { BifoldError } from '../../src/types/error'
 import { Screens, TabStacks } from '../../src/types/navigators'
+import { BaseTourID } from '../../src/types/tour'
 import { ensureCredentialMetadata } from '../../src/utils/credential'
 import { testIdWithKey } from '../../src/utils/testable'
 import networkContext from '../contexts/network'
+import { testDefaultState } from '../contexts/store'
 import { CustomBasicAppContext } from '../helpers/app'
 import {
   collectErrors,
+  expectMessage,
   expectNowAndLater,
   idsAskedFor,
   navigationDoubles,
@@ -46,6 +54,11 @@ jest.mock('../../src/features/credential-offer/CredentialOfferScreen', () => {
   const actual = jest.requireActual('../../src/features/credential-offer/CredentialOfferScreen')
   return { __esModule: true, default: jest.fn(actual.default) }
 })
+let mockIsFocused = true
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('../../__mocks__/@react-navigation/native'),
+  useIsFocused: () => mockIsFocused,
+}))
 // The card resolves a bundle of its own, which would hide which calls are the offer's.
 jest.mock('../../src/components/misc/CredentialCardGen', () => ({ __esModule: true, default: () => null }))
 
@@ -103,11 +116,13 @@ const ConnectionAlert = ({ connectionLabel }: { connectionLabel?: string }) => (
 
 const deferred = () => {
   let resolve!: () => void
-  const promise = new Promise<void>((done) => {
+  let reject!: (error: unknown) => void
+  const promise = new Promise<void>((done, fail) => {
     resolve = done
+    reject = fail
   })
 
-  return { promise, resolve }
+  return { promise, resolve, reject }
 }
 
 const pressByKey = async (tree: RenderAPI, key: string) => {
@@ -128,6 +143,7 @@ describe('what the credential offer screen is wired to', () => {
   let doubles: ReturnType<typeof navigationDoubles>
   let errors: ReturnType<typeof collectErrors>
   let current: DidCommCredentialExchangeRecord | undefined
+  let isListLoading: boolean
   let context: MainContainer
   let saveHistory: jest.Mock
 
@@ -191,6 +207,9 @@ describe('what the credential offer screen is wired to', () => {
     hookParentNavigate = navigate as jest.Mock
     errors = collectErrors()
     current = offer()
+    isListLoading = false
+    mockIsFocused = true
+    jest.mocked(useCredentials).mockImplementation(() => ({ records: [], loading: isListLoading }))
     const another = offer('another-offer', DidCommCredentialState.OfferReceived, new Date(0))
     jest.mocked(useCredentialById).mockImplementation((id) => (id === offerId ? current : another))
     jest.mocked(useConnectionById).mockImplementation((id) => (id === connection.id ? connection : undefined))
@@ -579,7 +598,7 @@ describe('what the credential offer screen is wired to', () => {
     expect(findInvitation).toHaveBeenCalledTimes(1)
   })
 
-  // A new `onFailed` would report a missing record again, which nothing can show until #33.
+  // A new service function would prepare the offer again.
   test('gives the screen the same services and onFailed on every render', async () => {
     const tree = await mount()
     tree.rerender(element())
@@ -591,14 +610,259 @@ describe('what the credential offer screen is wired to', () => {
     expect(new Set(given.map(({ onFailed }) => onFailed)).size).toBe(1)
   })
 
-  // Pins #33: the accept view throws while drawing, before the screen can report the missing record.
-  test('a missing record throws while drawing, and no error is emitted', () => {
+  const errorCodes = () => errors.errors.map(({ code }) => code)
+
+  const recordGoes = async (tree: RenderAPI) => {
     current = undefined
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+    tree.rerender(element())
+    await settle()
+  }
 
-    expect(() => render(element())).toThrow('Unable to fetch credential from Credo')
+  const expectReportedAndHomeOnce = () =>
+    expectNowAndLater(() => {
+      expect(errorCodes()).toEqual([1035])
+      expect(propParent().mock.calls).toEqual([home])
+      expect(hookParentNavigate).not.toHaveBeenCalled()
+      expect(doubles.navigation.navigate).not.toHaveBeenCalled()
+    })
 
+  test('a record that was never there is reported as 1035, and goes home', async () => {
+    current = undefined
+
+    const tree = await mount()
+
+    expect(shown(tree, 'AcceptCredentialOffer')).toBe(false)
+    await expectReportedAndHomeOnce()
+  })
+
+  test('waits for the list: no error and no navigation, then shows the offer', async () => {
+    current = undefined
+    isListLoading = true
+    const tree = await mount()
+
+    await expectNowAndLater(() => {
+      expect(errors.errors).toHaveLength(0)
+      doubles.expectWentNowhere()
+    })
+    expect(tree.getByTestId('record-loading-stub')).toBeTruthy()
+    expect(shown(tree, 'AcceptCredentialOffer')).toBe(false)
+
+    current = offer()
+    isListLoading = false
+    tree.rerender(element())
+    await settle()
+
+    expect(shown(tree, 'AcceptCredentialOffer')).toBe(true)
+    expect(tree.getByText('Ada')).toBeTruthy()
     expect(errors.errors).toHaveLength(0)
-    consoleError.mockRestore()
+    doubles.expectWentNowhere()
+  })
+
+  test('a record that goes with nothing pressed is reported, and goes home once', async () => {
+    const tree = await mount()
+
+    await recordGoes(tree)
+    tree.rerender(element())
+    await settle()
+
+    await expectReportedAndHomeOnce()
+  })
+
+  test('goes home on 1035 while another screen is on top', async () => {
+    mockIsFocused = false
+    const tree = await mount()
+
+    await recordGoes(tree)
+
+    await expectReportedAndHomeOnce()
+  })
+
+  test('a record that goes during an accept is not reported, and the history is still written', async () => {
+    const accept = deferred()
+    acceptOffer.mockReturnValue(accept.promise as never)
+    const tree = await mount()
+    await press(tree, 'AcceptCredentialOffer')
+
+    await recordGoes(tree)
+
+    const expectStayed = () => {
+      expect(errors.errors).toHaveLength(0)
+      expectMessage(tree, 'CredentialOnTheWay')
+      expect(shown(tree, 'BackToHome')).toBe(true)
+      doubles.expectWentNowhere()
+    }
+    await expectNowAndLater(expectStayed)
+    expect(saveHistory).not.toHaveBeenCalled()
+
+    accept.resolve()
+    await settle()
+
+    expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardAccepted)]])
+    await expectNowAndLater(expectStayed)
+    await doubles.expectPressGoesTo(tree, 'BackToHome', ...home)
+  })
+
+  test('a record that goes during a decline is not reported, and the decline goes home once', async () => {
+    const decline = deferred()
+    declineOffer.mockReturnValue(decline.promise as never)
+    const tree = await mount()
+    await confirmDecline(tree)
+
+    await recordGoes(tree)
+
+    await expectNowAndLater(() => {
+      expect(errors.errors).toHaveLength(0)
+      doubles.expectWentNowhere()
+    })
+
+    decline.resolve()
+    await settle()
+
+    await expectNowAndLater(() => {
+      expect(errors.errors).toHaveLength(0)
+      expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardDeclined)]])
+      expect(propParent().mock.calls).toEqual([home])
+    })
+  })
+
+  test.each([
+    ['an accept', 1024, acceptOffer, (tree: RenderAPI) => press(tree, 'AcceptCredentialOffer')],
+    ['a decline', 1025, declineOffer, confirmDecline],
+  ])('%s that fails after the record went emits its error, then 1035', async (_, code, operation, act) => {
+    const call = deferred()
+    operation.mockReturnValue(call.promise as never)
+    const tree = await mount()
+    await act(tree)
+
+    await recordGoes(tree)
+    expect(errors.errors).toHaveLength(0)
+    doubles.expectWentNowhere()
+
+    call.reject(new Error('failed'))
+    await settle()
+
+    await expectNowAndLater(() => {
+      expect(errorCodes()).toEqual([code, 1035])
+      expect(propParent().mock.calls).toEqual([home])
+      expect(saveHistory).not.toHaveBeenCalled()
+    })
+  })
+
+  test('stays while a second decline runs after the first failed with the record gone', async () => {
+    const first = deferred()
+    const second = deferred()
+    declineOffer.mockReturnValueOnce(first.promise as never).mockReturnValueOnce(second.promise as never)
+    const tree = await mount()
+    await confirmDecline(tree)
+    await press(tree, 'CancelDeclineButton')
+    await confirmDecline(tree)
+    expect(declineOffer).toHaveBeenCalledTimes(2)
+    await recordGoes(tree)
+
+    first.reject(new Error('failed'))
+    await settle()
+
+    await expectNowAndLater(() => {
+      expect(errorCodes()).toEqual([1025])
+      doubles.expectWentNowhere()
+    })
+
+    second.resolve()
+    await settle()
+
+    await expectNowAndLater(() => {
+      expect(errorCodes()).toEqual([1025])
+      expect(saveHistory.mock.calls).toEqual([[historyRecord(HistoryCardType.CardDeclined)]])
+      expect(propParent().mock.calls).toEqual([home])
+    })
+  })
+
+  describe('with the tour provider', () => {
+    let tour: Tour
+
+    const TourHandle = () => {
+      const current = useTour()
+      useEffect(() => {
+        tour = current
+      })
+      return null
+    }
+
+    const withTours = (seenCredentialOfferTour: boolean) => (
+      <StoreProvider
+        initialState={{
+          ...testDefaultState,
+          tours: { ...testDefaultState.tours, enableTours: true, seenCredentialOfferTour },
+        }}
+      >
+        <TourProvider tours={tours}>
+          <TourHandle />
+          {element()}
+        </TourProvider>
+      </StoreProvider>
+    )
+
+    const mountWithTours = async (seenCredentialOfferTour: boolean) => {
+      setUp({ config: { enableTours: true } })
+      const tree = render(withTours(seenCredentialOfferTour))
+      await settle()
+
+      const loseTheRecord = async () => {
+        current = undefined
+        tree.rerender(withTours(seenCredentialOfferTour))
+        await settle()
+      }
+
+      return { tree, loseTheRecord }
+    }
+
+    const overlayShown = (tree: RenderAPI) => tree.queryByTestId(testIdWithKey('SpotlightOverlay')) !== null
+    const handlers = () => new Set(jest.mocked(CredentialOfferScreen).mock.calls.map(([{ onFailed }]) => onFailed))
+
+    test('the offer tour is stopped when the record goes, and the app goes home once', async () => {
+      const { tree, loseTheRecord } = await mountWithTours(false)
+      expect(tour.currentTour).toBe(BaseTourID.CredentialOfferTour)
+      expect(overlayShown(tree)).toBe(true)
+      // The tour starting gives the screen a new `onFailed`, which must not run anything again.
+      expect(handlers().size).toBeGreaterThan(1)
+      expect(getFormatData).toHaveBeenCalledTimes(1)
+      expect(findInvitation).toHaveBeenCalledTimes(1)
+
+      await loseTheRecord()
+
+      expect(overlayShown(tree)).toBe(false)
+      await expectReportedAndHomeOnce()
+
+      await act(async () => tour.start(BaseTourID.HomeTour))
+
+      await expectReportedAndHomeOnce()
+      expect(getFormatData).toHaveBeenCalledTimes(1)
+    })
+
+    test('another tour is left running when the record goes', async () => {
+      const { tree, loseTheRecord } = await mountWithTours(true)
+      await act(async () => tour.start(BaseTourID.HomeTour))
+      expect(overlayShown(tree)).toBe(true)
+
+      await loseTheRecord()
+
+      expect(overlayShown(tree)).toBe(true)
+      await expectReportedAndHomeOnce()
+    })
+  })
+
+  test.each([
+    ['load', 1043],
+    ['accept', 1035],
+    ['decline', 1035],
+  ] as const)('emits a %s failure with code %s, and goes nowhere', async (operation, code) => {
+    await mount()
+    const [{ onFailed }] = jest.mocked(CredentialOfferScreen).mock.lastCall!
+    const error = new BifoldError('title', 'description', 'message', code)
+
+    onFailed({ operation, error })
+
+    expect(errors.errors).toEqual([error])
+    doubles.expectWentNowhere()
   })
 })
