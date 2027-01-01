@@ -67,10 +67,24 @@ describe('formatTime', () => {
     expect(result).toBe('Dec 17, 2012, 3:24 am')
   })
 
-  test('trim with current year', () => {
-    const currentYear = new Date().getFullYear()
-    const result = formatTime(new Date(`January 1, ${currentYear} 03:24:00`), { trim: true })
-    expect(result).toBe('Jan 1')
+  describe('on 15 June 2024', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('June 15, 2024 12:00:00') })
+    })
+
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    test('trim with current year', () => {
+      const result = formatTime(new Date('January 1, 2024 03:24:00'), { trim: true })
+      expect(result).toBe('Jan 1')
+    })
+
+    test('trim with today', () => {
+      const result = formatTime(new Date('June 15, 2024 03:24:00'), { trim: true })
+      expect(result).toBe('3:24 am')
+    })
   })
 
   test('trim with previous year', () => {
