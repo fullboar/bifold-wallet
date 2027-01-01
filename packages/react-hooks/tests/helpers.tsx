@@ -1,12 +1,12 @@
 import type { AgentContext, AgentDependencies } from '@credo-ts/core'
 import type { QuestionAnswerRecord } from '@credo-ts/question-answer'
-import type { FC, PropsWithChildren } from 'react'
+import type { FC, PropsWithChildren, ReactNode } from 'react'
 import type { ReactTestRenderer } from 'react-test-renderer'
 
 import { EventEmitter, RecordNotFoundError, RepositoryEventTypes } from '@credo-ts/core'
 import { QuestionAnswerEventTypes, QuestionAnswerModule } from '@credo-ts/question-answer'
 import { EventEmitter as NodeEventEmitter } from 'events'
-import React, { act } from 'react'
+import React, { act, StrictMode } from 'react'
 import { create } from 'react-test-renderer'
 import { Observable, Subject } from 'rxjs'
 
@@ -198,6 +198,39 @@ export const renderProvider = <V,>(
   return {
     latest,
     setAgent: (next: FakeAgent) => act(() => renderer.update(element(next))),
+    unmount: () => act(() => renderer.unmount()),
+  }
+}
+
+// Mounts a provider with whichever consumers the test puts under it, which it can change later.
+export const mountProvider = (
+  Provider: FC<PropsWithChildren<{ agent: never }>>,
+  initial: FakeAgent | undefined,
+  consumers: ReactNode = null,
+  { strict = false } = {}
+) => {
+  let fake = initial
+  let shown = consumers
+  const element = () => {
+    const provider = <Provider agent={fake?.agent as never}>{shown}</Provider>
+    return strict ? <StrictMode>{provider}</StrictMode> : provider
+  }
+
+  let renderer!: ReactTestRenderer
+  // React runs StrictMode's second pass over effects only for a concurrent root.
+  act(() => {
+    renderer = create(element(), { unstable_isConcurrent: strict } as never)
+  })
+
+  return {
+    show: (next: ReactNode) => {
+      shown = next
+      act(() => renderer.update(element()))
+    },
+    setAgent: (next: FakeAgent) => {
+      fake = next
+      act(() => renderer.update(element()))
+    },
     unmount: () => act(() => renderer.unmount()),
   }
 }
