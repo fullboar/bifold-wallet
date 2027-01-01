@@ -639,6 +639,138 @@ describe('useConnectionViewModel', () => {
     })
   })
 
+  describe('a listed thread while no connection is known', () => {
+    const contact = connectionWith('contact')
+    const onThread = (connectionId?: string) => list(offer('matched', { connectionId, threadId: 'a-thread' }))
+    const offered = (connectionId?: string, goalCode?: string) => [
+      ['onOfferReady', { connectionId, goalCode, credentialId: 'matched' }],
+    ]
+    const connected = [['onConnected', { connectionId: connection.id, goalCode: undefined }]]
+    let answer: ReturnType<typeof held<DidCommConnectionRecord[]>>
+
+    beforeEach(() => {
+      useListed()
+      answer = held<DidCommConnectionRecord[]>()
+      listConnections.mockImplementation(() => answer.promise)
+    })
+
+    describe.each([
+      {
+        item: 'with no connection',
+        itemConnectionId: undefined,
+        goalCode: undefined,
+        onceCreated: connected,
+        withNone: offered(),
+      },
+      {
+        item: 'with no connection',
+        itemConnectionId: undefined,
+        goalCode: OFFER,
+        onceCreated: offered(connection.id, OFFER),
+        withNone: offered(undefined, OFFER),
+      },
+      {
+        item: 'on a same-DID connection',
+        itemConnectionId: contact.id,
+        goalCode: undefined,
+        onceCreated: connected,
+        withNone: offered(contact.id),
+      },
+      {
+        item: 'on a same-DID connection',
+        itemConnectionId: contact.id,
+        goalCode: OFFER,
+        onceCreated: [],
+        withNone: offered(contact.id, OFFER),
+      },
+    ])('an item $item, goal code $goalCode', ({ itemConnectionId, goalCode, onceCreated, withNone }) => {
+      test.each([
+        ['answers with the created connection', () => answer.resolve([connection]), onceCreated],
+        ['answers with none', () => answer.resolve([]), withNone],
+        ['rejects', () => answer.reject(new Error('no agent')), withNone],
+      ])('is held until the agent %s', async (_, respond, expected) => {
+        useListed(...(itemConnectionId ? [contact] : []))
+        findOutOfBandRecord.mockResolvedValue(invitation({ goalCode, threadIds: ['a-thread'] }))
+        await open({ notifications: onThread(itemConnectionId) })
+
+        expect(reported()).toEqual([])
+
+        await act(async () => respond())
+
+        expect(reported()).toEqual(expected)
+      })
+    })
+
+    test.each([
+      ['created', connection, undefined],
+      ['reused by handshake', contact, contact.id],
+    ])('needs no answer once the hook lists the connection as %s', async (_, record, reuseConnectionId) => {
+      useListed(record)
+      findOutOfBandRecord.mockResolvedValue(invitation({ goalCode: OFFER, reuseConnectionId, threadIds: ['a-thread'] }))
+      await open({ notifications: onThread(record.id) })
+
+      expect(reported()).toEqual(offered(record.id, OFFER))
+    })
+
+    test.each([
+      ['answers', () => answer.resolve([])],
+      ['rejects', () => answer.reject(new Error('no agent'))],
+    ])('is not released when the ask for an earlier invitation %s', async (_, respond) => {
+      findOutOfBandRecord.mockImplementation((id: string) =>
+        Promise.resolve(invitation({ id, goalCode: OFFER, threadIds: ['a-thread'] }))
+      )
+      const notifications = onThread()
+      const { rerender } = await open({ notifications })
+      const earlier = answer
+      answer = held<DidCommConnectionRecord[]>()
+      rerender(args({ oobRecordId: 'another-invitation', notifications }))
+      await settle()
+      const later = answer
+      answer = earlier
+
+      await act(async () => respond())
+
+      expect(reported()).toEqual([])
+
+      await act(async () => later.resolve([]))
+
+      expect(reported()).toEqual(offered(undefined, OFFER))
+    })
+  })
+
+  test('a failed ask does not stop the answer to an earlier one', async () => {
+    const answers: ReturnType<typeof held<DidCommConnectionRecord[]>>[] = []
+    useListed()
+    listConnections.mockImplementation(() => {
+      answers.push(held<DidCommConnectionRecord[]>())
+      return answers[answers.length - 1].promise
+    })
+    findOutOfBandRecord.mockResolvedValue(invitation({}))
+    await open()
+
+    expect(answers.length).toBeGreaterThan(1)
+
+    await act(async () => answers[answers.length - 1].reject(new Error('no agent')))
+    await act(async () => answers[0].resolve([connection]))
+
+    expect(reported()).toEqual([['onConnected', { connectionId: connection.id, goalCode: undefined }]])
+  })
+
+  test('a failed ask keeps the answer already held', async () => {
+    const contact = connectionWith('contact')
+    useListed()
+    listConnections.mockResolvedValueOnce([contact]).mockRejectedValue(new Error('no agent'))
+    findOutOfBandRecord.mockResolvedValue(invitation({ goalCode: OFFER, threadIds: ['a-thread'] }))
+    const { rerender } = await open()
+
+    expect(listConnections.mock.calls.length).toBeGreaterThan(1)
+
+    rerender(args({ notifications: list(offer('matched', { connectionId: contact.id, threadId: 'a-thread' })) }))
+    await settle()
+
+    expect(actions.onOfferReady).toHaveBeenCalledTimes(1)
+  })
+
   test('uses the connection created after a failed reuse, once the agent answers', async () => {
     const reused = connectionWith('reused')
     const answer = held<DidCommConnectionRecord[]>()
@@ -728,11 +860,14 @@ describe('useConnectionViewModel', () => {
     expect(actions.onOfferReady).toHaveBeenCalledTimes(1)
   })
 
-  test('a list that is a new array on every render asks the agent a bounded number of times', async () => {
+  test.each([
+    ['answers', () => Promise.resolve([connectionWith('contact')])],
+    ['rejects', () => Promise.reject(new Error('no agent'))],
+  ])('a list new on every render asks a bounded number of times when the agent %s', async (_, respond) => {
     useListed()
     // Stops answering at some point, so that a loop fails the test instead of hanging it.
     listConnections.mockImplementation(() =>
-      listConnections.mock.calls.length < 20 ? Promise.resolve([connectionWith('contact')]) : new Promise(() => {})
+      listConnections.mock.calls.length < 20 ? respond() : new Promise(() => {})
     )
     renderHook(() => useConnectionViewModel(args({ notifications: list() })))
     await settle()

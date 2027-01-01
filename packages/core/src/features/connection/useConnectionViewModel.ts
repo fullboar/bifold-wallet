@@ -203,7 +203,8 @@ type AgentAnswer = {
   oobRecordId: string
   listConnections: ConnectionServices['listConnections']
   connections: DidCommConnectionRecord[]
-  key: string // the fields matching reads, none of which changes once a connection is created
+  // The fields matching reads, none of which changes once a connection is created. Absent for a failure.
+  key?: string
 }
 
 type State = {
@@ -311,17 +312,21 @@ const useAgentAnswer = (oobRecordId: string | undefined, listConnections: Connec
   const isCurrent = answer?.oobRecordId === oobRecordId && answer?.listConnections === listConnections
 
   const storeAnswer = useCallback((next: AgentAnswer) => {
-    // Keeping an unchanged answer stops a list that is new on every render from asking forever.
-    setAnswer((previous) =>
-      previous?.oobRecordId === next.oobRecordId &&
-      previous.listConnections === next.listConnections &&
-      previous.key === next.key
-        ? previous
-        : next
-    )
+    setAnswer((previous) => {
+      const isSameSource =
+        previous?.oobRecordId === next.oobRecordId && previous.listConnections === next.listConnections
+
+      // A failure replaces nothing. Keeping an unchanged answer stops a list that is new on every
+      // render from asking forever.
+      return isSameSource && (next.key === undefined || next.key === previous.key) ? previous : next
+    })
   }, [])
 
-  return { agentConnections: answer && isCurrent ? answer.connections : noConnections, storeAnswer }
+  return {
+    agentConnections: answer && isCurrent ? answer.connections : noConnections,
+    isAgentSettled: isCurrent,
+    storeAnswer,
+  }
 }
 
 // A failed reuse creates a new connection but leaves `reuseConnectionId` on the record, so the
@@ -519,6 +524,11 @@ const useAgentQuery = (
         }
       } catch (error) {
         logger.debug('[Connection] Failed to query connections, continuing', { errorName: errorName(error) })
+
+        // A failure settles the wait, but doesn't stop an earlier ask's answer from being used.
+        if (ask > answered.current) {
+          storeAnswer({ oobRecordId, listConnections, connections: noConnections })
+        }
       }
     }
 
@@ -531,6 +541,7 @@ type MatchSources = {
   oobRecord?: DidCommOutOfBandRecord
   invitation?: InvitationDetails
   notifications: NotificationReturnType
+  isAgentSettled: boolean
 } & ReturnType<typeof useInvitationConnection>
 
 // Nothing is stored, so an item that arrives later is still found.
@@ -541,8 +552,10 @@ const findScannedItem = ({
   connection,
   isCreatedConnection,
   knownConnections,
+  isAgentSettled,
 }: MatchSources) => {
-  if (!oobRecord || !invitation?.threadIds) {
+  // With no connection known, an agent that hasn't answered may still have one.
+  if (!oobRecord || !invitation?.threadIds || !(connection || isAgentSettled)) {
     return undefined
   }
 
@@ -595,10 +608,10 @@ export const useConnectionViewModel = ({
   const oobRecord = useOutOfBandRecord(oobRecordId, findOutOfBandRecord, logger)
   const invitation = useInvitationDetails(oobRecord, logger)
   const [state, dispatch] = useReducer(merge, initialState)
-  const { agentConnections, storeAnswer } = useAgentAnswer(oobRecordId, listConnections)
+  const { agentConnections, isAgentSettled, storeAnswer } = useAgentAnswer(oobRecordId, listConnections)
   const known = useInvitationConnection(oobRecordId, oobRecord?.reuseConnectionId, agentConnections)
   const { connection } = known
-  const item = findScannedItem({ oobRecord, invitation, notifications, ...known })
+  const item = findScannedItem({ oobRecord, invitation, notifications, isAgentSettled, ...known })
   const { isConnecting } = state
 
   useOpenedWithId({ proofId, credentialId, onProofRequestReady, onOfferReady }, dispatch)
