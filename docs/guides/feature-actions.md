@@ -141,6 +141,7 @@ type ProofRequestActions = {
 - `onFailed` for `load` with no record (1034) fires once, and only while no share, decline or cancel is running. It can follow `onFailed` for `share`, `decline` or `cancel` while the feature is mounted, and never follows `onShared`, `onDeclined`, `onCancelled` or `onEndedElsewhere`. This holds for one mounting of the feature.
 - With a record, `onFailed` for `load` can fire more than once: the lookup runs again when the records change, and can fail again or succeed. With no matches loaded, the user can still cancel. The app must not treat it as the end of the exchange or leave the screen because of it. A lookup that a newer one has replaced reports nothing: if it fails, the failure is logged. The loading view stays until the newest lookup finishes.
 - `onChooseCredential` and `onViewJson` can fire any number of times while no Share, Decline or Cancel is running.
+- Share, Decline and Cancel do nothing while one of them is running: a press starts nothing, asks no network check and reports nothing. After one fails, or the network check says no, each can be pressed again. After one succeeds, none of them does anything more for that request. While one is running, and after one has succeeded, the Decline button opens no confirmation; an open one can still be closed.
 - After Share: `onShared`, or `onFailed` for `share`, once. `onLeft` or `onDone` can come before either, because the sending view follows the record.
 - After Decline: `onDeclined`, and nothing follows. Or `onFailed`.
 - After Cancel: `onCancelled`, or `onFailed` for `cancel`, once. `onDone` can come before either.
@@ -242,8 +243,7 @@ The app implements `onChooseCredential`, so the app settles the promise. The fea
 
 Each line is what the wrapper or view still does that differs from the tables.
 
-- **[#41](https://github.com/fullboar/bifold-wallet/issues/41):** the proof view also draws its own error box when the record leaves `request-received` for any state but `declined` or `abandoned`, including after `onShared` and beside `onFailed`.
-- **[#42](https://github.com/fullboar/bifold-wallet/issues/42):** when Cancel on the proof request's loading view declines the request, the decline confirmation also opens.
+- **[#41](https://github.com/fullboar/bifold-wallet/issues/41):** the proof view also draws its own error box when the record leaves `request-received` for any state but `declined` or `abandoned`, including after `onShared` and beside `onFailed`. After a share that succeeded, its "Try again" only closes the box.
 - **[#44](https://github.com/fullboar/bifold-wallet/issues/44):** the wrapper writes no history for a `presentationExchange` share. It writes none on `onCancelled`.
 - **[#56](https://github.com/fullboar/bifold-wallet/issues/56):** the wrapper doesn't log a failed history write.
 - **[#107](https://github.com/fullboar/bifold-wallet/issues/107):** if preparing an offer for display fails, the failure is logged but not reported, and the view loads forever.
