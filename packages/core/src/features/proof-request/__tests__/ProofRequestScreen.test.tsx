@@ -1,0 +1,409 @@
+import { act, fireEvent, render, RenderAPI, within } from '@testing-library/react-native'
+import React from 'react'
+import { FlatList, Pressable, Text, View } from 'react-native'
+
+import Button, { ButtonType } from '../../../components/buttons/Button'
+import { CredentialErrors } from '../../../types/credentials'
+import { testIdWithKey } from '../../../utils/testable'
+import { requestData } from '../__fixtures__/proofRequest'
+import ProofRequestScreen, { ProofRequestScreenProps } from '../ProofRequestScreen'
+import { ProofRequestCard, ProofRequestViewModel, useProofRequestViewModel } from '../useProofRequestViewModel'
+
+jest.mock('../useProofRequestViewModel', () => ({ useProofRequestViewModel: jest.fn() }))
+
+const mockCard = jest.fn()
+jest.mock('../../../components/misc/CredentialCardGen', () => ({
+  __esModule: true,
+  default: (props: unknown) => mockCard(props),
+}))
+const mockConnectionImage = jest.fn()
+jest.mock('../../../components/misc/ConnectionImage', () => ({
+  __esModule: true,
+  default: (props: unknown) => mockConnectionImage(props),
+}))
+const mockSendingView = jest.fn()
+jest.mock('../../proof-request-accept/ProofRequestAcceptView', () => ({
+  __esModule: true,
+  default: (props: unknown) => mockSendingView(props),
+}))
+const mockInfoBox = jest.fn()
+jest.mock('../../../components/misc/InfoBox', () => ({
+  __esModule: true,
+  InfoBoxType: { Info: 0, Success: 1, Warn: 2, Error: 3 },
+  default: (props: unknown) => mockInfoBox(props),
+}))
+
+const [paintNew, paintOld, library] = requestData().groupedProof
+
+const handlers = {
+  handleShare: jest.fn(),
+  handleConfirmDecline: jest.fn(),
+  handleCancel: jest.fn(),
+  handleRetryAfterStateError: jest.fn(),
+  handleToggleDeclineConfirmation: jest.fn(),
+  handleShowShareBlockedDetails: jest.fn(),
+  handleHideShareBlockedDetails: jest.fn(),
+  handleViewJson: jest.fn(),
+}
+
+const animations = {
+  SendingProof: () => <View testID="sending-animation" />,
+  SentProof: () => <View testID="sent-animation" />,
+}
+
+const ConnectionAlert = ({ connectionLabel }: { connectionLabel?: string }) => (
+  <Text testID="alert">{connectionLabel}</Text>
+)
+
+const viewModelArgs = {
+  proofId: 'proof-id',
+  services: {} as ProofRequestScreenProps['services'],
+  contactNames: {},
+  workflowInProgress: false,
+  checkNetwork: jest.fn(),
+  onShared: jest.fn(),
+  onDeclined: jest.fn(),
+  onCancelled: jest.fn(),
+  onEndedElsewhere: jest.fn(),
+  onFailed: jest.fn(),
+  onChooseCredential: jest.fn(),
+  onViewJson: jest.fn(),
+}
+
+const onDone = jest.fn()
+const onLeft = jest.fn()
+
+const screen = (overrides: Partial<ProofRequestScreenProps> = {}) => (
+  <ProofRequestScreen
+    {...viewModelArgs}
+    animations={animations}
+    ConnectionAlert={ConnectionAlert}
+    onDone={onDone}
+    onLeft={onLeft}
+    {...overrides}
+  />
+)
+
+const press = (tree: RenderAPI, key: string) =>
+  act(async () => {
+    fireEvent.press(tree.getByTestId(testIdWithKey(key)))
+  })
+
+const has = (tree: RenderAPI, key: string) => tree.queryByTestId(testIdWithKey(key)) !== null
+
+const footerButtons = (tree: RenderAPI) => ['Share', 'Decline', 'Cancel', 'JSONDetails'].filter((key) => has(tree, key))
+
+const card = (item: ProofRequestCard['item'], overrides: Partial<ProofRequestCard> = {}): ProofRequestCard => ({
+  item,
+  displayItems: [],
+  errors: [],
+  ...overrides,
+})
+
+const calledHandlers = () =>
+  Object.entries(handlers)
+    .filter(([, handler]) => handler.mock.calls.length > 0)
+    .map(([name, handler]) => `${name} x${handler.mock.calls.length}`)
+
+describe('ProofRequestScreen', () => {
+  const given = (state: Partial<ProofRequestViewModel> = {}) =>
+    jest.mocked(useProofRequestViewModel).mockReturnValue({
+      connectionId: 'the-connection',
+      isLoading: false,
+      isLoadingViewVisible: false,
+      headerContactName: 'Header Name',
+      contactName: 'Faber College',
+      credentialCount: 2,
+      missingCards: [],
+      heldCards: [],
+      hasMatches: true,
+      isShareBlocked: false,
+      shareBlockedMessage: 'a claim is missing',
+      isShareBlockedDetailsVisible: false,
+      hasSensitiveAttributes: false,
+      showsConnectionAlert: false,
+      isSendingViewVisible: false,
+      isDeclineConfirmationVisible: false,
+      isCancelledViewVisible: false,
+      isStateErrorVisible: false,
+      stateErrorMessage: 'the request is done',
+      ...handlers,
+      ...state,
+    })
+
+  beforeEach(() => {
+    jest.resetAllMocks()
+    mockCard.mockImplementation(({ credName }) => <View testID={`card-${credName}`} />)
+    mockConnectionImage.mockReturnValue(null)
+    mockSendingView.mockImplementation(({ onDone, onLeft }) => (
+      <View>
+        <Pressable testID="sending-view-done" onPress={onDone} />
+        <Pressable testID="sending-view-left" onPress={onLeft} />
+      </View>
+    ))
+    mockInfoBox.mockImplementation(({ message, onCallToActionLabel, onCallToActionPressed, onClosePressed }) => (
+      <View testID="info-box">
+        <Text>{message}</Text>
+        <Button
+          title={onCallToActionLabel}
+          accessibilityLabel={onCallToActionLabel}
+          testID="info-box-action"
+          buttonType={ButtonType.Primary}
+          onPress={onCallToActionPressed}
+        />
+        {onClosePressed && <Pressable testID="info-box-close" onPress={onClosePressed} />}
+      </View>
+    ))
+    given()
+  })
+
+  test('gives the ViewModel its arguments and nothing else', () => {
+    render(screen())
+
+    expect(jest.mocked(useProofRequestViewModel).mock.lastCall).toStrictEqual([viewModelArgs])
+  })
+
+  test.each([
+    { credentialCount: 1, noun: 'ProofRequest.Credential' },
+    { credentialCount: 2, noun: 'ProofRequest.Credentials' },
+  ])('shows who is asking, with their image, and for $credentialCount', ({ credentialCount, noun }) => {
+    given({ credentialCount })
+
+    const tree = render(screen())
+
+    expect(tree.getByTestId(testIdWithKey('HeaderText'))).toHaveTextContent(
+      `Header Name ProofRequest.IsRequestingYouToShare ${credentialCount} ${noun}`
+    )
+    expect(mockConnectionImage.mock.lastCall![0]).toEqual({ connectionId: 'the-connection' })
+  })
+
+  test('gives each card what the ViewModel says, the missing ones first', () => {
+    const handleChooseCredential = jest.fn()
+    const displayItems = [{ name: 'colour' }] as unknown as ProofRequestCard['displayItems']
+    given({
+      missingCards: [card(library, { errors: [CredentialErrors.NotInWallet] })],
+      heldCards: [card(paintNew, { displayItems, handleChooseCredential }), card(paintOld)],
+    })
+
+    const tree = render(screen())
+
+    const drawn = mockCard.mock.calls.map(([props]) => props)
+    expect(drawn.map(({ credName }) => credName)).toEqual(['library', 'paint-new', 'paint-old'])
+    expect(drawn[0]).toEqual({
+      credential: library.credExchangeRecord,
+      credDefId: 'library-definition',
+      schemaId: 'library-schema',
+      displayItems: [],
+      credName: 'library',
+      hasAltCredentials: false,
+      handleAltCredChange: undefined,
+      proof: true,
+      credentialErrors: [CredentialErrors.NotInWallet],
+    })
+    expect(drawn[1]).toMatchObject({ hasAltCredentials: true, handleAltCredChange: handleChooseCredential })
+    expect(drawn[1].displayItems).toBe(displayItems)
+    const lists = tree.UNSAFE_getAllByType(FlatList).map((list) => list.props.data)
+    expect(lists).toEqual([[library], [paintNew, paintOld]])
+  })
+
+  test.each([
+    { name: 'both lists', missing: [card(library)], held: [card(paintNew)], headings: 2 },
+    { name: 'only missing cards', missing: [card(library)], held: [], headings: 0 },
+    { name: 'only held cards', missing: [], held: [card(paintNew)], headings: 0 },
+  ])('with $name, draws $headings list headings', ({ missing, held, headings }) => {
+    given({ missingCards: missing, heldCards: held })
+
+    const tree = render(screen())
+
+    expect(tree.queryAllByTestId(testIdWithKey('ProofRequestHeaderText'))).toHaveLength(headings)
+    if (headings) {
+      expect(tree.getByText('ProofRequest.MissingCredentials')).toBeTruthy()
+      expect(tree.getByText('ProofRequest.FromYourWallet')).toBeTruthy()
+    }
+  })
+
+  test('the loading view replaces the header, the cards and their headings', () => {
+    given({ isLoadingViewVisible: true, missingCards: [card(library)], heldCards: [card(paintNew)] })
+
+    const tree = render(screen())
+
+    expect(has(tree, 'ProofRequestLoading')).toBe(true)
+    expect(has(tree, 'HeaderText')).toBe(false)
+    expect(has(tree, 'ProofRequestHeaderText')).toBe(false)
+    expect(mockCard).not.toHaveBeenCalled()
+  })
+
+  test.each([false, true])('the loading view says a workflow is running: %s', (workflowInProgress) => {
+    given({ isLoadingViewVisible: true })
+
+    const tree = render(screen({ workflowInProgress }))
+
+    expect(has(tree, 'JustAMoment')).toBe(workflowInProgress)
+  })
+
+  test('the footer follows the credential lookup alone, not the loading view', () => {
+    given({ isLoadingViewVisible: true, isLoading: false })
+    expect(footerButtons(render(screen()))).toContain('Share')
+
+    given({ isLoadingViewVisible: false, isLoading: true })
+    expect(footerButtons(render(screen()))).toEqual([])
+  })
+
+  test.each([
+    { state: {}, buttons: ['Share', 'Decline', 'JSONDetails'] },
+    { state: { handleViewJson: undefined }, buttons: ['Share', 'Decline'] },
+    { state: { isShareBlocked: true }, buttons: ['Cancel'] },
+    // The loading view has a Cancel of its own.
+    { state: { isLoading: true, isLoadingViewVisible: true, isShareBlocked: true }, buttons: ['Cancel'] },
+  ])('with $state offers $buttons', ({ state, buttons }) => {
+    given(state)
+
+    expect(footerButtons(render(screen()))).toEqual(buttons)
+  })
+
+  test.each([
+    { hasMatches: true, buttonType: ButtonType.Secondary },
+    { hasMatches: false, buttonType: ButtonType.Primary },
+  ])('with matches $hasMatches, draws Decline as $buttonType', ({ hasMatches, buttonType }) => {
+    given({ hasMatches })
+
+    const tree = render(screen())
+
+    const decline = tree.UNSAFE_getAllByType(Button).find((button) => button.props.testID === testIdWithKey('Decline'))!
+    expect(decline.props.buttonType).toBe(buttonType)
+  })
+
+  test('warns about sensitive information and shows the connection alert only when asked', () => {
+    const plain = render(screen())
+    expect(plain.queryByText('ProofRequest.SensitiveInformation')).toBeNull()
+    expect(plain.queryByTestId('alert')).toBeNull()
+    given({ hasSensitiveAttributes: true, showsConnectionAlert: true })
+
+    const tree = render(screen())
+
+    expect(tree.getByText('ProofRequest.SensitiveInformation')).toBeTruthy()
+    expect(tree.getByTestId('alert')).toHaveTextContent('Faber College')
+  })
+
+  test.each([
+    { key: 'Share', state: {}, handler: 'handleShare' },
+    { key: 'Decline', state: {}, handler: 'handleToggleDeclineConfirmation' },
+    { key: 'JSONDetails', state: {}, handler: 'handleViewJson' },
+    { key: 'Cancel', state: { isShareBlocked: true }, handler: 'handleCancel' },
+    { key: 'Cancel', state: { isLoading: true, isLoadingViewVisible: true }, handler: 'handleConfirmDecline' },
+    { key: 'ConfirmDeclineButton', state: { isDeclineConfirmationVisible: true }, handler: 'handleConfirmDecline' },
+    {
+      key: 'CancelDeclineButton',
+      state: { isDeclineConfirmationVisible: true },
+      handler: 'handleToggleDeclineConfirmation',
+    },
+  ])('$key calls $handler and nothing else', async ({ key, state, handler }) => {
+    given(state)
+    const tree = render(screen())
+
+    await press(tree, key)
+
+    expect(calledHandlers()).toEqual([`${handler} x1`])
+  })
+
+  test('"Show details" opens the reasons, which either control closes', async () => {
+    given({ isShareBlocked: true })
+    const closed = render(screen())
+    expect(closed.queryByTestId('info-box')).toBeNull()
+    await act(async () => {
+      fireEvent.press(closed.getByText('Global.ShowDetails'))
+    })
+    expect(calledHandlers()).toEqual(['handleShowShareBlockedDetails x1'])
+    handlers.handleShowShareBlockedDetails.mockClear()
+    given({ isShareBlocked: true, isShareBlockedDetailsVisible: true })
+
+    const tree = render(screen())
+
+    expect(within(tree.getByTestId('info-box')).getByText('a claim is missing')).toBeTruthy()
+    await act(async () => {
+      fireEvent.press(tree.getByTestId('info-box-action'))
+    })
+    await act(async () => {
+      fireEvent.press(tree.getByTestId('info-box-close'))
+    })
+    expect(calledHandlers()).toEqual(['handleHideShareBlockedDetails x2'])
+  })
+
+  test('the state error says what is wrong, and its button retries', async () => {
+    given({ isStateErrorVisible: true })
+    const tree = render(screen())
+    expect(within(tree.getByTestId('info-box')).getByText('the request is done')).toBeTruthy()
+
+    await act(async () => {
+      fireEvent.press(tree.getByTestId('info-box-action'))
+    })
+
+    expect(calledHandlers()).toEqual(['handleRetryAfterStateError x1'])
+  })
+
+  test.each([
+    { control: testIdWithKey('Share'), state: {}, handler: 'handleShare' as const },
+    {
+      control: testIdWithKey('ConfirmDeclineButton'),
+      state: { isDeclineConfirmationVisible: true },
+      handler: 'handleConfirmDecline' as const,
+    },
+    { control: testIdWithKey('Cancel'), state: { isShareBlocked: true }, handler: 'handleCancel' as const },
+    {
+      control: testIdWithKey('Cancel'),
+      state: { isLoading: true, isLoadingViewVisible: true },
+      handler: 'handleConfirmDecline' as const,
+    },
+    {
+      control: 'info-box-action',
+      state: { isStateErrorVisible: true },
+      handler: 'handleRetryAfterStateError' as const,
+    },
+  ])('$control does nothing while $handler is still running', async ({ control, state, handler }) => {
+    let finish!: () => void
+    handlers[handler].mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
+    given(state)
+    const tree = render(screen())
+    const pressControl = () =>
+      act(async () => {
+        fireEvent.press(tree.getByTestId(control))
+      })
+
+    await pressControl()
+    await pressControl()
+    expect(handlers[handler]).toHaveBeenCalledTimes(1)
+
+    await act(async () => finish())
+    await pressControl()
+    expect(handlers[handler]).toHaveBeenCalledTimes(2)
+  })
+
+  test.each([false, true])('gives the sending view what it needs, visible: %s', (isSendingViewVisible) => {
+    given({ isSendingViewVisible })
+
+    render(screen())
+
+    expect(mockSendingView.mock.lastCall![0]).toStrictEqual({
+      visible: isSendingViewVisible,
+      proofId: 'proof-id',
+      animations,
+      onDone,
+      onLeft,
+    })
+  })
+
+  test('passes Done from both views and "Back to home" through, each under its own name', async () => {
+    given({ isCancelledViewVisible: true })
+    const tree = render(screen())
+    const calls = () => [onDone.mock.calls.length, onLeft.mock.calls.length]
+
+    fireEvent.press(tree.getByTestId('sending-view-done'))
+    expect(calls()).toEqual([1, 0])
+
+    fireEvent.press(tree.getByTestId('sending-view-left'))
+    expect(calls()).toEqual([1, 1])
+
+    await press(tree, 'Done')
+    expect(calls()).toEqual([2, 1])
+  })
+})
