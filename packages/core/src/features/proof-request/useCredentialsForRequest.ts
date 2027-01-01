@@ -1,5 +1,5 @@
 import { useCredentials } from '@bifold/react-hooks'
-import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
+import { DidCommProofExchangeRecord, DidCommProofState } from '@credo-ts/didcomm'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -124,6 +124,29 @@ const useCredentialLookup = ({ proof, selectedIds, getCredentialsForRequest, onF
   return { isLoading, shown }
 }
 
+// A finished request's choice can't be shown or shared, so a reply is dropped. A missing record may come back.
+const useSelection = (proof: DidCommProofExchangeRecord | undefined) => {
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  // Read through a ref: a reply arrives after the render that asked.
+  const proofRef = useRef(proof)
+  useEffect(() => {
+    proofRef.current = proof
+  }, [proof])
+
+  const unlessFinished = useCallback(
+    <Value>(handle: (value: Value) => void) =>
+      (value: Value) => {
+        const record = proofRef.current
+        if (!record || record.state === DidCommProofState.RequestReceived) {
+          handle(value)
+        }
+      },
+    []
+  )
+
+  return { selectedIds, setSelectedIds, unlessFinished }
+}
+
 type UseCredentialsForRequestArgs = {
   proofId: string
   proof: DidCommProofExchangeRecord | undefined
@@ -142,7 +165,7 @@ export const useCredentialsForRequest = ({
   askQuestion,
 }: UseCredentialsForRequestArgs) => {
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const { selectedIds, setSelectedIds, unlessFinished } = useSelection(proof)
   const { isLoading, shown } = useCredentialLookup({ proof, selectedIds, getCredentialsForRequest, onFailed })
   const current = useMemo(() => deriveShown(shown), [shown])
 
@@ -157,7 +180,7 @@ export const useCredentialsForRequest = ({
 
       askQuestion(
         () => onChooseCredential({ proofId, selectedCredentialId, alternativeCredentialIds }),
-        (reply) => {
+        unlessFinished((reply) => {
           if (reply.status !== 'chosen') {
             return
           }
@@ -167,11 +190,11 @@ export const useCredentialsForRequest = ({
           }
           const others = selectionWhenAsked.filter((id) => !alternativeCredentialIds.includes(id))
           setSelectedIds([reply.credentialId, ...others])
-        },
+        }),
         (thrown) => logger.warn('[ProofRequest] Ignored a failed credential choice', { errorName: errorName(thrown) })
       )
     },
-    [onChooseCredential, selectedIds, current, askQuestion, proofId, logger]
+    [onChooseCredential, selectedIds, setSelectedIds, current, askQuestion, proofId, logger, unlessFinished]
   )
 
   const { missingCards, heldCards } = useMemo(() => {

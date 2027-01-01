@@ -1231,6 +1231,8 @@ describe('useProofRequestViewModel', () => {
         },
       ],
       ['the exchange has ended', (hook) => moveTo(hook, Abandoned)],
+      ['the request is presentation-sent', (hook) => moveTo(hook, PresentationSent)],
+      ['the request is done', (hook) => moveTo(hook, Done)],
     ]
 
     test.each(overtaken)('ignores a reply once %s', async (_, overtake) => {
@@ -1242,6 +1244,35 @@ describe('useProofRequestViewModel', () => {
 
       expect(heldIds(hook)).toEqual(['paint-new', 'library'])
       expect(logger.warn).not.toHaveBeenCalled()
+    })
+
+    test.each(['paint-old', 'library'])(
+      'ignores a reply of %s to a question asked after the request has finished',
+      async (credentialId) => {
+        const hook = await mount()
+        await moveTo(hook, Done)
+        act(() => ask(hook.result.current))
+        expect(callbacks.onChooseCredential).toHaveBeenCalledTimes(1)
+
+        reply.resolve({ status: 'chosen', credentialId })
+        await settle()
+
+        expect(heldIds(hook)).toEqual(['paint-new', 'library'])
+        expect(logger.warn).not.toHaveBeenCalled()
+      }
+    )
+
+    test('keeps a reply that comes while the record is missing, and shows it when the record is back', async () => {
+      const hook = await mount()
+      act(() => ask(hook.result.current))
+      proof = undefined
+      await rerender(hook)
+
+      await answer()
+      proof = proofRecord()
+      await rerender(hook)
+
+      expect(heldIds(hook)).toEqual(['paint-old', 'library'])
     })
 
     test('ignores the reply to an older question', async () => {
