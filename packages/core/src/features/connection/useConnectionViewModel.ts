@@ -552,7 +552,7 @@ const useAgentQuery = (
   }, [isConnecting, oobRecordId, oobRecord, isCreatedConnection, notifications, listConnections, logger, storeAnswer])
 }
 
-// A failed reuse leaves the reused id on the record, so that connection waits for the agent.
+// The record keeps the reused id after a failed reuse, so a reused connection waits for the agent.
 const getUsableConnection = (
   { connection, isCreatedConnection }: ReturnType<typeof useInvitationConnection>,
   isAgentSettled: boolean
