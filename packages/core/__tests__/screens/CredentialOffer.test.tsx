@@ -230,6 +230,14 @@ describe('CredentialOffer Screen', () => {
     expect(tree.queryByText('Error.Title1024')).toBeNull()
     expect(shown(tree, 'AcceptCredentialOffer')).toBe(true)
     expect(shown(tree, 'DeclineCredentialOffer')).toBe(true)
+    expect(parentNavigate).not.toHaveBeenCalled()
+    expect(ownNavigate).not.toHaveBeenCalled()
+    expect(useNavigation().navigate).not.toHaveBeenCalled()
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    expect(acceptOffer).toHaveBeenCalledTimes(2)
+    expect(acceptOffer).toHaveBeenNthCalledWith(2, { credentialExchangeRecordId: credentialRecord.id })
   })
 
   test('pressing decline asks first, and cancelling declines nothing', async () => {

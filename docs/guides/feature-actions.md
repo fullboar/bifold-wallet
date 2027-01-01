@@ -82,7 +82,7 @@ type CredentialOfferActions = {
 **Order.**
 
 - `onFailed` for `load` with no record (1035) comes alone. With a record it can fire more than once, and the user can still accept or decline. The app must not treat it as the end of the exchange or leave the screen because of it.
-- After each press of Accept: `onAccepted`, or `onFailed` for `accept`, once. `onLeft` can come before either. `onDone` normally follows `onAccepted`, but it follows the record, so don't rely on that. After `onFailed` the offer is back, and can be accepted again or declined if the record is still `offer-received` ([#108](https://github.com/fullboar/bifold-wallet/issues/108)).
+- After each press of Accept that calls `acceptOffer`: `onAccepted`, or `onFailed` for `accept`, once. `onLeft` can come before either. `onDone` normally follows `onAccepted`, but it follows the record, so don't rely on that. After `onFailed` the offer is back, and can be accepted again or declined if the record is still `offer-received` ([#108](https://github.com/fullboar/bifold-wallet/issues/108)).
 - After Decline: `onDeclined`, and nothing follows. Or `onFailed`.
 - `onDeclined` never follows `onAccepted`.
 
