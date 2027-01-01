@@ -62,7 +62,7 @@ const AppOfferAccepted: React.FC<{
   services: CredentialOfferServices
   navigation: Navigation
 }> = ({ credentialId, services, navigation }) => {
-  const { isDelivered, handleClose } = useCredentialOfferAcceptViewModel({
+  const { isDelivered, isTakingTooLong, handleClose } = useCredentialOfferAcceptViewModel({
     visible: true,
     credentialId,
     services,
@@ -70,7 +70,12 @@ const AppOfferAccepted: React.FC<{
     onLeft: () => navigation.navigate('Home'),
   })
 
-  return <Button testID={isDelivered ? 'offer-delivered' : 'offer-pending'} title="close" onPress={handleClose} />
+  return (
+    <View>
+      {isTakingTooLong && <View testID="offer-slow" />}
+      <Button testID={isDelivered ? 'offer-delivered' : 'offer-pending'} title="close" onPress={handleClose} />
+    </View>
+  )
 }
 
 const AppCredentialOffer: React.FC<{ credentialId: string; navigation: Navigation }> = ({
@@ -155,6 +160,7 @@ const AppProofRequest: React.FC<{ proofId: string; navigation: Navigation }> = (
 
   return (
     <View testID={`app-proof ${proofId}`}>
+      {request.hasSensitiveAttributes && <View testID="sensitive" />}
       {showsButtons &&
         [...request.missingCards, ...request.heldCards].map(({ item, displayItems, errors }) => (
           <CredentialCardGen
@@ -442,6 +448,16 @@ describe('a wallet with its own offer and proof request screens', () => {
     expect(appReportsFailure).not.toHaveBeenCalled()
   })
 
+  test('the wallet’s accepted offer screen says when delivery is taking too long', async () => {
+    const tree = await mount({ oobRecordId: 'offer-invitation' })
+    await press(tree, 'accept')
+    expect(has(tree, 'offer-slow')).toBe(false)
+
+    await settle(10_000)
+
+    expect(has(tree, 'offer-slow')).toBe(true)
+  })
+
   test('the wallet’s offer screen declines the offer it was opened for', async () => {
     const tree = await mount({ oobRecordId: 'offer-invitation' })
     await press(tree, 'decline')
@@ -512,6 +528,16 @@ describe('a wallet with its own offer and proof request screens', () => {
 
     expect(route()).toBe('Wallet')
     expect(appReportsFailure).not.toHaveBeenCalled()
+  })
+
+  test('the wallet’s proof request screen warns of an attribute the wallet’s bundles flag', async () => {
+    jest
+      .spyOn(context.resolve(TOKENS.UTIL_OCA_RESOLVER), 'resolveAllBundles')
+      .mockResolvedValue({ bundle: { flaggedAttributes: ['colour'] } } as never)
+
+    const tree = await mount({ oobRecordId: 'proof-invitation' })
+
+    expect(has(tree, 'sensitive')).toBe(true)
   })
 
   test('the wallet’s proof request screen declines the request it was opened for', async () => {
