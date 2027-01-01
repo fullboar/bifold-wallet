@@ -17,7 +17,7 @@ import {
 import { useCredentialConnectionLabel } from '../../utils/helpers'
 import { buildFieldsFromAnonCredsCredential } from '../../utils/oca'
 import { CredentialOfferAcceptActions } from '../credential-offer-accept/useCredentialOfferAcceptViewModel'
-import { errorName, Failure } from '../failure'
+import { errorName, Failure, toBifoldError } from '../failure'
 import { FindGoalCode, useGoalCode } from '../useGoalCode'
 
 export type CredentialOfferResult = { credentialId: string; credentialName: string; contactName?: string }
@@ -56,7 +56,10 @@ export type CredentialOfferServices = {
    * changes identity, so keep them stable.
    */
   getOfferFormatData: (credentialId: string) => Promise<OfferFormatData>
-  /** Sets metadata on the record it is given and saves it. */
+  /**
+   * Sets metadata on the record object it is given. It saves by reading the stored record again and changing only that
+   * metadata, never by saving the object it was given.
+   */
   fillCredentialMetadata: (credential: DidCommCredentialExchangeRecord, offerIds?: OfferIds) => Promise<unknown>
   /** Puts the offer's values where the credential card reads them. Called before the bundle is resolved. */
   setOfferAttributes: (
@@ -95,11 +98,6 @@ type Overlay = CredentialOverlay<BrandingOverlay> & { presentationFields: Field[
 
 const showsConnectionAlert = (contactName: string, goalCode?: string) =>
   Boolean(contactName) && goalCode === 'aries.vc.issue'
-
-const toBifoldError = (thrown: unknown, title: string, description: string, code: number) =>
-  thrown instanceof BifoldError
-    ? thrown
-    : new BifoldError(title, description, (thrown as Error)?.message ?? thrown, code)
 
 // Cached metadata that isn't a string makes the name function throw, which must not lose the outcome.
 const readCredentialName = (
