@@ -37,12 +37,14 @@ const fakeAgent = () => {
     dependencyManager: { resolve: () => ({ getAll: none }), registeredModules: {} },
     config: { logger: new MockLogger() },
   }
-  const save = async (record: unknown) => {
-    await act(async () => events.next({ type: RepositoryEventTypes.RecordSaved, payload: { record } }))
+  const emit = async (type: RepositoryEventTypes, record: unknown) => {
+    await act(async () => events.next({ type, payload: { record } }))
     await settle()
   }
+  const save = (record: unknown) => emit(RepositoryEventTypes.RecordSaved, record)
+  const update = (record: unknown) => emit(RepositoryEventTypes.RecordUpdated, record)
 
-  return { agent: agent as any, save }
+  return { agent: agent as any, save, update }
 }
 
 const answerFrom = async (
@@ -60,7 +62,7 @@ const answerFrom = async (
 
 describe('useCredentialPickerViewModel with the record providers', () => {
   test('follows the records that arrive and a request that ends', async () => {
-    const { agent, save } = fakeAgent()
+    const { agent, save, update } = fakeAgent()
     const args = {
       proofId: 'proof-id',
       selectedCredentialId: 'paint-new',
@@ -82,7 +84,7 @@ describe('useCredentialPickerViewModel with the record providers', () => {
     await save(walletCredential('paint-old'))
     expect(listed()).toEqual(['paint-new', 'paint-old'])
 
-    await save(proofRecord(DidCommProofState.Declined))
+    await update(proofRecord(DidCommProofState.Declined))
     expect(result.current.isLoading).toBe(true)
     expect(listed()).toEqual(['paint-new', 'paint-old'])
     expect(args.onFailed).not.toHaveBeenCalled()
