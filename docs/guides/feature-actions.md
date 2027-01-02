@@ -352,7 +352,7 @@ type OpenIDCredentialDetailsServices = {
 
 This is logic with no view ([#244](https://github.com/fullboar/bifold-wallet/issues/244)). It reports one of three things: `onOfferReady`, with the same result as loading; not ready yet, which is not a failure; or `onFailed` for `load`, when a replacement couldn't be fetched. Its shape is settled in #244.
 
-Today there are two hooks. `useOpenIdReplacementNavigation` takes a replacement's id, opens `OpenIDCredentialOffer` when the replacement is ready, and shows a toast when it isn't. `useUpgradeExpiredCredential` takes an expired credential's id and opens the same screen. When it has nothing to open, it only logs. Nothing calls its `upgrade` today.
+Today there are two hooks. `useOpenIdReplacementNavigation` takes a replacement's id, opens `OpenIDCredentialOffer` when the replacement is ready, and shows a toast when it isn't. `useUpgradeExpiredCredential` takes an expired credential's id, and the hardware-backed key setting for its replacement, and opens the same screen. When it has nothing to open, it only logs. Nothing calls its `upgrade` today.
 
 ### OpenID arguments
 

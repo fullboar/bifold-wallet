@@ -195,8 +195,13 @@ type RefreshOrchestratorOpts = {
   listRecords?: () => Promise<any[]>
   toLite?: (rec: AnyCred) => { id: string; format: ClaimFormat; createdAt?: string; issuer?: string }
   verify?: (rec: AnyCred) => Promise<boolean> // override per format, issuer, env
+  isHardwareBackedHolderBindingEnabled?: () => boolean | undefined // without it: on
 }
 ```
+
+`isHardwareBackedHolderBindingEnabled` is called for each re-issue. When it returns `true`, the replacement's key is hardware-backed and only ES256 is allowed, as for a first credential. `MainContainer`'s orchestrator returns the `enableHardwareBackedHolderBinding` config value. If a wallet uses several child containers, that config comes from the child container that looked up the orchestrator last.
+
+A function that returns `undefined` means off; leaving the function out means on. A wallet that builds its own orchestrator with the setting off gets no replacement from an issuer without ES256 until it passes the function.
 
 ### ⚙️ Plug Points & Safety
 
@@ -230,13 +235,18 @@ type RefreshOrchestratorOpts = {
 
 The `RefreshOrchestrator` is **tokenized** and registered via **tsyringe** under  
 `TOKENS.UTIL_REFRESH_ORCHESTRATOR`.  
-This means it’s a **singleton service** — automatically available to any consumer that resolves it from the DI container, without needing to manually instantiate or rewire.
+`MainContainer` builds one instance in `init()`, with the logger and `AgentBridge`, and registers a factory that returns it. Any consumer that resolves the token gets the same service.
 
 ```ts
-this._container.registerSingleton(TOKENS.UTIL_REFRESH_ORCHESTRATOR, RefreshOrchestrator)
+this._container.register(TOKENS.UTIL_REFRESH_ORCHESTRATOR, {
+  useFactory: (resolvingContainer) => {
+    if (resolvingContainer !== this._container) configSource = resolvingContainer
+    return orchestrator
+  },
+})
 ```
 
-During app boot, the container resolves all registered dependencies (e.g., AgentBridge, BifoldLogger), ensuring the orchestrator is properly wired before runtime events begin.
+The config is read from the container the app resolves the orchestrator through, so a config registered in a child container applies. An app with its own agent setup should resolve the orchestrator through its container before it sets the agent; until then, Bifold's default config applies.
 
 ### AgentBridge Integration
 

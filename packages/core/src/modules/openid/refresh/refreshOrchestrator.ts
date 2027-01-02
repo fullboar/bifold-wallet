@@ -25,7 +25,8 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
   private intervalOn = false // interval enabled?
   private runningOnce = false // a run is in progress?
   private startupRunTriggered = false
-  private opts: Required<RefreshOrchestratorOpts>
+  private opts: Required<Omit<RefreshOrchestratorOpts, 'isHardwareBackedHolderBindingEnabled'>> &
+    Pick<RefreshOrchestratorOpts, 'isHardwareBackedHolderBindingEnabled'>
   private agent?: Agent
   private readonly recentlyIssued = new Map<string, OpenIDCredentialRecord>()
 
@@ -198,6 +199,11 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
   }
 
   // ---- internals ----
+  private readHardwareBackedHolderBinding(): boolean | undefined {
+    const read = this.opts.isHardwareBackedHolderBindingEnabled
+    return read ? read() : true
+  }
+
   private async checkRecordStatus(rec: OpenIDCredentialRecord) {
     const { shouldSkip, markRefreshing, clearRefreshing, clearExpired, upsert, markInvalid, setLastSweep } =
       credentialRegistry.getState()
@@ -312,6 +318,7 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
         logger: this.logger,
         record: rec,
         toLite: this.opts.toLite,
+        enableHardwareBackedHolderBinding: this.readHardwareBackedHolderBinding(),
       })
 
       if (!newRecord) {
