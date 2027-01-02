@@ -299,6 +299,21 @@ describe("a presentation exchange descriptor's items are sent from one credentia
     expect(request.callbacks[report]).toHaveBeenCalledTimes(1)
   })
 
+  test('and a card with no requested item is not shown', async () => {
+    const holdings: Holdings = { held: ['B', 'C'] }
+    const descriptors = {
+      one: { attributes: 1, answeredBy: ['B', 'C'] },
+      two: { attributes: 1, answeredBy: ['B'], lacking: { two: ['B'] } },
+    }
+    const lookup = exchangeLookup(descriptors, () => holdings)
+    const request = await mountRequest({ lookup, holdings, format: 'presentationExchange' })
+
+    await request.choose('B', 'C')
+
+    expect(request.cards().filter((card) => !card.displayItems.length)).toEqual([])
+    expect(request.model().isShareBlocked).toBe(true)
+  })
+
   test('and Share is offered once a credential that answers them all arrives', async () => {
     const request = await mountDescriptor(['B', 'A', 'C'], neitherAnswersBoth)
     expect(request.model().isShareBlocked).toBe(true)

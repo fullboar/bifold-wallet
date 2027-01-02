@@ -182,7 +182,7 @@ const assignUnit = (
 }
 
 const getUnitCredentialIds = (units: RequestUnit[]): string[] =>
-  units.flatMap((unit) => [...unit.credentialIds, unit.recordId]).filter((id): id is string => id !== undefined)
+  units.flatMap((unit) => unit.credentialIds).filter((id): id is string => id !== undefined)
 
 /** Gives each requested item the one credential it is sent from. Defaults never look at the choices. */
 export const assignCredentials = (data: CredentialDataForProof, choices: CredentialChoices) => {
