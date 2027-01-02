@@ -66,11 +66,13 @@ describe('an OpenID proof request in the delivery stack', () => {
   let navigation: ReturnType<typeof createNavigationContainerRef<ParamListBase>>
   let apis: ReturnType<typeof addOpenIdApis>
   let errors: ReturnType<typeof collectErrors>
+  // An action no navigator takes changes neither the routes nor the actions recorded.
+  const unhandled = jest.fn()
 
   const mount = async () => {
     const tree = render(
       <BasicAppContext>
-        <NavigationContainer ref={navigation}>
+        <NavigationContainer ref={navigation} onUnhandledAction={unhandled}>
           <MainStack />
         </NavigationContainer>
       </BasicAppContext>
@@ -188,6 +190,7 @@ describe('an OpenID proof request in the delivery stack', () => {
 
       expectHome(tree)
       expect(actions).toEqual(['NAVIGATE'])
+      expect(unhandled).not.toHaveBeenCalled()
       expect(apis.acceptPresentation.mock.calls).toStrictEqual([
         [pexPayload({ employment: employeeMatch(), identity: identityMatch() })],
       ])
