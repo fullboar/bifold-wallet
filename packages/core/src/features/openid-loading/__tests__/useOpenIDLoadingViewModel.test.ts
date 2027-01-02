@@ -315,6 +315,8 @@ describe('useOpenIDLoadingViewModel', () => {
         isHidden && React.createElement(Suspends)
       )
 
+    afterEach(() => jest.restoreAllMocks())
+
     test.each([
       {
         outcome: 'a result',
@@ -326,7 +328,14 @@ describe('useOpenIDLoadingViewModel', () => {
         outcome: 'a failure',
         callback: 'onFailed',
         arrive: (p: ReturnType<typeof held<OpenIDCredentialRecord>>) => p.reject(new Error('late')),
-        reported: { operation: 'load', error: expect.objectContaining({ code: 1043 }) },
+        reported: {
+          operation: 'load',
+          error: expect.objectContaining({
+            code: 1043,
+            title: 'later Error.Title1024',
+            description: 'later Error.Message1024',
+          }),
+        },
       },
     ])(
       '$outcome is reported once, to the newest callbacks, when the screen shows again',
@@ -346,6 +355,10 @@ describe('useOpenIDLoadingViewModel', () => {
         await settle()
         expect(reports()).toEqual([])
 
+        // A new function, as after a change of language.
+        jest
+          .spyOn(jest.requireActual('react-i18next'), 'useTranslation')
+          .mockReturnValue({ t: (key: string) => `later ${key}` } as never)
         await draw(shownAgain, false)
         expect(newer.mock.calls).toEqual([[reported]])
 
