@@ -148,6 +148,8 @@ describe('replacement notifications on Home', () => {
 
     test('removes a declined card, and the one that stays keeps its name and replacement', async () => {
       const tree = await renderHomeWithBoth()
+      expect(tree.getByText(EMPLOYEE)).toBeTruthy()
+      expect(tree.getByText(CONTRACTOR)).toBeTruthy()
 
       act(() => declineReplacementByNewId(contractorReplacement.id))
       await settle()
