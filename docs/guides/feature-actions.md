@@ -2,7 +2,7 @@
 
 Read before reworking a pilot or OpenID screen, or wiring one of those features into a wallet. It lists what each feature reports, what it takes as arguments, and what happens to a question with no answer. The sections from [Connection](#connection) to [Credential picker](#credential-picker) replace `Connection`, `CredentialOffer`, `CredentialOfferAccept`, `ProofRequest`, `ProofRequestAccept` and `ProofChangeCredential`, in that order. [OpenID features](#openid-features) covers the OpenID screens.
 
-**Status: agreed in [#92](https://github.com/fullboar/bifold-wallet/issues/92). The OpenID sections were agreed in [#237](https://github.com/fullboar/bifold-wallet/issues/237). Of them, loading is built.**
+**Status: agreed in [#92](https://github.com/fullboar/bifold-wallet/issues/92). The OpenID sections were agreed in [#237](https://github.com/fullboar/bifold-wallet/issues/237). Of those, loading and [credential details](#openid-credential-details) are built.**
 
 ## Common rules
 
@@ -204,7 +204,7 @@ The picker has no cancel control. Backing out is navigation, so the app answers 
 
 ## OpenID features
 
-_Loading is built, in [`features/openid-loading/`](../../packages/core/src/features/openid-loading/). The rest is not built yet. Each rework checks its section against the code. Type names are working names until the exports are agreed._
+_Only loading, in [`features/openid-loading/`](../../packages/core/src/features/openid-loading/), and [credential details](#openid-credential-details) are built. Each rework checks its section against the code. Type names are working names until the exports are agreed._
 
 These replace `OpenIDConnection`, `OpenIDCredentialOffer`, `OpenIDProofPresentation`, `OpenIDProofCredentialSelect` and `OpenIDCredentialDetails`. "Old-screen wrapper" is what each screen does today, which its rework keeps. Text that starts with "New in" is a change, and names the issue that makes it.
 
@@ -325,15 +325,26 @@ type OpenIDCredentialDetailsActions = {
   onRemoved: (result: { credentialId: string }) => void
   onFailed: (failure: Failure<'load' | 'remove'>) => void
 }
+
+type OpenIDCredentialDetailsServices = {
+  getCredential: (credentialId: string, type: OpenIDCredentialType) => Promise<OpenIDCredentialRecord>
+  removeCredential: (credential: OpenIDCredentialRecord) => Promise<void>
+  resolveOcaBundle: OCABundleResolverType['resolveAllBundles']
+}
 ```
 
 | Action               | Fires when                                                                                             | What is final                                                                                                           | Old-screen wrapper                        |
 | -------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
 | `onRemoved`          | The user confirmed Remove, and the removal has resolved.                                               | The credential is deleted from the wallet, and its refresh notifications are cleared. Final.                            | `navigation.pop()`.                       |
-| `onFailed`, `load`   | The credential wasn't found (1035 today), or couldn't be prepared for display (1034 today). Once each. | Nothing changed. Without a credential the feature draws no controls, so the app is expected to leave.                   | Emits the error, and stays on the screen. |
-| `onFailed`, `remove` | The removal rejected (1032).                                                                           | The credential is still in the wallet, and the user can remove again. Its refresh notifications may already be cleared. | Emits the error.                          |
+| `onFailed`, `load`   | The credential wasn't found (1035 today), or couldn't be prepared for display (1034 today). Once each. | Nothing changed. Without a credential the feature draws no card and no Remove, so the app is expected to leave.         | Emits the error, and stays on the screen. |
+| `onFailed`, `remove` | The removal rejected (1032, or the code of a thrown `BifoldError`).                                    | The credential is still in the wallet, and the user can remove again. Its refresh notifications may already be cleared. | Emits the error.                          |
 
 **Order.** `onRemoved` fires once, and nothing follows. While a removal is running, Remove does nothing.
+
+- One mounting reads the credential once. A language change works the display out again without another read.
+- The removal starts half a second after Remove is confirmed.
+- A bundle that can't be resolved is logged, not reported.
+- A read still running when the feature is removed still reports a missing credential. A credential that arrives after that is not checked.
 
 ### Opening a replacement credential
 
@@ -345,13 +356,13 @@ Today there are two hooks. `useOpenIdReplacementNavigation` takes a replacement'
 
 Services are plain functions the app builds from its agent. Their signatures and builders are settled in each rework. No OpenID ViewModel reads a module-level object, or the container for anything but the logger. The confirmation views' other required arguments are settled in #240 and #242.
 
-| Feature            | Takes                                                                                                                                                   | Services                                                                                                                          | Supplied by the app  | Stays with the wrapper or app                                                                                                                        |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Loading            | Exactly one of `openIDUri`, `openIDPresentationUri`. With both, the wrapper opens the offer only; with neither, it keeps its spinner and opens nothing. | Open an offer link; open a presentation request link                                                                              | None                 | The full-screen error, the Android back button, waiting for the agent. The attestation and holder-binding settings are built into the first service. |
-| Credential offer   | `credential`                                                                                                                                            | Save the credential, which also swaps out one it replaces; decline, which clears a replacement's notification; resolve the bundle | None                 | The `CredentialAdded` animation                                                                                                                      |
-| Proof request      | `request`                                                                                                                                               | Read a stored credential by id; share, which returns the verifier's address if there is one                                       | `onChooseCredential` | The `SentProof` animation                                                                                                                            |
-| Credential picker  | `entryId`, `selectedCredentialId`, `alternativeCredentialIds`                                                                                           | Read a stored credential by id                                                                                                    | None                 | The route and its back button                                                                                                                        |
-| Credential details | `credentialId`, `type`                                                                                                                                  | Read the credential; remove it and clear its refresh notifications; resolve the bundle                                            | None                 | Nothing                                                                                                                                              |
+| Feature            | Takes                                                                                                                                                   | Services                                                                                                                                                                  | Supplied by the app  | Stays with the wrapper or app                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading            | Exactly one of `openIDUri`, `openIDPresentationUri`. With both, the wrapper opens the offer only; with neither, it keeps its spinner and opens nothing. | Open an offer link; open a presentation request link                                                                                                                      | None                 | The full-screen error, the Android back button, waiting for the agent. The attestation and holder-binding settings are built into the first service. |
+| Credential offer   | `credential`                                                                                                                                            | Save the credential, which also swaps out one it replaces; decline, which clears a replacement's notification; resolve the bundle                                         | None                 | The `CredentialAdded` animation                                                                                                                      |
+| Proof request      | `request`                                                                                                                                               | Read a stored credential by id; share, which returns the verifier's address if there is one                                                                               | `onChooseCredential` | The `SentProof` animation                                                                                                                            |
+| Credential picker  | `entryId`, `selectedCredentialId`, `alternativeCredentialIds`                                                                                           | Read a stored credential by id                                                                                                                                            | None                 | The route and its back button                                                                                                                        |
+| Credential details | `credentialId`, `type`                                                                                                                                  | `getCredential`; `removeCredential`, which also clears its refresh notifications; `resolveOcaBundle`. `createOpenIDCredentialDetailsServices(agent)` builds the first two | None                 | The route's layout                                                                                                                                   |
 
 `createOpenIDLoadingServices(agent, settings)` builds the loading services. The app adds nothing to them.
 
@@ -472,7 +483,7 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **A failed first read of a record list** (what [#116](https://github.com/fullboar/bifold-wallet/issues/116) left): the provider logs it, and its list stays empty and loading until the agent changes again or the provider remounts. With an empty list, the hooks that read by id find nothing. The offer shows its loading animation and the proof request its loading view without Cancel, and neither reports anything: `onFailed` for `load` never fires, because the list never finishes loading. The credential accept view keeps waiting, and the proof request accept view keeps sending. With the connection list stuck, the offer's contact name falls back to the bundle's issuer name or the connection id, and its connection alert never shows. The proof view's header then names the invitation's label or "a contact", and its connection alert never shows either.
 - **The offer's goal code lookup** isn't cancelled when a newer one starts, so an older one that finishes last overwrites it.
 - **[#124](https://github.com/fullboar/bifold-wallet/issues/124):** the offer still writes its values to the shared record, through a service its wrapper supplies.
-- **[#196](https://github.com/fullboar/bifold-wallet/issues/196):** a failed OpenID credential removal reports 1025 in place of 1032, and Remove then does nothing.
+- **[#196](https://github.com/fullboar/bifold-wallet/issues/196):** on a failed OpenID credential removal, the wrapper shows 1025 in place of 1032, and Remove then does nothing.
 - **[#254](https://github.com/fullboar/bifold-wallet/issues/254):** the loading feature reports a failed offer link with code 1043 and the title and message of 1024.
 - **[#181](https://github.com/fullboar/bifold-wallet/issues/181):** OpenID credential details reports a missing credential as 1035 and one that can't be shown as 1034, both with 1033's text.
 - **[#216](https://github.com/fullboar/bifold-wallet/issues/216):** accepting a replacement OpenID credential can fail after the new one is saved. Accepting again then fails, and declining doesn't remove the saved credential.

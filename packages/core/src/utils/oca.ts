@@ -161,7 +161,7 @@ export const buildOverlayFromW3cCredential = async ({
 }: {
   credentialDisplay: W3cCredentialDisplay
   language: string
-  resolver: OCABundleResolverType
+  resolver: Pick<OCABundleResolverType, 'resolveAllBundles'>
 }): Promise<CredentialOverlay<BrandingOverlay>> => {
   const params: OCABundleResolveAllParams = {
     identifiers: {

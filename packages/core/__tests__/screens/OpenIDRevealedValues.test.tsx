@@ -13,14 +13,6 @@ import { press, settle } from '../helpers/screen'
 import { employeeCard } from './fixtures/openid-credentials'
 import { testW3cCredentialRecord } from './fixtures/w3c-proof-request'
 
-// The shared mock returns a new `i18n` on every call, and the details screen has an effect that depends on it.
-const mockT = (key: string) => key
-const mockI18n = { language: 'en', t: mockT }
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: mockT, i18n: mockI18n }),
-  initReactI18next: { type: '3rdParty', init: jest.fn() },
-}))
-
 describe('a revealed value on an OpenID screen', () => {
   let apis: ReturnType<typeof addOpenIdApis>
 

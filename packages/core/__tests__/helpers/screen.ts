@@ -1,6 +1,7 @@
 import { ParamListBase } from '@react-navigation/native'
 import { StackNavigationProp } from '@react-navigation/stack'
-import { act, fireEvent, RenderAPI } from '@testing-library/react-native'
+import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
+import { createElement, Profiler, ReactElement } from 'react'
 import { DeviceEventEmitter } from 'react-native'
 
 import { EventTypes } from '../../src/constants'
@@ -78,6 +79,34 @@ export const expectAdded = (tree: RenderAPI) => {
   expect(shown(tree, 'CredentialOnTheWay')).toBe(false)
   expect(shown(tree, 'BackToHome')).toBe(false)
   expect(shown(tree, 'TakingTooLong')).toBe(false)
+}
+
+// `Dismiss` is the enlarged image's close button. Hidden counts as open, because the dialog is still mounted.
+export const imageIsOpen = (tree: RenderAPI) =>
+  tree.queryByTestId(testIdWithKey('Dismiss'), { includeHiddenElements: true }) !== null
+
+// Every commit, because an image that an effect removes is already gone once `settle` returns.
+export const imageAndResultCommits = (result: 'CredentialAddedToYourWallet' | 'SentProofRequest') => {
+  const commits: { image: boolean; result: boolean }[] = []
+  // Empty during the first commit, which `render` has not returned from.
+  const screen: { tree?: RenderAPI } = {}
+  const onRender = () => {
+    const { tree } = screen
+    if (!tree) return
+    commits.push({ image: imageIsOpen(tree), result: shown(tree, result) })
+  }
+
+  return {
+    render: (element: ReactElement) => {
+      screen.tree = render(createElement(Profiler, { id: 'screen', onRender }, element))
+      return screen.tree
+    },
+    expectNeverTogether: () => {
+      expect(commits.some((commit) => commit.image)).toBe(true)
+      expect(commits.some((commit) => commit.result)).toBe(true)
+      expect(commits.filter((commit) => commit.image && commit.result)).toEqual([])
+    },
+  }
 }
 
 export const idsAskedFor = (lookup: (id: string) => unknown) => [

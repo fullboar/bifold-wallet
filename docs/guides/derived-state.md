@@ -54,6 +54,7 @@ When the facts live in device storage that one service owns (for example a PIN a
 - A rule whose callers only need yes/no is an `is<Concept>` predicate returning `boolean`. Switch it to an enum result once a caller needs a third state.
 - Result kinds are a string `enum`, never bare string literals.
 - _Proposed._ Rule, selector and hook live together in `packages/core/src/state/<domain>/`.
+- A rule that only one feature uses lives in that feature's folder, `packages/core/src/features/<feature>/`.
 
 ## Rule design
 

@@ -18,14 +18,6 @@ import { testW3cCredentialRecord } from './fixtures/w3c-proof-request'
 // The preset's mock drops a hidden modal's children, which iOS keeps until it is dismissed.
 jest.unmock('react-native/Libraries/Modal/Modal')
 
-// The shared mock returns a new `i18n` on every call, and the details screen has an effect that depends on it.
-const mockT = (key: string) => key
-const mockI18n = { language: 'en', t: mockT }
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: mockT, i18n: mockI18n }),
-  initReactI18next: { type: '3rdParty', init: jest.fn() },
-}))
-
 const declineKeys = {
   open: 'DeclineCredentialOffer',
   cancel: 'CancelDeclineButton',
