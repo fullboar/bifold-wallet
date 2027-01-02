@@ -241,23 +241,23 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
     commits.expectNeverTogether()
   })
 
-  test('Send and Decline are off while the decline confirmation is open, and on after Cancel', async () => {
+  test('Send pressed straight after Decline starts nothing, and works after Cancel', async () => {
     const tree = await renderRequest()
-    await press(tree, 'DeclineCredentialOffer')
+    const send = button(tree, 'AcceptCredentialOffer')
+    const decline = button(tree, 'DeclineCredentialOffer')
 
-    expect(button(tree, 'AcceptCredentialOffer')).toBeDisabled()
-    expect(button(tree, 'DeclineCredentialOffer')).toBeDisabled()
-    await press(tree, 'AcceptCredentialOffer')
+    // Two presses with nothing awaited between them.
+    fireEvent.press(decline)
+    fireEvent.press(send)
 
     await expectNowAndLater(() => {
+      expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
       expect(apis.acceptPresentation).not.toHaveBeenCalled()
       expect(shown(tree, 'SentProofRequest')).toBe(false)
       expectNothingElse()
     })
 
     await press(tree, 'CancelDeclineButton')
-    expect(button(tree, 'AcceptCredentialOffer')).toBeEnabled()
-    expect(button(tree, 'DeclineCredentialOffer')).toBeEnabled()
     await press(tree, 'AcceptCredentialOffer')
 
     await expectNowAndLater(() => {
@@ -265,5 +265,18 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
       expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]])
       expectNothingElse()
     })
+  })
+
+  test('Decline stays on while its confirmation is open', async () => {
+    const tree = await renderRequest()
+    await press(tree, 'DeclineCredentialOffer')
+
+    expect(button(tree, 'DeclineCredentialOffer')).toBeEnabled()
+    await press(tree, 'DeclineCredentialOffer')
+
+    // Decline toggles, so a press that reaches it closes the confirmation.
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
+    expect(apis.acceptPresentation).not.toHaveBeenCalled()
+    expectNothingElse()
   })
 })

@@ -117,7 +117,7 @@ const OpenIDCredentialOffer: React.FC<OpenIDCredentialDetailsProps> = ({ navigat
   }
 
   const handleAcceptTouched = async () => {
-    if (!agent) {
+    if (!agent || isRemoveModalDisplayed) {
       return
     }
     // Also turns Decline off: on iOS an open confirmation can keep the result view from appearing.
@@ -148,7 +148,7 @@ const OpenIDCredentialOffer: React.FC<OpenIDCredentialDetailsProps> = ({ navigat
           testID={testID}
           buttonType={buttonType}
           onPress={buttonPress}
-          disabled={!buttonsVisible || isRemoveModalDisplayed}
+          disabled={!buttonsVisible}
         />
       </View>
     )

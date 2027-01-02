@@ -279,23 +279,23 @@ describe('accepting an OpenID credential offer', () => {
     commits.expectNeverTogether()
   })
 
-  test('Accept and Decline are off while the decline confirmation is open, and on after Cancel', async () => {
+  test('Accept pressed straight after Decline starts nothing, and works after Cancel', async () => {
     const tree = await openOffer([])
-    await press(tree, 'DeclineCredentialOffer')
+    const accept = button(tree, 'AcceptCredentialOffer')
+    const decline = button(tree, 'DeclineCredentialOffer')
 
-    expect(button(tree, 'AcceptCredentialOffer')).toBeDisabled()
-    expect(button(tree, 'DeclineCredentialOffer')).toBeDisabled()
-    await press(tree, 'AcceptCredentialOffer')
+    // Two presses with nothing awaited between them.
+    fireEvent.press(decline)
+    fireEvent.press(accept)
 
     await expectNowAndLater(() => {
+      expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
       expect(apis.store).not.toHaveBeenCalled()
       expect(shown(tree, 'CredentialAddedToYourWallet')).toBe(false)
       expect(raised.errors).toEqual([])
     })
 
     await press(tree, 'CancelDeclineButton')
-    expect(button(tree, 'AcceptCredentialOffer')).toBeEnabled()
-    expect(button(tree, 'DeclineCredentialOffer')).toBeEnabled()
     await press(tree, 'AcceptCredentialOffer')
 
     await expectNowAndLater(() => {
@@ -303,6 +303,19 @@ describe('accepting an OpenID credential offer', () => {
       expect(apis.store.mock.calls).toEqual([[{ record: offered }]])
     })
     expect(raised.errors).toEqual([])
+  })
+
+  test('Decline stays on while its confirmation is open', async () => {
+    const tree = await openOffer([])
+    await press(tree, 'DeclineCredentialOffer')
+
+    expect(button(tree, 'DeclineCredentialOffer')).toBeEnabled()
+    await press(tree, 'DeclineCredentialOffer')
+
+    // Decline toggles, so a press that reaches it closes the confirmation.
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
+    expect(apis.store).not.toHaveBeenCalled()
+    expect(nav.parentNavigate).not.toHaveBeenCalled()
   })
 
   test('does nothing while there is no agent', async () => {
