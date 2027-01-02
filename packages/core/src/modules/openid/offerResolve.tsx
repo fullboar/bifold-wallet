@@ -109,11 +109,7 @@ export const resolveOpenId4VciOffer = async ({
     throw new Error('either data or uri must be provided')
   }
 
-  agent.config.logger.info(`Receiving openid uri ${offerUri}`, {
-    offerUri,
-    data: data,
-    uri: offerUri,
-  })
+  agent.config.logger.info('Receiving openid uri')
 
   const resolvedCredentialOffer = await agent.openid4vc.holder.resolveCredentialOffer(offerUri)
 

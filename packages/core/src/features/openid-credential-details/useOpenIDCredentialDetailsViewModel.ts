@@ -17,7 +17,7 @@ export type OpenIDCredentialDetailsActions = {
   onRemoved: (result: { credentialId: string }) => void
   /**
    * `load`: the credential wasn't found (1035) or can't be shown (1034), once each for a mounting.
-   * `remove`: the removal rejected (1032, or the code of a thrown `BifoldError`). Until #196 is fixed, Remove then stays off.
+   * `remove`: the removal rejected (1032, or the code of a thrown `BifoldError`). The user can then remove again.
    */
   onFailed: (failure: Failure<'load' | 'remove'>) => void
 }
@@ -25,7 +25,7 @@ export type OpenIDCredentialDetailsActions = {
 export type OpenIDCredentialDetailsServices = {
   /** Rejects when the wallet holds no such credential. */
   getCredential: (credentialId: string, type: OpenIDCredentialType) => Promise<OpenIDCredentialRecord>
-  /** Clears the credential's refresh notifications, then deletes it. */
+  /** Deletes the credential, then clears its refresh notifications. */
   removeCredential: (credential: OpenIDCredentialRecord) => Promise<void>
   resolveOcaBundle: OCABundleResolverType['resolveAllBundles']
 }
@@ -174,7 +174,8 @@ const useRemoveCredential = (
     try {
       await removeCredential(credential)
     } catch (thrown) {
-      // #196: `isRemovalStarted` stays set, so Remove stays off.
+      // Before `onFailed`, so a handler that throws can't leave Remove off.
+      isRemovalStarted.current = false
       const error = toBifoldError(thrown, t('Error.Title1032'), t('Error.Message1032'), 1032)
       onFailed({ operation: 'remove', error })
       return

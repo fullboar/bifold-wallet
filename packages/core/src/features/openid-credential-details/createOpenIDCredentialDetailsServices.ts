@@ -22,8 +22,7 @@ export const createOpenIDCredentialDetailsServices = (
     return agent.w3cCredentials.getById(credentialId)
   },
   removeCredential: async (credential) => {
-    // #196: cleared first, so a delete that fails still loses the refresh notifications.
-    credentialRegistry.getState().removeCredentialFromRegistry(credential.id)
     await deleteOpenIDCredential(agent, credential)
+    credentialRegistry.getState().removeCredentialFromRegistry(credential.id)
   },
 })

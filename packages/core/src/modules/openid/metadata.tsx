@@ -11,8 +11,6 @@ import {
 } from '@credo-ts/core'
 import type {
   OpenId4VciCredentialIssuerMetadataDisplay,
-  OpenId4VciMetadata,
-  OpenId4VciRequestTokenResponse,
 } from '@credo-ts/openid4vc'
 import { RefreshCredentialMetadata, RefreshStatus } from './refresh/types'
 import { CredentialDisplay, CredentialSubjectRecord } from './types'
@@ -65,11 +63,6 @@ type CredentialSupported = {
     }>
   }
   format?: string
-}
-
-export type OpenIDCredentialNotificationMetadata = {
-  notificationMetadata?: OpenId4VciMetadata
-  tokenResponse?: OpenId4VciRequestTokenResponse
 }
 
 const normalizeImage = (image?: CredentialMetadataImage) => {
@@ -250,9 +243,4 @@ export async function markOpenIDCredentialStatus({
 
   // Persist the updated credential record
   await persistCredentialRecord(agentContext, credential)
-}
-
-export const temporaryMetaVanillaObject: OpenIDCredentialNotificationMetadata = {
-  notificationMetadata: undefined,
-  tokenResponse: undefined,
 }

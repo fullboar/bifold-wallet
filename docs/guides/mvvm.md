@@ -4,13 +4,14 @@ Read before building a new screen or feature in a package. New work uses MVVM. W
 
 Real code to follow, all in [`packages/core/src/features/`](../../packages/core/src/features/):
 
-| To see                                                              | Feature                                                                                 | Old-screen wrapper                                                                       |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| The smallest complete feature                                       | [`credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/) | [`CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx) |
-| Services, outcomes and failures, and drawing another feature's view | [`credential-offer/`](../../packages/core/src/features/credential-offer/)               | [`CredentialOffer.tsx`](../../packages/core/src/screens/CredentialOffer.tsx)             |
-| A question to the app                                               | [`proof-request/`](../../packages/core/src/features/proof-request/)                     | [`ProofRequest.tsx`](../../packages/core/src/screens/ProofRequest.tsx)                   |
-| The feature that answers it                                         | [`credential-picker/`](../../packages/core/src/features/credential-picker/)             | [`ProofChangeCredential.tsx`](../../packages/core/src/screens/ProofChangeCredential.tsx) |
-| A view that shows what the app gives it                             | [`connection/`](../../packages/core/src/features/connection/)                           | [`Connection.tsx`](../../packages/core/src/screens/Connection.tsx)                       |
+| To see                                                              | Feature                                                                                 | Old-screen wrapper                                                                                      |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| The smallest complete feature                                       | [`credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/) | [`CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx)                |
+| Services, outcomes and failures, and drawing another feature's view | [`credential-offer/`](../../packages/core/src/features/credential-offer/)               | [`CredentialOffer.tsx`](../../packages/core/src/screens/CredentialOffer.tsx)                            |
+| A question to the app                                               | [`proof-request/`](../../packages/core/src/features/proof-request/)                     | [`ProofRequest.tsx`](../../packages/core/src/screens/ProofRequest.tsx)                                  |
+| The feature that answers it                                         | [`credential-picker/`](../../packages/core/src/features/credential-picker/)             | [`ProofChangeCredential.tsx`](../../packages/core/src/screens/ProofChangeCredential.tsx)                |
+| A view that shows what the app gives it                             | [`connection/`](../../packages/core/src/features/connection/)                           | [`Connection.tsx`](../../packages/core/src/screens/Connection.tsx)                                      |
+| A feature that takes an object that is not saved                    | [`openid-credential-offer/`](../../packages/core/src/features/openid-credential-offer/) | [`OpenIDCredentialOffer.tsx`](../../packages/core/src/modules/openid/screens/OpenIDCredentialOffer.tsx) |
 
 ## Layout
 
@@ -58,6 +59,7 @@ Name it `use<Feature>ViewModel`.
 **What it returns**
 
 - A flat object of display values and handlers. Handlers are `handle<Action>`.
+- Nothing, when the view looks the same whatever happens and the app learns the outcome from the callbacks, as in [`openid-loading/`](../../packages/core/src/features/openid-loading/).
 - Text built from data. A View may translate and announce only its own fixed labels.
 - Values and handlers with stable references, through `useMemo` and `useCallback`.
 
@@ -87,6 +89,7 @@ An app's own view draws everything its ViewModel reports. These are easy to miss
 - **`hasRecord` (proof request):** while it is false, draw none of the request's controls.
 - **`isLoadingViewVisible` (proof request):** while it is true, hide the buttons. Share does nothing while the proof request is loading.
 - **`isDeclineConfirmationVisible` (credential offer and proof request):** pass the decline confirmation its `onCancel` only while it is visible.
+- **`isAcceptEnabled` and `isDeclineEnabled` (OpenID credential offer):** while one is false, keep its button disabled. Accept does nothing while the decline confirmation is open, although `isAcceptEnabled` stays true. Pass the confirmation both its handlers only while it is visible.
 
 `CredentialCardGen` is the card Bifold's own views draw.
 
