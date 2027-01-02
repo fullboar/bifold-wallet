@@ -410,14 +410,7 @@ const NotificationListItem: React.FC<NotificationListItemProps> = ({
     }
     setAction(() => onPress)
     setCloseAction(() => onClose)
-  }, [
-    navigation,
-    notification,
-    notificationType,
-    toggleDeclineModalVisible,
-    dismissBasicMessage,
-    customNotification,
-  ])
+  }, [navigation, notification, notificationType, toggleDeclineModalVisible, dismissBasicMessage, customNotification])
 
   useEffect(() => {
     switch (details.type) {
