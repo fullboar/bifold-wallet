@@ -162,9 +162,9 @@ describe('replacement notifications on Home', () => {
   })
 
   describe('in a wallet that handles the tap itself', () => {
-    const openMyOffer = jest.fn()
+    const openOffer = jest.fn()
     const showMyNotReady = jest.fn()
-    const useWalletNotifications = walletNotifications({ openMyOffer, showMyNotReady })
+    const useWalletNotifications = walletNotifications({ openOffer, showMyNotReady })
 
     const handleTaps = () =>
       context.container.registerInstance(TOKENS.NOTIFICATIONS, {
@@ -178,7 +178,7 @@ describe('replacement notifications on Home', () => {
 
       await pressCard(tree, EMPLOYEE)
 
-      expect(openMyOffer.mock.calls).toEqual([[employeeReplacement]])
+      expect(openOffer.mock.calls).toEqual([[employeeReplacement]])
       expect(showMyNotReady).not.toHaveBeenCalled()
       expect(showToast).not.toHaveBeenCalled()
       doubles.expectWentNowhere()
@@ -192,7 +192,7 @@ describe('replacement notifications on Home', () => {
       await pressCard(tree, EMPLOYEE)
 
       expect(showMyNotReady.mock.calls).toEqual([[]])
-      expect(openMyOffer).not.toHaveBeenCalled()
+      expect(openOffer).not.toHaveBeenCalled()
       expect(showToast).not.toHaveBeenCalled()
       doubles.expectWentNowhere()
     })

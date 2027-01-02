@@ -11,7 +11,7 @@ import {
 } from '../../src'
 
 export type WalletReplacementTap = {
-  openMyOffer: (credential: NonNullable<ReturnType<IRefreshOrchestrator['resolveFull']>>) => void
+  openOffer: (credential: NonNullable<ReturnType<IRefreshOrchestrator['resolveFull']>>) => void
   showMyNotReady: () => void
 }
 
@@ -23,7 +23,7 @@ const replacementIdOf = (row: NotificationItemType): string | undefined => {
 }
 
 /** A notification hook as a wallet would write it, to handle a replacement's tap itself. */
-export const walletNotifications = ({ openMyOffer, showMyNotReady }: WalletReplacementTap) =>
+export const walletNotifications = ({ openOffer, showMyNotReady }: WalletReplacementTap) =>
   function useWalletNotifications(props: NotificationsInputProps): NotificationReturnType {
     const rows = useNotifications(props)
     const [orchestrator] = useServices([TOKENS.UTIL_REFRESH_ORCHESTRATOR])
@@ -34,7 +34,7 @@ export const walletNotifications = ({ openMyOffer, showMyNotReady }: WalletRepla
           if (!id) return row
           const onPressAction = () => {
             const credential = orchestrator.resolveFull(id)
-            return credential ? openMyOffer(credential) : showMyNotReady()
+            return credential ? openOffer(credential) : showMyNotReady()
           }
           return Object.assign({}, row, { onPressAction })
         }),

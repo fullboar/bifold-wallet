@@ -5,12 +5,14 @@ import { useOpenIDReplacement } from '../useOpenIDReplacement'
 
 const credential = { id: 'replacement' } as OpenIDCredentialRecord
 
+const newArgs = () => ({
+  services: { findReplacement: jest.fn<OpenIDCredentialRecord | undefined, [string]>() },
+  onOfferReady: jest.fn(),
+  onNotReady: jest.fn(),
+})
+
 const setUp = () => {
-  const args = {
-    services: { findReplacement: jest.fn<OpenIDCredentialRecord | undefined, [string]>() },
-    onOfferReady: jest.fn(),
-    onNotReady: jest.fn(),
-  }
+  const args = newArgs()
   const { result, rerender } = renderHook(() => useOpenIDReplacement(args))
 
   return { ...args, result, rerender }
@@ -57,6 +59,27 @@ describe('useOpenIDReplacement', () => {
     rerender({})
 
     expect(result.current).toBe(first)
+  })
+
+  // One argument at a time, so that none can be left as it was first given.
+  test.each([
+    { name: 'findReplacement', replaced: 'services', found: credential },
+    { name: 'onOfferReady', replaced: 'onOfferReady', found: credential },
+    { name: 'onNotReady', replaced: 'onNotReady', found: undefined },
+  ] as const)('uses a new $name given on a later render', ({ replaced, found }) => {
+    const first = newArgs()
+    const next = { ...first, [replaced]: newArgs()[replaced] }
+    next.services.findReplacement.mockReturnValue(found)
+    const { result, rerender } = renderHook((args: ReturnType<typeof newArgs>) => useOpenIDReplacement(args), {
+      initialProps: first,
+    })
+    const argument = (args: typeof first) => (replaced === 'services' ? args.services.findReplacement : args[replaced])
+
+    rerender(next)
+    result.current('replacement')
+
+    expect(argument(next)).toHaveBeenCalledTimes(1)
+    expect(argument(first)).not.toHaveBeenCalled()
   })
 
   test.each([

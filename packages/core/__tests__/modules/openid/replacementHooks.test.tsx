@@ -44,9 +44,15 @@ describe('opening a replacement OpenID credential', () => {
     showToast.mockImplementation(jest.fn())
     doubles = navigationDoubles(useNavigation())
     // The container's own orchestrator has issued nothing, so it would never find a record.
-    resolveFull = jest.fn((id: string) => (id === replacement.id ? replacement : undefined))
+    // A method that needs its object, as the orchestrator's does.
+    resolveFull = jest.fn(function (this: { issued: Map<string, unknown> }, id: string) {
+      return this.issued.get(id)
+    })
     const context = new MainContainer(container.createChildContainer()).init()
-    context.container.registerInstance(TOKENS.UTIL_REFRESH_ORCHESTRATOR, { resolveFull } as never)
+    context.container.registerInstance(TOKENS.UTIL_REFRESH_ORCHESTRATOR, {
+      issued: new Map([[replacement.id, replacement]]),
+      resolveFull,
+    } as never)
     wrapper = ({ children }) => <CustomBasicAppContext container={context}>{children}</CustomBasicAppContext>
   })
 
@@ -79,15 +85,18 @@ describe('opening a replacement OpenID credential', () => {
       expect(showToast).not.toHaveBeenCalled()
     })
 
+    const missingId = { type: 'error', text1: 'Missing replacement', text2: 'No replacementId in notification.' }
+    const notReady = { type: 'info', text1: 'Preparing credential', text2: 'Please try again in a moment.' }
+
     test.each([
-      { given: 'no id', id: '', toast: 'error', looksUp: [] },
-      { given: 'an id the orchestrator does not hold', id: held.id, toast: 'info', looksUp: [[held.id]] },
+      { given: 'no id', id: '', toast: missingId, looksUp: [] },
+      { given: 'an id the orchestrator does not hold', id: held.id, toast: notReady, looksUp: [[held.id]] },
     ])('shows a toast and opens nothing for $given', async ({ id, toast, looksUp }) => {
       const open = await mount(() => useOpenIdReplacementNavigation())
 
       act(() => open.current(id))
 
-      expect(showToast.mock.calls).toEqual([[expect.objectContaining({ type: toast })]])
+      expect(showToast.mock.calls).toEqual([[toast]])
       expect(resolveFull.mock.calls).toEqual(looksUp)
       doubles.expectWentNowhere()
     })
