@@ -14,25 +14,16 @@ import { ModalUsage } from '../../../types/remove'
 import { useOpenIDCredentials } from '../context/OpenIDCredentialRecordProvider'
 import OpenIdProofRequestDisplay from '../features/OpenIDProofPresentation/OpenIDProofRequestDisplay'
 import { useTheme } from '../../../contexts/theme'
+import {
+  getOpenIDEntryCredentials,
+  getOpenIDSelection,
+  OpenIDCredentialChoiceFact,
+} from '../../../features/openid-proof-request/rules'
 import { formatOpenIdProofRequest } from '../displayProof'
 import { shareProof } from '../resolverProof'
 import { OpenIDCredentialRecord } from '../credentialRecord'
 
 type OpenIDProofPresentationProps = StackScreenProps<DeliveryStackParams, Screens.OpenIDProofPresentation>
-
-type SatisfiedCredentialsFormat = {
-  [inputDescriptorId: string]: {
-    id: string
-    claimFormat: string
-  }[]
-}
-
-type SelectedCredentialsFormat = {
-  [inputDescriptorId: string]: {
-    id: string
-    claimFormat: string
-  }
-}
 
 const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
   navigation,
@@ -45,8 +36,7 @@ const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
   const [buttonsVisible, setButtonsVisible] = useState(true)
   const [acceptModalVisible, setAcceptModalVisible] = useState(false)
   const [credentialsRequested, setCredentialsRequested] = useState<Array<OpenIDCredentialRecord>>([])
-  const [satistfiedCredentialsSubmission, setSatistfiedCredentialsSubmission] = useState<SatisfiedCredentialsFormat>()
-  const [selectedCredentialsSubmission, setSelectedCredentialsSubmission] = useState<SelectedCredentialsFormat>()
+  const [choices, setChoices] = useState<OpenIDCredentialChoiceFact[]>([])
 
   const { getCredentialById } = useOpenIDCredentials()
 
@@ -57,26 +47,16 @@ const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
 
   const submission = useMemo(() => (credential ? formatOpenIdProofRequest(credential) : undefined), [credential])
 
-  //This should run only once when the screen is mounted
-  useEffect(() => {
-    if (!submission) return
-    const creds = submission.entries.reduce((acc: SatisfiedCredentialsFormat, entry) => {
-      acc[entry.inputDescriptorId] = entry.credentials.map((cred) => ({
-        id: cred.id,
-        claimFormat: cred.claimFormat,
-      }))
-      return acc
-    }, {})
-    setSatistfiedCredentialsSubmission(creds)
-  }, [submission])
+  const entryCredentials = useMemo(() => (submission ? getOpenIDEntryCredentials(submission) : undefined), [submission])
 
   //Fetch all credentials satisfying the proof
   useEffect(() => {
     async function fetchCreds() {
-      if (!satistfiedCredentialsSubmission || satistfiedCredentialsSubmission.entries) return
+      // #74: a descriptor named "entries" loads nothing.
+      if (!entryCredentials || entryCredentials.entries) return
       const creds: Array<OpenIDCredentialRecord> = []
 
-      for (const [inputDescriptorID, credIDs] of Object.entries(satistfiedCredentialsSubmission)) {
+      for (const [inputDescriptorID, credIDs] of Object.entries(entryCredentials)) {
         for (const { id } of credIDs) {
           const credential = await getCredentialById(id)
 
@@ -88,24 +68,13 @@ const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
       setCredentialsRequested(creds)
     }
     fetchCreds()
-  }, [satistfiedCredentialsSubmission, getCredentialById])
+  }, [entryCredentials, getCredentialById])
 
-  //Once satisfied credentials are set and all credentials fetched, we select the first one of each submission to display on screen
-  useEffect(() => {
-    if (!satistfiedCredentialsSubmission || credentialsRequested?.length <= 0) return
-
-    const creds = Object.entries(satistfiedCredentialsSubmission).reduce(
-      (acc: SelectedCredentialsFormat, [inputDescriptorId, credentials]) => {
-        acc[inputDescriptorId] = {
-          id: credentials[0]?.id,
-          claimFormat: credentials?.[0]?.claimFormat,
-        }
-        return acc
-      },
-      {}
-    )
-    setSelectedCredentialsSubmission(creds)
-  }, [satistfiedCredentialsSubmission, credentialsRequested])
+  const hasFoundRecord = credentialsRequested.length > 0
+  const selectedCredentialsSubmission = useMemo(
+    () => getOpenIDSelection({ request: credential, entryCredentials, choices, hasFoundRecord }),
+    [credential, entryCredentials, choices, hasFoundRecord]
+  )
 
   const { verifierName } = useMemo(() => {
     return { verifierName: credential?.verifierHostName }
@@ -141,24 +110,13 @@ const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
     navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
   }
 
-  // Re-construct the selected credentials object based on user alt credential
-  const onCredChange = ({
-    inputDescriptorID,
-    id,
-    claimFormat,
-  }: {
-    inputDescriptorID: string
-    id: string
-    claimFormat: string
-  }) => {
-    setSelectedCredentialsSubmission((prev) => ({
-      ...prev,
-      [inputDescriptorID]: {
-        id,
-        claimFormat,
-      },
-    }))
-  }
+  // The picker keeps the callback it was opened with, so a choice names that request and no later one.
+  const onCredChange = useCallback(
+    ({ inputDescriptorID, id }: { inputDescriptorID: string; id: string }) => {
+      setChoices((prev) => [...prev, { request: credential, entryId: inputDescriptorID, credentialId: id }])
+    },
+    [credential]
+  )
 
   const handleAltCredChange = useCallback(
     (inputDescriptorID: string, selectedCredID: string) => {
@@ -181,7 +139,7 @@ const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
         onCredChange: onCredChange,
       })
     },
-    [submission, navigation]
+    [submission, navigation, onCredChange]
   )
 
   const styles = StyleSheet.create({
