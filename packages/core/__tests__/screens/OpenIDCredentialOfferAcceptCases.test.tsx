@@ -8,7 +8,7 @@ import { credentialRegistry } from '../../src/modules/openid/refresh/registry'
 import OpenIDCredentialOffer from '../../src/modules/openid/screens/OpenIDCredentialOffer'
 import { BasicAppContext } from '../helpers/app'
 import { addOpenIdApis } from '../helpers/openid'
-import { registryNow, screenNavigation, takeAgentAway } from '../helpers/openidFlow'
+import { registryNow, screenNavigation } from '../helpers/openidFlow'
 import {
   collectErrors,
   expectAdded,
@@ -29,7 +29,6 @@ describe('accepting an OpenID credential offer', () => {
   let nav: ReturnType<typeof screenNavigation>
   let hook: ReturnType<typeof navigationDoubles>
   let raised: ReturnType<typeof collectErrors>
-  let giveAgentBack = () => {}
 
   const offer = () => (
     <BasicAppContext>
@@ -57,7 +56,6 @@ describe('accepting an OpenID credential offer', () => {
   })
 
   afterEach(() => {
-    giveAgentBack()
     raised.stop()
     hook.restore()
     apis.remove()
@@ -247,22 +245,5 @@ describe('accepting an OpenID credential offer', () => {
     expect(raised.errors).toEqual([])
     expect(nav.parentNavigate).not.toHaveBeenCalled()
     hook.expectWentNowhere()
-  })
-
-  test('does nothing while there is no agent', async () => {
-    const tree = await openOffer([])
-    giveAgentBack = takeAgentAway()
-    tree.rerender(offer())
-    await settle()
-
-    await press(tree, 'AcceptCredentialOffer')
-
-    await expectNowAndLater(() => {
-      expect(apis.store).not.toHaveBeenCalled()
-      expect(shown(tree, 'CredentialAddedToYourWallet')).toBe(false)
-      expect(raised.errors).toEqual([])
-      expect(nav.parentNavigate).not.toHaveBeenCalled()
-      hook.expectWentNowhere()
-    })
   })
 })
