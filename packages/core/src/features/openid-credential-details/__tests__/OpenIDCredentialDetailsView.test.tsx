@@ -2,6 +2,7 @@ import { render } from '@testing-library/react-native'
 import React from 'react'
 
 import { OpenIDCredentialType } from '../../../modules/openid/types'
+import { ModalUsage } from '../../../types/remove'
 import OpenIDCredentialDetailsView, { OpenIDCredentialDetailsViewProps } from '../OpenIDCredentialDetailsView'
 import {
   OpenIDCredentialDetailsViewModel,
@@ -88,6 +89,12 @@ describe('OpenIDCredentialDetailsView', () => {
     expect(confirmation.visible).toBe(visible)
     expect(confirmation.onSubmit).toBe(onSubmit)
     expect(confirmation.onCancel).toBe(onCancel)
+  })
+
+  test('asks to confirm the removal of a credential', () => {
+    render(<OpenIDCredentialDetailsView {...props} />)
+
+    expect(mockConfirmation.mock.calls[0][0].usage).toBe(ModalUsage.CredentialRemove)
   })
 
   test('adds no view of its own around the list and the confirmation', () => {

@@ -361,6 +361,30 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
     expect(onRemoved).not.toHaveBeenCalled()
   })
 
+  test('reports a failed removal with the callback and texts of the newest render', async () => {
+    services.removeCredential.mockRejectedValue(new Error('delete failed'))
+    const hook = await renderSettled()
+    const newer = jest.fn()
+    mockTranslate = (key: string) => `newer ${key}`
+    hook.rerender(args({ onFailed: newer }))
+
+    await confirmRemoval(hook)
+
+    expect(newer.mock.calls).toEqual([
+      [
+        {
+          operation: 'remove',
+          error: expect.objectContaining({
+            code: 1032,
+            title: 'newer Error.Title1032',
+            description: 'newer Error.Message1032',
+          }),
+        },
+      ],
+    ])
+    expect(onFailed).not.toHaveBeenCalled()
+  })
+
   test.each([
     ['the wait', 0],
     ['the removal', 500],
@@ -377,6 +401,21 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
     await act(async () => removal.resolve())
 
     expect(onRemoved.mock.calls).toEqual([[{ credentialId: record.id }]])
+  })
+
+  test('reports a removal that rejects after the feature is removed, as failed and never as removed', async () => {
+    const removal = deferred()
+    services.removeCredential.mockReturnValue(removal.promise)
+    const hook = await renderSettled()
+    await confirmRemoval(hook)
+
+    hook.unmount()
+    await act(async () => removal.reject(new Error('delete failed')))
+
+    expect(onFailed.mock.calls).toEqual([
+      [{ operation: 'remove', error: expect.objectContaining({ code: 1032, message: 'delete failed' }) }],
+    ])
+    expect(onRemoved).not.toHaveBeenCalled()
   })
 
   test('reads a missing credential once and reports it once for a mounting', async () => {
@@ -497,7 +536,7 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
     hook.rerender(rebuiltArgs())
     await settle()
 
-    // New fields would hide the values the user has revealed.
+    // Revealed values stay revealed while the screen is open.
     expect(hook.result.current.fields).toBe(fields)
     expect(services.resolveOcaBundle).toHaveBeenCalledTimes(1)
   })
@@ -542,5 +581,19 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
       ['fr', 'Carte d’employé'],
     ])
     expect(services.getCredential).toHaveBeenCalledTimes(1)
+  })
+
+  test('keeps the earlier fields when the bundle can’t be resolved after a language change', async () => {
+    const hook = await renderSettled()
+    const { fields } = hook.result.current
+    services.resolveOcaBundle.mockRejectedValue(new Error('no bundle'))
+
+    mockLanguage = 'fr'
+    hook.rerender(args())
+    await settle()
+
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+    expect(fields.map(({ name }) => name)).toEqual(['Employee Number'])
+    expect(hook.result.current.fields).toBe(fields)
   })
 })
