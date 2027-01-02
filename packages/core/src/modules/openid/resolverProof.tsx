@@ -42,7 +42,7 @@ export const getCredentialsForProofRequest = async ({
   request: string
 }): Promise<OpenId4VPRequestRecord> => {
   try {
-    agent.config.logger.info(`$$Receiving openid authorization request ${request}`)
+    agent.config.logger.info('$$Receiving openid authorization request')
 
     const resolved = await agent.modules.openid4vc.holder.resolveOpenId4VpAuthorizationRequest(request)
 

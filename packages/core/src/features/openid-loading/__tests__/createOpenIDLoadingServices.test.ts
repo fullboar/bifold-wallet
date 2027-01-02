@@ -1,4 +1,5 @@
 import { refreshCredentialMetadataKey } from '../../../modules/openid/metadata'
+import { MockLogger } from '../../../testing/MockLogger'
 import { BifoldAgent } from '../../../utils/agent'
 import { createOpenIDLoadingServices } from '../createOpenIDLoadingServices'
 
@@ -30,8 +31,9 @@ describe('createOpenIDLoadingServices', () => {
     requestCredentials: jest.fn(),
     resolveOpenId4VpAuthorizationRequest: jest.fn(),
   }
+  const logger = new MockLogger()
   const agent = {
-    config: { logger: { info: jest.fn(), error: jest.fn() } },
+    config: { logger },
     openid4vc: { holder },
     modules: { openid4vc: { holder } },
   } as unknown as BifoldAgent
@@ -110,6 +112,20 @@ describe('createOpenIDLoadingServices', () => {
     })
     expect(holder.resolveOpenId4VpAuthorizationRequest.mock.calls).toEqual([[REQUEST]])
     expect(holder.resolveCredentialOffer).not.toHaveBeenCalled()
+  })
+
+  test("Bifold's own log lines carry neither the offer link nor the request link", async () => {
+    await services().openOffer(OFFER)
+    await services().openPresentationRequest(REQUEST)
+
+    const lines = JSON.stringify(
+      Object.values(logger).flatMap((method) => (jest.isMockFunction(method) ? method.mock.calls : []))
+    )
+
+    expect(lines).not.toContain(OFFER)
+    expect(lines).not.toContain(REQUEST)
+    expect(lines).not.toContain('issuer.example')
+    expect(lines).not.toContain('verifier.example')
   })
 
   test('openPresentationRequest passes a rejection on', async () => {
