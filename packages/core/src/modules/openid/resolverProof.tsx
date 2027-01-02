@@ -184,6 +184,22 @@ type ShareProofArgs = {
   selectedProofCredentials: SelectedProofCredentials
 }
 
+const readServerResponse = (serverResponse?: { status: number; body: unknown }) => {
+  if (!serverResponse) {
+    return {}
+  }
+
+  const { status, body } = serverResponse
+  const address = typeof body === 'object' ? (body as { redirect_uri?: unknown } | null)?.redirect_uri : undefined
+  const redirectUri = typeof address === 'string' ? address : undefined
+  const refusal =
+    status < 200 || status > 299
+      ? new Error(`Error while accepting authorization request. ${body as string}`)
+      : undefined
+
+  return { redirectUri, refusal }
+}
+
 const submitProof = async ({ agent, requestRecord, selectedProofCredentials }: ShareProofArgs) => {
   const presentationExchange = requestRecord.presentationExchange
     ? {
@@ -212,17 +228,7 @@ const submitProof = async ({ agent, requestRecord, selectedProofCredentials }: S
     origin: requestRecord.origin,
   })
 
-  const { serverResponse } = result
-  const redirectUri =
-    serverResponse && typeof serverResponse.body === 'object' && typeof serverResponse.body?.redirect_uri === 'string'
-      ? serverResponse.body.redirect_uri
-      : undefined
-  const refusal =
-    serverResponse && (serverResponse.status < 200 || serverResponse.status > 299)
-      ? new Error(`Error while accepting authorization request. ${serverResponse.body as string}`)
-      : undefined
-
-  return { result, redirectUri, refusal }
+  return { result, ...readServerResponse(result.serverResponse) }
 }
 
 const shareFailureMessage = (error: unknown) => `Error accepting proof request. ${(error as Error)?.message ?? error}`

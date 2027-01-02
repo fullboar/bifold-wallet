@@ -1,3 +1,4 @@
+import { TFunction } from 'i18next'
 import { MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -86,6 +87,17 @@ type Lookup = { records: Map<string, OpenIDCredentialRecord>; failures: Map<stri
 class CredentialNotFoundError extends Error {}
 
 class MultipleSubjectsError extends Error {}
+
+// Nothing more is asked of the user once they send, decline or dismiss.
+const isAnswered = (operation: Operation) => operation !== 'idle' && operation !== 'confirming'
+
+const toLoadError = (t: TFunction, thrown: unknown) =>
+  new BifoldError(t('Error.Title1043'), t('Error.Message1043'), errorName(thrown) || 'Error', 1043)
+
+const toShareError = (t: TFunction, thrown: unknown) => {
+  const message = (thrown as Error)?.message ?? thrown
+  return new BifoldError(t('Error.Title1027'), t('Error.Message1027'), message, 1027)
+}
 
 // The selection keeps one entry for an id and the display draws one, so they must agree.
 const expectOneListPerId = ({ entries }: FormattedSubmission) => {
@@ -189,15 +201,8 @@ const listLoaded = (submission: FormattedSubmission, records?: Lookup['records']
   })),
 })
 
-const useRequestCredentials = (
-  request: OpenId4VPRequestRecord,
-  getCredentialById: OpenIDProofRequestServices['getCredentialById'],
-  logger: BifoldLogger
-) => {
+const usePreparedRequest = (request: OpenId4VPRequestRecord, logger: BifoldLogger) => {
   const prepared = useMemo(() => prepareRequest(request), [request])
-  const lookup = useCredentialLookup(request, prepared.entryCredentials, getCredentialById, logger)
-  const [choices, setChoices] = useState<OpenIDCredentialChoiceFact[]>([])
-  const addChoice = useCallback((choice: OpenIDCredentialChoiceFact) => setChoices((prev) => [...prev, choice]), [])
 
   useEffect(() => {
     if (prepared.failure) {
@@ -206,15 +211,39 @@ const useRequestCredentials = (
     }
   }, [prepared, logger])
 
+  return prepared
+}
+
+// Every selected credential has to be loaded. Otherwise there is nothing to send.
+const useCheckedSelection = (
+  prepared: PreparedRequest,
+  lookup: Lookup | undefined,
+  selection: SelectedCredentialsFormat | undefined
+) => {
+  const missingId = Object.values(selection ?? {}).find(({ id }) => !lookup?.records.has(id))?.id
+  const isMissing = missingId !== undefined
+  const failure = useMemo(
+    () => (isMissing ? { thrown: lookup?.failures.get(missingId) } : prepared.failure),
+    [prepared, lookup, missingId, isMissing]
+  )
+
+  return isMissing ? { failure } : { failure, selection, workedLookup: lookup }
+}
+
+const useRequestCredentials = (
+  request: OpenId4VPRequestRecord,
+  getCredentialById: OpenIDProofRequestServices['getCredentialById'],
+  logger: BifoldLogger
+) => {
+  const prepared = usePreparedRequest(request, logger)
   const { entryCredentials } = prepared
-  const intended = useMemo(
+  const lookup = useCredentialLookup(request, entryCredentials, getCredentialById, logger)
+  const [choices, setChoices] = useState<OpenIDCredentialChoiceFact[]>([])
+  const addChoice = useCallback((choice: OpenIDCredentialChoiceFact) => setChoices((prev) => [...prev, choice]), [])
+
+  const selection = useMemo(
     () => getOpenIDSelection({ request, entryCredentials, choices, hasFoundRecord: lookup !== undefined }),
     [request, entryCredentials, choices, lookup]
-  )
-  const missingId = Object.values(intended ?? {}).find(({ id }) => !lookup?.records.has(id))?.id
-  const failure = useMemo(
-    () => (missingId === undefined ? prepared.failure : { thrown: lookup?.failures.get(missingId) }),
-    [prepared, lookup, missingId]
   )
   const submission = useMemo(
     () => prepared.submission && listLoaded(prepared.submission, lookup?.records),
@@ -222,14 +251,7 @@ const useRequestCredentials = (
   )
   const credentials = useMemo(() => Array.from(lookup?.records.values() ?? []), [lookup])
 
-  return {
-    submission,
-    credentials,
-    selection: missingId === undefined ? intended : undefined,
-    failure,
-    workedLookup: missingId === undefined ? lookup : undefined,
-    addChoice,
-  }
+  return { submission, credentials, addChoice, ...useCheckedSelection(prepared, lookup, selection) }
 }
 
 // iOS shows no second modal over one that is open, so the report waits for the confirmation to close.
@@ -254,17 +276,14 @@ const useLoadFailureReport = (
       return
     }
 
-    // The user has already answered the request, or is doing so.
-    const isMoot = operation.current !== 'idle' && operation.current !== 'confirming'
+    const isMoot = isAnswered(operation.current)
     if (!isMoot && isConfirmationOpen) {
       return
     }
 
     isSettled.current = true
     if (!isMoot) {
-      const message = errorName(failure.thrown) || 'Error'
-      const error = new BifoldError(t('Error.Title1043'), t('Error.Message1043'), message, 1043)
-      onFailed({ operation: 'load', error })
+      onFailed({ operation: 'load', error: toLoadError(t, failure.thrown) })
     }
   }, [failure, operation, isConfirmationOpen, onFailed, t])
 
@@ -285,7 +304,7 @@ const useLeaveRequest = (
   const { verifierHostName } = request
 
   const handleToggleDeclineConfirmation = useCallback(() => {
-    if (operation.current !== 'idle' && operation.current !== 'confirming') {
+    if (isAnswered(operation.current)) {
       return
     }
 
@@ -354,9 +373,7 @@ const useSendProof = (
       isLoadReportSettled.current = true
       setSendHeld(false)
       reportRedirect((thrown as OpenIDShareError | undefined)?.redirectUri, onRedirect, logger)
-      const message = (thrown as Error)?.message ?? thrown
-      const error = new BifoldError(t('Error.Title1027'), t('Error.Message1027'), message, 1027)
-      onFailed({ operation: 'share', error })
+      onFailed({ operation: 'share', error: toShareError(t, thrown) })
     },
     [operation, isLoadReportSettled, onRedirect, onFailed, logger, t]
   )
@@ -394,8 +411,12 @@ const useChooseCredential = (
 ) => {
   const handleChooseCredential = useCallback(
     (entryId: string, selectedCredentialId: string) => {
+      if (operation.current !== 'idle') {
+        return
+      }
+
       const entry = submission?.entries.find(({ inputDescriptorId }) => inputDescriptorId === entryId)
-      if (operation.current !== 'idle' || !onChooseCredential || !entry) {
+      if (!onChooseCredential || !entry) {
         return
       }
 
