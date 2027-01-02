@@ -196,8 +196,7 @@ const useAcceptOffer = (
     } catch (thrown) {
       operation.current = 'idle'
       setSaveHeld(false)
-      const message = (thrown as Error)?.message ?? thrown
-      const error = new BifoldError(t('Error.Title1024'), t('Error.Message1024'), message, 1024)
+      const error = new BifoldError(t('Error.Title1024'), t('Error.Message1024'), errorName(thrown) || 'Error', 1024)
       onFailed({ operation: 'accept', error })
       return
     }
