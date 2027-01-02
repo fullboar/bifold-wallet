@@ -203,7 +203,7 @@ describe('OpenIDCredentialDetails', () => {
   test('#181: a credential that can’t be found is reported with code 1035 and the texts of 1033', async () => {
     const tree = await renderDetails('missing', OpenIDCredentialType.W3cCredential)
 
-    expect(raised.errors.length).toBeGreaterThan(0)
+    await expectNowAndLater(() => expect(raised.errors).toHaveLength(1))
     expectReportedAsNotFound(tree, 1035)
   })
 
