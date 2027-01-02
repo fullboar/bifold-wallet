@@ -138,4 +138,18 @@ describe('OpenIDProofPresentation: the selection over time', () => {
       authorizationRequestPayload: nextPayload,
     })
   })
+
+  test('ignores a picker opened for an earlier request', async () => {
+    const tree = await renderRequest(pexRequest())
+    const chooseForEarlier = await openPicker(tree)
+    await replaceRequest(tree, nextRequest())
+
+    await chooseForEarlier(contractorCard.id)
+
+    expect(cardNames(tree)).toEqual(['Employee Card', 'Credential'])
+    await expectSends(tree, {
+      ...pexPayload({ employment: employeeMatch(), identity: identityMatch() }),
+      authorizationRequestPayload: nextPayload,
+    })
+  })
 })
