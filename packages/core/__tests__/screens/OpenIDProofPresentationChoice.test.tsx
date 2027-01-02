@@ -45,7 +45,7 @@ const nameCard = (record: typeof testW3cCredentialRecord, name: string) =>
 
 const textOf = (node: any): string => (typeof node === 'string' ? node : (node.children ?? []).map(textOf).join(''))
 
-// Walks the drawn tree, which can hold more than a query reaches.
+// Reads the drawn tree, not only what a query reaches.
 const drawn = (node: any, testID: string, found: any[] = []): any[] => {
   if (Array.isArray(node)) node.forEach((child) => drawn(child, testID, found))
   else if (node?.props?.testID === testIdWithKey(testID)) found.push(node)
