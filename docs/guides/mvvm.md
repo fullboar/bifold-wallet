@@ -58,6 +58,7 @@ Name it `use<Feature>ViewModel`.
 **What it returns**
 
 - A flat object of display values and handlers. Handlers are `handle<Action>`.
+- Nothing, when the view looks the same whatever happens and the app learns the outcome from the callbacks, as in [`openid-loading/`](../../packages/core/src/features/openid-loading/).
 - Text built from data. A View may translate and announce only its own fixed labels.
 - Values and handlers with stable references, through `useMemo` and `useCallback`.
 
