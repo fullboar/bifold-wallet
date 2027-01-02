@@ -19,10 +19,17 @@ jest.mock('../../../components/record/Record', () => {
   }
 })
 jest.mock('../../../components/record/RecordRemove', () => ({ __esModule: true, default: () => null }))
+const mockConfirmation = jest.fn()
 jest.mock('../../../components/modals/CommonRemoveModal', () => {
   const { View } = jest.requireActual('react-native')
 
-  return { __esModule: true, default: () => <View testID="confirmation" /> }
+  return {
+    __esModule: true,
+    default: (props: unknown) => {
+      mockConfirmation(props)
+      return <View testID="confirmation" />
+    },
+  }
 })
 const mockCard = jest.fn()
 jest.mock('../../../modules/openid/components/OpenIDCredentialCard', () => ({
@@ -65,6 +72,22 @@ describe('OpenIDCredentialDetailsView', () => {
     render(<OpenIDCredentialDetailsView {...props} />)
 
     expect(mockCard.mock.calls[0][0]).toEqual({ credentialDisplay, credentialRecord: credential })
+  })
+
+  test.each([
+    { visible: false, onSubmit: undefined, onCancel: undefined },
+    { visible: true, onSubmit: viewModel.handleConfirmRemove, onCancel: viewModel.handleToggleRemoveConfirmation },
+  ])('gives the confirmation its handlers only while it is visible: $visible', ({ visible, onSubmit, onCancel }) => {
+    jest
+      .mocked(useOpenIDCredentialDetailsViewModel)
+      .mockReturnValue({ ...viewModel, isRemoveConfirmationVisible: visible })
+
+    render(<OpenIDCredentialDetailsView {...props} />)
+
+    const confirmation = mockConfirmation.mock.calls[0][0]
+    expect(confirmation.visible).toBe(visible)
+    expect(confirmation.onSubmit).toBe(onSubmit)
+    expect(confirmation.onCancel).toBe(onCancel)
   })
 
   test('adds no view of its own around the list and the confirmation', () => {
