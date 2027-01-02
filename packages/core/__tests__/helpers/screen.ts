@@ -29,6 +29,7 @@ type ScreenKey =
   | 'SendingProofRequest'
   | 'SentProofRequest'
   | 'TakingTooLong'
+  | `select:${string}`
 
 const messages = {
   CredentialAddedToYourWallet: 'CredentialOffer.CredentialAddedToYourWallet',
