@@ -22,14 +22,6 @@ import {
 import { drivingLicence, employeeCard, stubMdocParsing, undisplayable } from './fixtures/openid-credentials'
 import { testW3cCredentialRecord } from './fixtures/w3c-proof-request'
 
-// The shared mock returns a new `i18n` on every call, and this screen has an effect that depends on it.
-const mockT = (key: string) => key
-const mockI18n = { language: 'en', t: mockT }
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: mockT, i18n: mockI18n }),
-  initReactI18next: { type: '3rdParty', init: jest.fn() },
-}))
-
 const attributeNames = (tree: RenderAPI) =>
   tree.queryAllByTestId(testIdWithKey('AttributeName')).map((name) => name.props.children)
 
@@ -203,7 +195,7 @@ describe('OpenIDCredentialDetails', () => {
   test('#181: a credential that can’t be found is reported with code 1035 and the texts of 1033', async () => {
     const tree = await renderDetails('missing', OpenIDCredentialType.W3cCredential)
 
-    expect(raised.errors.length).toBeGreaterThan(0)
+    await expectNowAndLater(() => expect(raised.errors).toHaveLength(1))
     expectReportedAsNotFound(tree, 1035)
   })
 
