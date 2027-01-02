@@ -285,6 +285,65 @@ describe('useOpenIDLoadingViewModel', () => {
     })
   })
 
+  describe('a load that ends while the screen is hidden', () => {
+    const never = new Promise<never>(() => {})
+    const Suspends = (): null => React.use(never)
+    const Feature = ({ args }: { args: OpenIDLoadingViewModelArgs }) => {
+      useOpenIDLoadingViewModel(args)
+      return null
+    }
+    // Suspense hides the feature and keeps it mounted.
+    const screen = (args: OpenIDLoadingViewModelArgs, isHidden: boolean) =>
+      React.createElement(
+        React.Suspense,
+        { fallback: null },
+        React.createElement(Feature, { args }),
+        isHidden && React.createElement(Suspends)
+      )
+
+    test.each([
+      {
+        outcome: 'a result',
+        callback: 'onOfferReady',
+        arrive: (p: ReturnType<typeof held<OpenIDCredentialRecord>>) => p.resolve(credential),
+        reported: { credential },
+      },
+      {
+        outcome: 'a failure',
+        callback: 'onFailed',
+        arrive: (p: ReturnType<typeof held<OpenIDCredentialRecord>>) => p.reject(new Error('late')),
+        reported: { operation: 'load', error: expect.objectContaining({ code: 1043 }) },
+      },
+    ])(
+      '$outcome is reported once, to the newest callbacks, when the screen shows again',
+      async ({ callback, arrive, reported }) => {
+        const pending = held<OpenIDCredentialRecord>()
+        openOffer.mockReturnValue(pending.promise)
+        const newer = jest.fn()
+        const shownAgain = offerArgs({ [callback]: newer })
+        const tree = render(screen(offerArgs(), false))
+        const draw = async (args: OpenIDLoadingViewModelArgs, isHidden: boolean) => {
+          tree.rerender(screen(args, isHidden))
+          await settle()
+        }
+
+        await draw(offerArgs(), true)
+        arrive(pending)
+        await settle()
+        expect(reports()).toEqual([])
+
+        await draw(shownAgain, false)
+        expect(newer.mock.calls).toEqual([[reported]])
+
+        await draw(shownAgain, true)
+        await draw(shownAgain, false)
+        expect(newer).toHaveBeenCalledTimes(1)
+        expect(reports()).toEqual([])
+        expect(openOffer).toHaveBeenCalledTimes(1)
+      }
+    )
+  })
+
   test('a link that never answers reports nothing', async () => {
     openOffer.mockReturnValue(new Promise(() => {}))
     await mount(offerArgs())

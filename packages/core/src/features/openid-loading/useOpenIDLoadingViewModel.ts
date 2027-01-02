@@ -36,8 +36,13 @@ export const useOpenIDLoadingViewModel = (args: OpenIDLoadingViewModelArgs): voi
   })
   const hasStarted = useRef(false)
   const isMounted = useRef(false)
+  const unreported = useRef<(() => void) | undefined>(undefined)
+  // Suspense hiding the screen runs the cleanup too, and showing it again runs this. A removed screen never does.
   useLayoutEffect(() => {
     isMounted.current = true
+    const report = unreported.current
+    unreported.current = undefined
+    report?.()
     return () => {
       isMounted.current = false
     }
@@ -58,28 +63,30 @@ export const useOpenIDLoadingViewModel = (args: OpenIDLoadingViewModelArgs): voi
         }
       } catch (thrown) {
         if (!isMounted.current) {
-          latest.current.logger.warn('[OpenIDLoading] Ignored a failed load that ended after the feature was removed', {
+          latest.current.logger.warn('[OpenIDLoading] A load failed while the feature was not showing', {
             errorName: errorName(thrown),
           })
-          return
         }
-        const { t, onFailed } = latest.current
-        // An offer carries the accept failure's text until its own is chosen:
-        // https://github.com/fullboar/bifold-wallet/issues/254
-        const text = openIDUri !== undefined ? '1024' : '1043'
-        const error = new BifoldError(
-          t(`Error.Title${text}`),
-          t(`Error.Message${text}`),
-          errorName(thrown) || 'Error',
-          1043
-        )
-        onFailed({ operation: 'load', error })
-        return
+        report = () => {
+          const { t, onFailed } = latest.current
+          // An offer carries the accept failure's text until its own is chosen:
+          // https://github.com/fullboar/bifold-wallet/issues/254
+          const text = openIDUri !== undefined ? '1024' : '1043'
+          const error = new BifoldError(
+            t(`Error.Title${text}`),
+            t(`Error.Message${text}`),
+            errorName(thrown) || 'Error',
+            1043
+          )
+          onFailed({ operation: 'load', error })
+        }
       }
 
       // Outside the `try`: an error thrown by the app's callback is not a failed load.
       if (isMounted.current) {
         report()
+      } else {
+        unreported.current = report
       }
     }
 
