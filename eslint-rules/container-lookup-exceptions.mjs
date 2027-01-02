@@ -107,7 +107,6 @@ export default [
   'packages/core/src/modules/openid/hooks/openid.tsx TOKENS.CONFIG',
   'packages/core/src/modules/openid/hooks/useOpenIdReplacementNavigation.ts TOKENS.UTIL_REFRESH_ORCHESTRATOR',
   'packages/core/src/modules/openid/notification.tsx TOKENS.UTIL_OCA_RESOLVER',
-  'packages/core/src/modules/openid/screens/OpenIDConnection.tsx TOKENS.HISTORY_ENABLED',
   'packages/core/src/modules/openid/screens/OpenIDCredentialDetails.tsx TOKENS.UTIL_OCA_RESOLVER',
   'packages/core/src/screens/AutoLock.tsx TOKENS.CONFIG',
   'packages/core/src/screens/Connection.tsx TOKENS.CONFIG',

@@ -1,27 +1,38 @@
 import { useAgent } from '@bifold/react-hooks'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeviceEventEmitter } from 'react-native'
 import { EventTypes } from '../../../constants'
 import { TOKENS, useServices } from '../../../container-api'
+import { createOpenIDLoadingServices } from '../../../features/openid-loading/createOpenIDLoadingServices'
+import { OpenIDLoadingServices } from '../../../features/openid-loading/useOpenIDLoadingViewModel'
 import { BifoldError } from '../../../types/error'
-import {
-  acquirePreAuthorizedAccessToken,
-  receiveCredentialFromOpenId4VciOffer,
-  resolveOpenId4VciOffer,
-} from '../offerResolve'
+import { BifoldAgent } from '../../../utils/agent'
 import { getCredentialsForProofRequest } from '../resolverProof'
 import { OpenId4VPRequestRecord } from '../types'
-import { getCredentialConfigurationIds } from '../utils/utils'
-import { setRefreshCredentialMetadata } from '../metadata'
-import { RefreshStatus } from '../refresh/types'
-import { temporaryMetaVanillaObject } from '../metadata'
 import { OpenIDCredentialRecord } from '../credentialRecord'
 import { useAttestation } from '../../../hooks/attestation'
 
 type OpenIDContextProps = {
   openIDUri?: string
   openIDPresentationUri?: string
+}
+
+export const useOpenIDLoadingServices = (agent: BifoldAgent | undefined): OpenIDLoadingServices | undefined => {
+  const [{ enableAttestation, enableHardwareBackedHolderBinding }] = useServices([TOKENS.CONFIG])
+  const { retrieveAttestationJWT } = useAttestation()
+
+  return useMemo(
+    () =>
+      agent
+        ? createOpenIDLoadingServices(agent, {
+            enableAttestation,
+            enableHardwareBackedHolderBinding,
+            retrieveAttestationJWT,
+          })
+        : undefined,
+    [agent, enableAttestation, enableHardwareBackedHolderBinding, retrieveAttestationJWT]
+  )
 }
 
 export const useOpenID = ({
@@ -32,99 +43,22 @@ export const useOpenID = ({
 
   const { agent } = useAgent()
   const { t } = useTranslation()
-  const [{ enableAttestation, enableHardwareBackedHolderBinding }] = useServices([
-    TOKENS.CONFIG,
-  ])
-  const { retrieveAttestationJWT } = useAttestation()
+  const services = useOpenIDLoadingServices(agent)
 
   const resolveOpenIDCredential = useCallback(
     async (uri: string) => {
-      if (!agent) {
+      if (!services) {
         return
       }
       try {
-
-        const resolvedCredentialOffer = await resolveOpenId4VciOffer({
-          agent: agent,
-          uri: uri,
-        })
-
-        let walletAttestationJwt: string | undefined
-        if (enableAttestation) walletAttestationJwt = await retrieveAttestationJWT(agent)
-
-        const authServers = resolvedCredentialOffer.metadata.credentialIssuer.authorization_servers
-        const authServer = resolvedCredentialOffer.metadata.authorizationServers[0]
-        const credentialIssuer = authServer.issuer
-        const issuerMetadata = resolvedCredentialOffer.metadata.credentialIssuer
-        const configID = getCredentialConfigurationIds(resolvedCredentialOffer)?.[0]
-        const tokenEndpoint = authServer?.token_endpoint
-        const credentialEndpoint = issuerMetadata.credential_endpoint
-
-        if (!configID) {
-          throw new Error('No credential configuration ID found in the credential offer metadata')
-        }
-        if (!credentialIssuer) {
-          throw new Error('No credential issuer found in the credential offer metadata')
-        }
-
-        const tokenResponse = await acquirePreAuthorizedAccessToken({
-          agent,
-          resolvedCredentialOffer,
-          ...(enableAttestation ? { walletAttestationJwt: walletAttestationJwt } : {}),
-        })
-        const refreshToken = tokenResponse.refreshToken
-
-        temporaryMetaVanillaObject.tokenResponse = tokenResponse
-
-        const credential = await receiveCredentialFromOpenId4VciOffer({
-          agent,
-          resolvedCredentialOffer,
-          tokenResponse: tokenResponse,
-          enableHardwareBackedHolderBinding,
-        })
-
-        if (refreshToken) {
-          setRefreshCredentialMetadata(credential, {
-            tokenEndpoint: tokenEndpoint,
-            refreshToken: refreshToken,
-            authorizationServer: tokenResponse.authorizationServer,
-            issuerMetadataCache: {
-              credential_issuer: credentialIssuer,
-              credential_endpoint: credentialEndpoint,
-              token_endpoint: tokenEndpoint,
-              authorization_servers: authServers,
-              credential_configurations_supported: issuerMetadata?.credential_configurations_supported,
-            },
-            credentialIssuer: credentialIssuer,
-            credentialConfigurationId: configID,
-            tokenBinding: tokenResponse.dpop ? 'DPoP' : 'Bearer',
-            dpop: tokenResponse.dpop
-              ? {
-                  alg: tokenResponse.dpop.alg,
-                  jwk: tokenResponse.dpop.jwk.toJson(),
-                  nonce: tokenResponse.dpop.nonce,
-                }
-              : undefined,
-            lastCheckedAt: Date.now(),
-            lastCheckResult: RefreshStatus.Valid,
-            attemptCount: 0,
-            resolvedCredentialOffer: resolvedCredentialOffer,
-          })
-        }
-
-        return credential
+        return await services.openOffer(uri)
       } catch (err: unknown) {
         const errorMessage = err instanceof Error ? err.message : String(err)
-        const error = new BifoldError(
-          t('Error.Title1024'),
-          errorMessage,
-          errorMessage,
-          1043
-        )
+        const error = new BifoldError(t('Error.Title1024'), errorMessage, errorMessage, 1043)
         DeviceEventEmitter.emit(EventTypes.OPENID_CONNECTION_ERROR, error)
       }
     },
-    [agent, enableHardwareBackedHolderBinding, t, enableAttestation, retrieveAttestationJWT]
+    [services, t]
   )
 
   const resolveOpenIDPresentationRequest = useCallback(
@@ -140,12 +74,7 @@ export const useOpenID = ({
         return record
       } catch (err: unknown) {
         const errorMessage = err instanceof Error ? err.message : String(err)
-        const error = new BifoldError(
-          t('Error.Title1043'),
-          errorMessage,
-          errorMessage,
-          1043
-        )
+        const error = new BifoldError(t('Error.Title1043'), errorMessage, errorMessage, 1043)
         DeviceEventEmitter.emit(EventTypes.OPENID_CONNECTION_ERROR, error)
       }
     },
