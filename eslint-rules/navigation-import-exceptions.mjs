@@ -34,8 +34,6 @@ export default [
   'packages/core/src/modules/history/ui/components/HistoryMenu.tsx @react-navigation/stack StackNavigationProp',
   'packages/core/src/modules/openid/hooks/useOpenIdReplacementNavigation.ts @react-navigation/native NavigationProp',
   'packages/core/src/modules/openid/hooks/useOpenIdReplacementNavigation.ts @react-navigation/native useNavigation',
-  'packages/core/src/modules/openid/hooks/useUpgradeExpiredCredential.ts @react-navigation/native NavigationProp',
-  'packages/core/src/modules/openid/hooks/useUpgradeExpiredCredential.ts @react-navigation/native useNavigation',
   'packages/core/src/modules/openid/screens/OpenIDConnection.tsx @react-navigation/stack StackScreenProps',
   'packages/core/src/modules/openid/screens/OpenIDCredentialDetails.tsx @react-navigation/stack StackScreenProps',
   'packages/core/src/modules/openid/screens/OpenIDCredentialOffer.tsx @react-navigation/stack StackScreenProps',

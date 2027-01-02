@@ -48,8 +48,6 @@ export default [
   'packages/core/src/modules/history/ui/components/HistoryMenu.tsx Stacks.HistoryStack',
   'packages/core/src/modules/openid/hooks/useOpenIdReplacementNavigation.ts Screens.OpenIDCredentialOffer',
   'packages/core/src/modules/openid/hooks/useOpenIdReplacementNavigation.ts Stacks.ConnectionStack',
-  'packages/core/src/modules/openid/hooks/useUpgradeExpiredCredential.ts Screens.OpenIDCredentialOffer',
-  'packages/core/src/modules/openid/hooks/useUpgradeExpiredCredential.ts Stacks.ConnectionStack',
   'packages/core/src/modules/openid/screens/OpenIDConnection.tsx Screens.Home',
   'packages/core/src/modules/openid/screens/OpenIDConnection.tsx Screens.OpenIDConnection',
   'packages/core/src/modules/openid/screens/OpenIDConnection.tsx Screens.OpenIDCredentialOffer',
