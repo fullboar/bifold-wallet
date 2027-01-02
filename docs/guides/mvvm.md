@@ -4,13 +4,13 @@ Read before building a new screen or feature in a package. New work uses MVVM. W
 
 Real code to follow, all in [`packages/core/src/features/`](../../packages/core/src/features/):
 
-| To see                            | Feature                                                                                 | Old-screen wrapper                                                                       |
-| --------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| The smallest complete feature     | [`credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/) | [`CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx) |
-| Services, outcomes and failures   | [`credential-offer/`](../../packages/core/src/features/credential-offer/)               | [`CredentialOffer.tsx`](../../packages/core/src/screens/CredentialOffer.tsx)             |
-| A question to the app             | [`proof-request/`](../../packages/core/src/features/proof-request/)                     | [`ProofRequest.tsx`](../../packages/core/src/screens/ProofRequest.tsx)                   |
-| The feature that answers it       | [`credential-picker/`](../../packages/core/src/features/credential-picker/)             | [`ProofChangeCredential.tsx`](../../packages/core/src/screens/ProofChangeCredential.tsx) |
-| A view that draws another feature | [`connection/`](../../packages/core/src/features/connection/)                           | [`Connection.tsx`](../../packages/core/src/screens/Connection.tsx)                       |
+| To see                                                              | Feature                                                                                 | Old-screen wrapper                                                                       |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| The smallest complete feature                                       | [`credential-offer-accept/`](../../packages/core/src/features/credential-offer-accept/) | [`CredentialOfferAccept.tsx`](../../packages/core/src/screens/CredentialOfferAccept.tsx) |
+| Services, outcomes and failures, and drawing another feature's view | [`credential-offer/`](../../packages/core/src/features/credential-offer/)               | [`CredentialOffer.tsx`](../../packages/core/src/screens/CredentialOffer.tsx)             |
+| A question to the app                                               | [`proof-request/`](../../packages/core/src/features/proof-request/)                     | [`ProofRequest.tsx`](../../packages/core/src/screens/ProofRequest.tsx)                   |
+| The feature that answers it                                         | [`credential-picker/`](../../packages/core/src/features/credential-picker/)             | [`ProofChangeCredential.tsx`](../../packages/core/src/screens/ProofChangeCredential.tsx) |
+| A view that shows what the app gives it                             | [`connection/`](../../packages/core/src/features/connection/)                           | [`Connection.tsx`](../../packages/core/src/screens/Connection.tsx)                       |
 
 ## Layout
 
@@ -20,7 +20,7 @@ A feature lives in `packages/core/src/features/<feature>/`:
 features/<feature>/
   <Feature>View.tsx                    View
   use<Feature>ViewModel.ts             ViewModel
-  create<Feature>Services.ts           builds its services from the agent
+  create<Feature>Services.ts           builds its services from the agent, if it needs its own
   __tests__/                           tests only: every file here is run as one
   __fixtures__/                        data and helpers the tests share
 ```
@@ -28,7 +28,7 @@ features/<feature>/
 - Name a new view `<Feature>View.tsx`. The offer, the proof request and the picker keep their older `…Screen.tsx` names.
 - A test file outside a `__tests__` folder is built into `lib` and published. Tests in `packages/core/__tests__/` stay there.
 - Lint treats `__fixtures__/` as shipped code. A helper that needs navigation, a route name or the container goes in `packages/core/__tests__/helpers/`.
-- A component stays inside its feature until a second feature needs it, then moves to `components/`. A hook or type that several features share sits directly in `features/`, as `useGoalCode.ts` and `failure.ts` do.
+- A component stays inside its feature until a second feature needs it, then moves to `components/`. A hook or type that features generally share sits directly in `features/`, as `useGoalCode.ts` and `failure.ts` do. One that belongs to a feature stays there even if another uses it, as the picker uses `proof-request/useCredentialLookup.ts`.
 
 ## Layers
 
@@ -52,7 +52,7 @@ Name it `use<Feature>ViewModel`.
 **What it takes**
 
 - The record or id it works on, the services it calls, the state it reads and the callbacks it reports through, all as arguments.
-- Four things come from their own hooks instead, because every feature needs them and none changes what it does: the logger, translations, the theme (View only), and Credo records read by id or as a list through `@bifold/react-hooks`. To add to the list, change this guide. The logger's hook is `useServices([TOKENS.UTIL_LOGGER])`.
+- Four things come from their own hooks instead: the logger, translations, the theme (View only), and Credo records read by id or as a list through `@bifold/react-hooks`. That package's `useAgent` is not one of them: the agent, services and app state are passed in. To add to the list, change this guide. The logger's hook is `useServices([TOKENS.UTIL_LOGGER])`.
 - A yes-or-no check the app answers at once, such as whether the network is up, is a callback and not a service. The app may show its own UI before it answers.
 
 **What it returns**
@@ -66,7 +66,7 @@ Name it `use<Feature>ViewModel`.
 - It never navigates. It calls a callback named for what happened. See [`navigation.md`](navigation.md).
 - An outcome is reported when the operation has finished, not when the button was pressed.
 - A change to a value the app owns, such as a "tour seen" flag, goes through a callback. It does not dispatch to a store the app may not have.
-- A failure is reported, not shown. See [`error-handling.md`](error-handling.md).
+- A failure that stops what the user asked for is reported, and the feature doesn't also show it. A best-effort step that fails is logged. See [`error-handling.md`](error-handling.md).
 - A view that draws another feature's view passes that feature's actions through under the same names.
 - Where it needs an answer back, it asks and waits. See [answering a question](#answering-a-question).
 
@@ -146,15 +146,15 @@ Review has to catch:
 - **ViewModel:** `renderHook`, with fakes for its services and callbacks. Cover every handler, every branch of each returned value, and every callback: when it fires and with what. If a test needs a container, store provider or navigator, a dependency is being reached for, not passed in. Mock the `@bifold/react-hooks` module for records, and `useServices` from `container-api` for the logger. Where the timing between records and a service matters, add a test with the real `AgentProvider`, as [`useProofRequestViewModel.connected.test.tsx`](../../packages/core/src/features/proof-request/__tests__/useProofRequestViewModel.connected.test.tsx) does.
 - **View:** mock the ViewModel module and assert rendering, `testID`s and that controls call the handlers. Stub a shared component that looks up the container.
 - **Wrapper:** the tests that pinned the old behaviour still pass unchanged.
-- **A question that crosses two screens:** one test with both real screens in real navigators, for what happens while the answering screen is open. See [`ProofRequestPickerOpen.test.tsx`](../../packages/core/__tests__/screens/ProofRequestPickerOpen.test.tsx).
+- **A question that crosses two screens:** one test with both real screens in real navigators, for what happens while the answering screen is open: the user backs out, the screens are removed, the exchange ends. See [`ProofRequestPickerOpen.test.tsx`](../../packages/core/__tests__/screens/ProofRequestPickerOpen.test.tsx).
 
 ## Open recommendations
 
-The pattern has only been built for DIDComm. A [comparison with the OpenID screens](https://github.com/fullboar/bifold-wallet/issues/102#issuecomment-8290387859) raised points the maintainers have not decided. Don't treat these as rules yet:
+_Proposed._ The pattern has only been built for DIDComm. A [comparison with the OpenID screens](https://github.com/fullboar/bifold-wallet/issues/102#issuecomment-8290387859) recommends these points. The maintainers have not decided them:
 
-- **What "final" means.** Each feature states it in its own terms. For DIDComm it is a sent message; accepting an OpenID offer means the credential is saved in the wallet.
-- **Saved records.** Reporting a missing record, reporting "ended elsewhere", and checking a record's state before a retry apply only to a feature backed by a saved exchange record.
-- **Questions.** Their rules are written once, for any question, and not for each one.
+- **What "final" means.** Allow it to differ by protocol. Accepting a DIDComm offer is final when Credo's send has completed; accepting an OpenID offer would be final when the credential is saved in the wallet.
+- **Saved records.** Limit three behaviours to features backed by a saved exchange record: reporting a missing record, reporting "ended elsewhere", and checking a record's state before a retry.
+- **Questions.** Write their rules once, for any question, when a second one is added.
 
 ## Checklist
 
@@ -162,7 +162,7 @@ The pattern has only been built for DIDComm. A [comparison with the OpenID scree
 - [ ] The ViewModel imports nothing from a navigation library and no route names.
 - [ ] The View keys its content by the record id, or the connection view by its invitation: one mounting handles one record.
 - [ ] Everything the ViewModel depends on is in its arguments, apart from the logger, translations and records read through `@bifold/react-hooks`. No new registry entry was added. `yarn lint` rejects an unlisted lookup and CI rejects an added exception line; check by eye for a new token.
-- [ ] Each callback that reports an outcome fires once, when its result is final. One that can fire again, such as a question or a failed attempt, says so.
+- [ ] Each callback that reports an outcome fires once, when its result is final. One that can fire again, such as a question or a failed attempt, says so in its comment or in [`feature-actions.md`](feature-actions.md).
 - [ ] Writes to app-owned state go through a callback, and a failure is shown to the user once.
 - [ ] Conclusions from state come from a rule, called directly or through its hook, not from the ViewModel.
 - [ ] The ViewModel's tests need no container, store provider, record provider or navigator. An extra test may use the real record provider where timing matters.

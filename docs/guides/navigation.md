@@ -22,8 +22,8 @@ A screen that names a route, or reaches into a parent navigator, only works insi
 
 1. **Report, don't route.** Replace `navigation.navigate(...)` with a callback named for what happened: `onAccepted`, `onDeclined`, `onOpenCredentialDetails(credentialId)`, `onOpenChat(connectionId)`. Name the event, not the destination: `onDone`, not `onGoHome`.
 2. **Give the app the data, not the route params.** A callback carries ids and results the app can use with any route. It does not carry another screen's params shape.
-3. **Say when the result is final.** Report completion when the operation finishes, even if a progress view showed earlier. The callback's comment says what has and has not happened when it fires; see `CredentialOfferOutcomeActions` in [`useCredentialOfferViewModel.ts`](../../packages/core/src/features/credential-offer/useCredentialOfferViewModel.ts). [`feature-actions.md`](feature-actions.md) lists each pilot feature's actions.
-4. **Ask and wait for an answer.** A step that returns a value into the feature (pick a different credential, confirm a choice) is a callback returning a promise. Do not pass a function through route params; only the old-screen wrapper for today's picker route does, for compatibility. The feature that answers reports a plain action, such as the picker's `onChosen`. See [answering a question](mvvm.md#answering-a-question).
+3. **Say when the result is final.** Report completion when the operation finishes, even if a progress view showed earlier. What has and has not happened when it fires is in the callback's comment or its row in [`feature-actions.md`](feature-actions.md). For an example of a comment, see `CredentialOfferOutcomeActions` in [`useCredentialOfferViewModel.ts`](../../packages/core/src/features/credential-offer/useCredentialOfferViewModel.ts).
+4. **Ask and wait for an answer.** A step that returns a value into the feature (pick a different credential, confirm a choice) is a callback returning a promise. Do not pass a function through route params; only the old picker routes do, for compatibility. The feature that answers reports a plain action, such as the picker's `onChosen`. See [answering a question](mvvm.md#answering-a-question).
 5. **Every question can go unanswered.** The reply type includes "cancelled", which the app sends when the user backs out. The feature abandons the question if it starts an operation, asks again, ends or is removed, and ignores a late reply, as [`useOpenQuestion.ts`](../../packages/core/src/features/proof-request/useOpenQuestion.ts) does. The answering feature has no cancel action, because backing out removes it. The app replies before it removes the answering view, since the return to the asker can count as "cancelled". See [a question with no answer](feature-actions.md#a-question-with-no-answer).
 6. **Mid-flow actions are actions too.** Opening details and coming back is reported like any other action. The feature keeps working when the user returns.
 7. **A change of app phase is a change to a fact.** A feature that ends a phase (finishes onboarding, signs out, locks) changes or reports the fact. It does not navigate to another stack. The app's root maps the current phase to a route. See [`derived-state.md`](derived-state.md).
@@ -47,9 +47,9 @@ Two places are exempt from both:
 
 ### The exception lists
 
-[`navigation-import-exceptions.mjs`](../../eslint-rules/navigation-import-exceptions.mjs) and [`route-name-exceptions.mjs`](../../eslint-rules/route-name-exceptions.mjs), in `eslint-rules/`, hold one line per file and name. A line allows that name any number of times in that file.
+[`navigation-import-exceptions.mjs`](../../eslint-rules/navigation-import-exceptions.mjs) and [`route-name-exceptions.mjs`](../../eslint-rules/route-name-exceptions.mjs), in `eslint-rules/`, hold one line per file, module and name for a navigation import, and per file and name for a route name. A line allows that name any number of times in that file.
 
-- **Removing a use:** delete its line in the same change. Lint fails on a line that matches nothing.
+- **Removing a name's last use in a file:** delete its line in the same change. Lint fails on a line that matches nothing.
 - **Moving or renaming a listed file:** rewrite its lines to the new path, in every list that names it. If it moves to an exempt place, delete them.
 - **Adding a line for any other reason:** never. CI compares the lists with the base branch and fails on an added line. There is no override; discuss a good reason on the pull request.
 
@@ -88,7 +88,7 @@ Two cases of navigation reached through another module are allowed: `useCredenti
 - [ ] No new import from a navigation library, and no new route name, in a package. `yarn lint` rejects an unlisted one and CI rejects an added exception line; check by eye for what review has to catch under [The exception lists](#the-exception-lists).
 - [ ] No `getParent()` and no `useNavigation()` in a feature or shared component.
 - [ ] Each callback is named for what happened and carries data, not route params.
-- [ ] Each callback documents when it fires and what is final at that point.
+- [ ] Each callback's comment, or its row in [`feature-actions.md`](feature-actions.md), says when it fires and what is final at that point.
 - [ ] A step that needs an answer is a promise-returning callback, not a function in route params (rule 4 has the one exception).
 - [ ] Each such step handles cancel, lock, the operation ending while it waits, and a late reply.
 - [ ] A failure is shown to the user once.
