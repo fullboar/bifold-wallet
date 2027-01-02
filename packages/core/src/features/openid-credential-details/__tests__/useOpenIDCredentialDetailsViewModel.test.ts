@@ -399,6 +399,16 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
     expect(onFailed).toHaveBeenCalledTimes(2)
   })
 
+  test('reports a read that throws before it returns a promise', async () => {
+    services.getCredential.mockImplementation(() => {
+      throw new Error('no store')
+    })
+
+    await renderSettled()
+
+    expect(onFailed.mock.calls).toEqual([[loadError(1035)]])
+  })
+
   test('reads once when React runs its effects twice', async () => {
     services.getCredential.mockRejectedValue(new Error('no record'))
 
