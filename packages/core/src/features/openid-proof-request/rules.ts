@@ -1,4 +1,9 @@
-import { FormattedSubmission, OpenId4VPRequestRecord, SelectedCredentialsFormat } from '../../modules/openid/types'
+import {
+  FormattedSubmission,
+  OpenId4VPRequestRecord,
+  SelectedCredentialsFormat,
+  W3cCredentialDisplay,
+} from '../../modules/openid/types'
 
 // Keyed by input descriptor id, or by credential query id for DCQL.
 type OpenIDEntryCredentials = Record<string, Array<{ id: string; claimFormat: string }>>
@@ -32,3 +37,7 @@ export const getOpenIDSelection = ({
     return acc
   }, {})
 }
+
+// Send isn't offered for a credential with more than one subject.
+export const hasMoreThanOneSubject = ({ credential }: W3cCredentialDisplay): boolean =>
+  Array.isArray(credential?.credentialSubject) && credential.credentialSubject.length > 1

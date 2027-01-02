@@ -15,7 +15,7 @@ import { ThemedText } from '../../../../../components/texts/ThemedText'
 
 interface OpenIDProofRequestBodyProps {
   credentialsRequested: OpenIDCredentialRecord[]
-  onPressAltCredChange: (inputDescriptorID: string, selectedCredID: string) => void
+  onPressAltCredChange?: (inputDescriptorID: string, selectedCredID: string) => void
   selectedCredentialsSubmission?: SelectedCredentialsFormat
   submission?: FormattedSubmission
   verifierName: string
@@ -91,7 +91,7 @@ const OpenIDProofRequestBody: React.FC<OpenIDProofRequestBodyProps> = ({
               {isSatisfied && requestedAttributes && (
                 <CredentialCardGen credential={credential} hasAltCredentials={hasMultipleCreds} />
               )}
-              {hasMultipleCreds && (
+              {hasMultipleCreds && onPressAltCredChange && (
                 <View style={{ flex: 1, flexDirection: 'row-reverse', paddingTop: Spacing.sm }}>
                   <Pressable
                     onPress={() => onPressAltCredChange(correspondingSubmission.inputDescriptorId, credential.id)}
