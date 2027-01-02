@@ -17,7 +17,7 @@ type Preparation = 'running' | 'worked' | 'failed'
 // A lookup that never answers must not block Accept, so only a failure does.
 const canAccept = (preparation: Preparation) => preparation !== 'failed'
 
-type Operation = 'idle' | 'accepting' | 'accepted' | 'declining' | 'declined'
+type Operation = 'idle' | 'confirming' | 'accepting' | 'accepted' | 'declining' | 'declined'
 
 export type OpenIDCredentialOfferResult = { credentialId: string }
 
@@ -115,7 +115,7 @@ const useLoadFailureReport = (
     }
 
     // The user has already answered the offer, or is doing so.
-    const isMoot = operation.current !== 'idle'
+    const isMoot = operation.current !== 'idle' && operation.current !== 'confirming'
     if (!isMoot && isConfirmationOpen) {
       return
     }
@@ -137,13 +137,17 @@ const useDeclineOffer = (
   const { declineCredential } = services
 
   const handleToggleDeclineConfirmation = useCallback(() => {
-    if (operation.current === 'idle') {
-      setDeclineConfirmationVisible((visible) => !visible)
+    if (operation.current !== 'idle' && operation.current !== 'confirming') {
+      return
     }
+
+    const isOpening = operation.current === 'idle'
+    operation.current = isOpening ? 'confirming' : 'idle'
+    setDeclineConfirmationVisible(isOpening)
   }, [operation])
 
   const handleConfirmDecline = useCallback(async () => {
-    if (operation.current !== 'idle' || !isDeclineConfirmationVisible) {
+    if (operation.current !== 'confirming') {
       return
     }
 
@@ -158,7 +162,7 @@ const useDeclineOffer = (
     operation.current = 'declined'
     setDeclineConfirmationVisible(false)
     onDeclined({ credentialId: credential.id })
-  }, [credential, operation, isDeclineConfirmationVisible, declineCredential, onDeclined, logger])
+  }, [credential, operation, declineCredential, onDeclined, logger])
 
   return { isDeclineConfirmationVisible, handleToggleDeclineConfirmation, handleConfirmDecline }
 }
@@ -211,7 +215,7 @@ export const useOpenIDCredentialOfferViewModel = (
   const operation = useRef<Operation>('idle')
   const decline = useDeclineOffer(args, operation, logger)
   const { isDeclineConfirmationVisible } = decline
-  const isAcceptAllowed = canAccept(offer.status) && !isDeclineConfirmationVisible
+  const isAcceptAllowed = canAccept(offer.status)
   const { isSaveHeld, ...accept } = useAcceptOffer(args, operation, isAcceptAllowed)
   useLoadFailureReport(onFailed, offer, operation, isDeclineConfirmationVisible)
 
@@ -223,7 +227,7 @@ export const useOpenIDCredentialOfferViewModel = (
     issuerName,
     headerIssuerName: issuerName || t('ContactDetails.AContact'),
     isAcceptEnabled: isAcceptAllowed && !isSaveHeld,
-    isDeclineEnabled: !isSaveHeld && !isDeclineConfirmationVisible,
+    isDeclineEnabled: !isSaveHeld,
     ...accept,
     ...decline,
   }

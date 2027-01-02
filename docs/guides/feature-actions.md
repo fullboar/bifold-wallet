@@ -262,7 +262,7 @@ type OpenIDCredentialOfferActions = {
 **Order.**
 
 - After each press of Accept that starts a save: `onAccepted`, or `onFailed` for `accept`, once. While a save is running, Accept and Decline do nothing.
-- While the decline confirmation is open, both buttons are off. Confirm does nothing unless it is open.
+- While the decline confirmation is open, Accept does nothing, although neither button looks disabled. Pressing Decline again closes it. Confirm does nothing unless it is open.
 - `onFailed` for `load` fires at most once for one mounting. It waits while the decline confirmation is open, and is dropped if the user confirms. A failure that arrives during a save, or after one has worked, is only logged.
 - `onDone` follows `onAccepted` only.
 - After Decline: `onDeclined`, and nothing follows. It never follows `onAccepted`, and `onAccepted` never follows it.

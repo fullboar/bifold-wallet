@@ -223,12 +223,12 @@ describe('useOpenIDCredentialOfferViewModel', () => {
   })
 
   describe('Decline', () => {
-    test('opens and closes the confirmation, with both buttons off while it is open', async () => {
+    test('opens and closes the confirmation, and neither button looks disabled', async () => {
       const hook = await render()
 
       await toggle(hook)
       expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
-      expectEnabled(hook, false, false)
+      expectEnabled(hook, true, true)
 
       await toggle(hook)
       expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
@@ -294,6 +294,33 @@ describe('useOpenIDCredentialOfferViewModel', () => {
       await accept(hook)
 
       expect(services.saveCredential).not.toHaveBeenCalled()
+      expectNoReports()
+    })
+
+    test('does not save when Decline and Accept are pressed in one tick', async () => {
+      const hook = await render()
+
+      await act(async () => {
+        hook.result.current.handleToggleDeclineConfirmation()
+        void hook.result.current.handleAccept()
+      })
+
+      expect(services.saveCredential).not.toHaveBeenCalled()
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(true)
+      expectNoReports()
+    })
+
+    test('does not decline when Cancel and Confirm are pressed in one tick', async () => {
+      const hook = await render()
+      await toggle(hook)
+
+      await act(async () => {
+        hook.result.current.handleToggleDeclineConfirmation()
+        void hook.result.current.handleConfirmDecline()
+      })
+
+      expect(services.declineCredential).not.toHaveBeenCalled()
+      expect(hook.result.current.isDeclineConfirmationVisible).toBe(false)
       expectNoReports()
     })
 

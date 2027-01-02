@@ -6,6 +6,7 @@ import {
   testW3cCredentialRecord,
   testW3cCredentialRecord2,
 } from '../../../../__tests__/screens/fixtures/w3c-proof-request'
+import CommonRemoveModal from '../../../components/modals/CommonRemoveModal'
 import { TOKENS, useServices } from '../../../container-api'
 import { getCredentialForDisplay } from '../../../modules/openid/display'
 import { MockLogger } from '../../../testing/MockLogger'
@@ -248,19 +249,23 @@ describe('OpenIDCredentialOfferView with another dialog open', () => {
     expect(tree.queryByTestId(testIdWithKey('Dismiss'))).toBeNull()
   })
 
-  test('both buttons are off while the decline confirmation is open, and on again after Cancel', async () => {
+  test('Accept does nothing while the decline confirmation is open, until Decline is pressed again', async () => {
     const tree = await openOffer()
+    const isConfirmationOpen = () => tree.UNSAFE_getByType(CommonRemoveModal).props.visible
 
     await press(tree, 'DeclineCredentialOffer')
-
-    expect(button(tree, 'AcceptCredentialOffer')).toBeDisabled()
-    expect(button(tree, 'DeclineCredentialOffer')).toBeDisabled()
     await press(tree, 'AcceptCredentialOffer')
+
     expect(services.saveCredential).not.toHaveBeenCalled()
-
-    await press(tree, 'CancelDeclineButton')
-
+    expect(isConfirmationOpen()).toBe(true)
     expect(button(tree, 'AcceptCredentialOffer')).toBeEnabled()
     expect(button(tree, 'DeclineCredentialOffer')).toBeEnabled()
+
+    await press(tree, 'DeclineCredentialOffer')
+    expect(isConfirmationOpen()).toBe(false)
+    await press(tree, 'AcceptCredentialOffer')
+
+    expect(services.saveCredential).toHaveBeenCalledTimes(1)
+    expect(services.saveCredential).toHaveBeenCalledWith(credential)
   })
 })
