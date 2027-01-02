@@ -74,8 +74,7 @@ describe('refreshAccessToken', () => {
         accept: 'application/json',
         'Content-Type': 'application/x-www-form-urlencoded',
       },
-      body:
-        'grant_type=refresh_token&refresh_token=refresh-token&pre_authorized_code=&pre_authorized_code_alt=&user_pin=',
+      body: 'grant_type=refresh_token&refresh_token=refresh-token&pre_authorized_code=&pre_authorized_code_alt=&user_pin=',
     })
     expect(result).toEqual({
       access_token: 'new-access-token',
@@ -132,5 +131,52 @@ describe('refreshAccessToken', () => {
         agent: agent as any,
       })
     ).rejects.toThrow('Refresh failed 400: bad request')
+  })
+
+  test('logs a token refresh', async () => {
+    mockGetRefreshCredentialMetadata.mockReturnValue({
+      refreshToken: 'refresh-token',
+      tokenEndpoint: 'https://issuer.example/token/',
+    })
+    ;(global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: jest.fn().mockResolvedValue({ access_token: 'new-access-token' }),
+    })
+
+    await refreshAccessToken({
+      logger: logger as any,
+      cred: credential as any,
+      agent: agent as any,
+    })
+
+    expect(logger.info.mock.calls).toEqual(
+      expect.arrayContaining([
+        ['[refreshAccessToken] Found token endpoint for credential: cred-1'],
+        ['[refreshAccessToken] Refreshing access token for credential: cred-1'],
+      ])
+    )
+  })
+
+  test('logs a failed token refresh by type', async () => {
+    class MarkerError extends Error {}
+    const thrown = new MarkerError('marker')
+    mockGetRefreshCredentialMetadata.mockReturnValue({
+      refreshToken: 'refresh-token',
+      tokenEndpoint: 'https://issuer.example/token',
+    })
+    ;(global.fetch as jest.Mock).mockRejectedValue(thrown)
+
+    await expect(
+      refreshAccessToken({
+        logger: logger as any,
+        cred: credential as any,
+        agent: agent as any,
+      })
+    ).rejects.toBe(thrown)
+
+    expect(logger.error.mock.calls).toEqual([
+      ['[refreshAccessToken] Error getting new token', { errorName: 'MarkerError' }],
+    ])
   })
 })

@@ -1,4 +1,5 @@
 import { Agent, Kms } from '@credo-ts/core'
+import { errorName } from '../../../features/failure'
 import { BifoldLogger } from '../../../services/logger'
 import { RefreshResponse } from '../types'
 import { getRefreshCredentialMetadata, persistCredentialRecord, setRefreshCredentialMetadata } from '../metadata'
@@ -96,11 +97,11 @@ export async function refreshAccessToken({
       throw new Error('No token endpoint found in the credential offer metadata')
     }
 
-    logger.info(`[refreshAccessToken] Found token endpoint for credential: ${cred.id}: ${tokenEndpoint}`)
+    logger.info(`[refreshAccessToken] Found token endpoint for credential: ${cred.id}`)
 
     // Build token endpoint:
     const tokenUrl = tokenEndpoint.endsWith('/') ? tokenEndpoint.slice(0, -1) : tokenEndpoint
-    logger.info(`[refreshAccessToken] Refreshing access token at URL: ${tokenUrl} for credential: ${cred.id}`)
+    logger.info(`[refreshAccessToken] Refreshing access token for credential: ${cred.id}`)
 
     const body = new URLSearchParams({
       grant_type: 'refresh_token',
@@ -150,7 +151,7 @@ export async function refreshAccessToken({
 
     return data
   } catch (error) {
-    logger.error(`[refreshAccessToken] Error getting new token: ${error}`)
+    logger.error('[refreshAccessToken] Error getting new token', { errorName: errorName(error) })
     throw error
   }
 }
