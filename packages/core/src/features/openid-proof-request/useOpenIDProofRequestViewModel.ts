@@ -284,19 +284,12 @@ const useLoadFailureReport = (
   }, [workedLookup])
 
   useEffect(() => {
-    if (!failure || isSettled.current) {
-      return
-    }
-
-    const isMoot = isAnswered(operation.current)
-    if (!isMoot && isConfirmationOpen) {
+    if (!failure || isSettled.current || isConfirmationOpen || isAnswered(operation.current)) {
       return
     }
 
     isSettled.current = true
-    if (!isMoot) {
-      onFailed({ operation: 'load', error: toLoadError(t, failure.thrown) })
-    }
+    onFailed({ operation: 'load', error: toLoadError(t, failure.thrown) })
   }, [failure, operation, isConfirmationOpen, onFailed, t])
 
   return isSettled
