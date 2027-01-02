@@ -197,7 +197,9 @@ const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
         <Text style={TextTheme.headerTitle}>{t('ProofRequest.OID4VCTitle')}</Text>
       </View>
       <OpenIdProofRequestDisplay
-        buttonsVisible={buttonsVisible}
+        // Removes an open image, which on iOS would keep the result view from appearing.
+        key={String(acceptModalVisible)}
+        buttonsVisible={buttonsVisible && !declineModalVisible}
         credential={credential}
         credentialsRequested={credentialsRequested}
         onPressAltCredChange={handleAltCredChange}

@@ -1,6 +1,6 @@
 import { useAgent } from '@bifold/react-hooks'
 import { useNavigation } from '@react-navigation/native'
-import { render, RenderAPI } from '@testing-library/react-native'
+import { fireEvent, render, RenderAPI } from '@testing-library/react-native'
 import React from 'react'
 
 import OpenIDProofPresentation from '../../src/modules/openid/screens/OpenIDProofPresentation'
@@ -18,12 +18,14 @@ import {
   settle,
   shown,
 } from '../helpers/screen'
-import { contractorCard, employeeCard } from './fixtures/openid-credentials'
+import { contractorCard, employeeCard, portraitCard } from './fixtures/openid-credentials'
 import {
   employeeMatch,
   identityMatch,
   pexPayload,
   pexRequest,
+  portraitMatch,
+  portraitPexRequest,
   unsatisfiedPexRequest,
 } from './fixtures/openid-proof-requests'
 import { testW3cCredentialRecord } from './fixtures/w3c-proof-request'
@@ -62,7 +64,7 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
     jest.useFakeTimers()
     moves = routeNavigation()
     hook = navigationDoubles(useNavigation())
-    apis = addOpenIdApis(useAgent(), [employeeCard, contractorCard, testW3cCredentialRecord])
+    apis = addOpenIdApis(useAgent(), [employeeCard, contractorCard, testW3cCredentialRecord, portraitCard])
     raised = collectErrors()
   })
 
@@ -203,6 +205,60 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
       expect(apis.acceptPresentation.mock.calls).toStrictEqual([
         [pexPayload({ employment: employeeMatch(), identity: identityMatch() })],
       ])
+      expectNothingElse()
+    })
+  })
+
+  test('an image enlarged while Send is held is removed when the sent view is shown', async () => {
+    let finishSharing = () => {}
+    apis.acceptPresentation.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishSharing = () => resolve({ serverResponse: { status: 200, body: {} } })
+      })
+    )
+    const tree = await renderRequest(portraitPexRequest())
+    await press(tree, 'AcceptCredentialOffer')
+
+    fireEvent.press(tree.getByTestId(testIdWithKey('ShowHide')))
+    await settle()
+    fireEvent.press(tree.getByTestId(testIdWithKey('zoom')))
+    await settle()
+    expect(tree.getByTestId(testIdWithKey('Dismiss'))).toBeTruthy()
+    expect(shown(tree, 'SentProofRequest')).toBe(false)
+
+    finishSharing()
+    await settle()
+
+    await expectNowAndLater(() => {
+      expect(tree.queryByTestId(testIdWithKey('Dismiss'))).toBeNull()
+      expectSent(tree)
+      expect(apis.acceptPresentation.mock.calls).toStrictEqual([[pexPayload({ identity: portraitMatch() })]])
+      expectNothingElse()
+    })
+  })
+
+  test('Send and Decline are off while the decline confirmation is open, and on after Cancel', async () => {
+    const tree = await renderRequest()
+    await press(tree, 'DeclineCredentialOffer')
+
+    expect(button(tree, 'AcceptCredentialOffer')).toBeDisabled()
+    expect(button(tree, 'DeclineCredentialOffer')).toBeDisabled()
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expect(apis.acceptPresentation).not.toHaveBeenCalled()
+      expect(shown(tree, 'SentProofRequest')).toBe(false)
+      expectNothingElse()
+    })
+
+    await press(tree, 'CancelDeclineButton')
+    expect(button(tree, 'AcceptCredentialOffer')).toBeEnabled()
+    expect(button(tree, 'DeclineCredentialOffer')).toBeEnabled()
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expectSent(tree)
+      expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]])
       expectNothingElse()
     })
   })
