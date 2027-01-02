@@ -7,7 +7,7 @@ import {
   OpenId4VciDpopRequestOptions,
   OpenId4VciResolvedCredentialOffer,
 } from '@credo-ts/openid4vc'
-import { customCredentialBindingResolver } from '../offerResolve'
+import { customCredentialBindingResolver, getAllowedProofOfPossessionAlgorithms } from '../offerResolve'
 import { BifoldLogger } from '../../../services/logger'
 import {
   extractOpenId4VcCredentialMetadata,
@@ -25,6 +25,7 @@ type ReissueWithAccessTokenInput = {
   tokenResponse: RefreshResponse
   resolvedOffer?: OpenId4VciResolvedCredentialOffer
   clientId?: string
+  enableHardwareBackedHolderBinding: boolean | undefined
 }
 
 export async function reissueCredentialWithAccessToken({
@@ -33,6 +34,7 @@ export async function reissueCredentialWithAccessToken({
   record,
   tokenResponse,
   clientId,
+  enableHardwareBackedHolderBinding,
 }: ReissueWithAccessTokenInput): Promise<OpenIDCredentialRecord | undefined> {
   if (!record) {
     throw new Error('No credential record provided for re-issuance.')
@@ -70,7 +72,9 @@ export async function reissueCredentialWithAccessToken({
     clientId,
     credentialConfigurationIds: [credentialConfigurationId],
     verifyCredentialStatus: false, // you’ll check after storing
-    allowedProofOfPossessionSignatureAlgorithms: ['EdDSA', 'ES256'],
+    allowedProofOfPossessionSignatureAlgorithms: getAllowedProofOfPossessionAlgorithms(
+      enableHardwareBackedHolderBinding
+    ),
     credentialBindingResolver: async (opts: OpenId4VciCredentialBindingOptions) =>
       customCredentialBindingResolver({
         agent,
@@ -79,6 +83,7 @@ export async function reissueCredentialWithAccessToken({
         supportsAllDidMethods: opts.supportsAllDidMethods,
         supportsJwk: opts.supportsJwk,
         credentialFormat: opts.credentialFormat,
+        enableHardwareBackedHolderBinding,
       }),
   })
 

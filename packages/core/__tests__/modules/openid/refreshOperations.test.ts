@@ -38,6 +38,7 @@ describe('refreshAndQueueReplacement', () => {
         agent: agent as any,
         logger: logger as any,
         record: record as any,
+        enableHardwareBackedHolderBinding: true,
       })
     ).resolves.toBeUndefined()
 
@@ -54,6 +55,7 @@ describe('refreshAndQueueReplacement', () => {
         agent: agent as any,
         logger: logger as any,
         record: record as any,
+        enableHardwareBackedHolderBinding: true,
       })
     ).resolves.toBeUndefined()
 
@@ -74,6 +76,7 @@ describe('refreshAndQueueReplacement', () => {
       agent: agent as any,
       logger: logger as any,
       record: record as any,
+      enableHardwareBackedHolderBinding: true,
       toLite: (rec) => ({
         id: rec.id,
         format: 'jwt_vc' as any,
@@ -81,6 +84,13 @@ describe('refreshAndQueueReplacement', () => {
     })
 
     expect(result).toBe(newRecord)
+    expect(mockReissueCredentialWithAccessToken).toHaveBeenCalledWith({
+      agent,
+      logger,
+      record,
+      tokenResponse: { access_token: 'access-token' },
+      enableHardwareBackedHolderBinding: true,
+    })
     expect(credentialRegistry.getState().expired).toEqual(['old-cred'])
     expect(credentialRegistry.getState().replacements).toEqual({
       'old-cred': {

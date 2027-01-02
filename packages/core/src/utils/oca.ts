@@ -1,15 +1,7 @@
 import { DidCommCredentialExchangeRecord } from '@credo-ts/didcomm'
 import { AnonCredsProofRequestTemplatePayloadData, CredentialSharedProofData } from '@bifold/verifier'
-import {
-  Attribute,
-  CredentialOverlay,
-  Field,
-  OCABundleResolveAllParams,
-  OCABundleResolverType,
-  Predicate,
-} from '@bifold/oca/build/legacy'
+import { Attribute, Field, Predicate } from '@bifold/oca/build/legacy'
 import { W3cCredentialDisplay } from '../modules/openid/types'
-import { BrandingOverlay } from '@bifold/oca'
 import { findLocalizedDisplay } from './localizedDisplay'
 
 export type FieldExt = {
@@ -152,35 +144,4 @@ export const buildFieldsFromSharedAnonCredsProof = (data: CredentialSharedProofD
     )
   }
   return fields
-}
-
-export const buildOverlayFromW3cCredential = async ({
-  credentialDisplay,
-  language,
-  resolver,
-}: {
-  credentialDisplay: W3cCredentialDisplay
-  language: string
-  resolver: Pick<OCABundleResolverType, 'resolveAllBundles'>
-}): Promise<CredentialOverlay<BrandingOverlay>> => {
-  const params: OCABundleResolveAllParams = {
-    identifiers: {
-      schemaId: '',
-      credentialDefinitionId: credentialDisplay.id,
-    },
-    meta: {
-      alias: credentialDisplay.display.issuer.name,
-      credConnectionId: undefined,
-      credName: credentialDisplay.display.name,
-    },
-    attributes: buildFieldsFromW3cCredsCredential(credentialDisplay, undefined, language),
-    language,
-  }
-
-  const bundle = await resolver.resolveAllBundles(params)
-
-  return {
-    ...(bundle as CredentialOverlay<BrandingOverlay>),
-    presentationFields: buildFieldsFromW3cCredsCredential(credentialDisplay, undefined, language),
-  }
 }
