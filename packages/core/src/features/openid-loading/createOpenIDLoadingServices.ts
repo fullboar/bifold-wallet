@@ -2,7 +2,7 @@ import { Agent } from '@credo-ts/core'
 import { OpenId4VciRequestTokenResponse, OpenId4VciResolvedCredentialOffer } from '@credo-ts/openid4vc'
 
 import { OpenIDCredentialRecord } from '../../modules/openid/credentialRecord'
-import { setRefreshCredentialMetadata, temporaryMetaVanillaObject } from '../../modules/openid/metadata'
+import { setRefreshCredentialMetadata } from '../../modules/openid/metadata'
 import {
   acquirePreAuthorizedAccessToken,
   receiveCredentialFromOpenId4VciOffer,
@@ -100,8 +100,6 @@ const openOffer = async (
     resolvedCredentialOffer,
     ...(enableAttestation ? { walletAttestationJwt: walletAttestationJwt } : {}),
   })
-
-  temporaryMetaVanillaObject.tokenResponse = tokenResponse
 
   const credential = await receiveCredentialFromOpenId4VciOffer({
     agent,

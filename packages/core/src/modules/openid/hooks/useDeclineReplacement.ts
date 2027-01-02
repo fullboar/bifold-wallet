@@ -8,6 +8,32 @@ type Options = {
   logger?: BifoldLogger
 }
 
+export function declineReplacementByOldId(oldId: string, logger?: BifoldLogger) {
+  credentialRegistry.setState((prev) => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { [oldId]: _dropRepl, ...restRepl } = prev.replacements
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { [oldId]: _dropRef, ...restRefreshing } = prev.refreshing
+    return {
+      ...prev,
+      expired: prev.expired,
+      checked: prev.checked.filter((id) => id !== oldId),
+      replacements: restRepl,
+      refreshing: restRefreshing,
+    }
+  })
+  logger?.info(`🧹 [Decline] Cleared replacement notification for oldId=${oldId}`)
+}
+
+export function declineReplacementByNewId(newId: string, logger?: BifoldLogger) {
+  const oldId = selectOldIdByReplacementId(newId)
+  if (!oldId) {
+    logger?.warn(`🧹 [Decline] No matching oldId found for newId=${newId}`)
+    return
+  }
+  declineReplacementByOldId(oldId, logger)
+}
+
 /**
  * Decline a replacement offer: clears the registry entry so the notification disappears.
  * No repo operations (no save/delete) are performed.
@@ -18,40 +44,12 @@ export function useDeclineReplacement(opts: Options = {}) {
   /**
    * Decline by OLD credential id (kept for callers that know oldId)
    */
-  const declineByOldId = useCallback(
-    async (oldId: string) => {
-      credentialRegistry.setState((prev) => {
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { [oldId]: _dropRepl, ...restRepl } = prev.replacements
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { [oldId]: _dropRef, ...restRefreshing } = prev.refreshing
-        return {
-          ...prev,
-          expired: prev.expired,
-          checked: prev.checked.filter((id) => id !== oldId),
-          replacements: restRepl,
-          refreshing: restRefreshing,
-        }
-      })
-      logger?.info(`🧹 [Decline] Cleared replacement notification for oldId=${oldId}`)
-    },
-    [logger]
-  )
+  const declineByOldId = useCallback(async (oldId: string) => declineReplacementByOldId(oldId, logger), [logger])
 
   /**
    * Decline by NEW credential id (use this from the Offer screen where you only know newId)
    */
-  const declineByNewId = useCallback(
-    async (newId: string) => {
-      const oldId = selectOldIdByReplacementId(newId)
-      if (!oldId) {
-        logger?.warn(`🧹 [Decline] No matching oldId found for newId=${newId}`)
-        return
-      }
-      await declineByOldId(oldId)
-    },
-    [declineByOldId, logger]
-  )
+  const declineByNewId = useCallback(async (newId: string) => declineReplacementByNewId(newId, logger), [logger])
 
   /**
    * Helper: decline directly from a CustomNotification object

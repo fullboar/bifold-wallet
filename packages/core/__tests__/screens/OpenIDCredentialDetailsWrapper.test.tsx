@@ -1,5 +1,5 @@
 import { useAgent } from '@bifold/react-hooks'
-import { render, within } from '@testing-library/react-native'
+import { render, RenderAPI, within } from '@testing-library/react-native'
 import React from 'react'
 
 import { TOKENS, useServices } from '../../src/container-api'
@@ -10,7 +10,7 @@ import { testIdWithKey } from '../../src/utils/testable'
 import { BasicAppContext } from '../helpers/app'
 import { addOpenIdApis } from '../helpers/openid'
 import { routeNavigation } from '../helpers/routeNavigation'
-import { settle } from '../helpers/screen'
+import { collectErrors, press, settle, shown } from '../helpers/screen'
 import { employeeCard } from './fixtures/openid-credentials'
 
 jest.mock('../../src/layout/ScreenLayout', () => {
@@ -24,6 +24,25 @@ jest.mock('../../src/layout/ScreenLayout', () => {
   }
 })
 
+// Gives the display an attribute that can't be turned into a field.
+let mockUnbuildable = false
+jest.mock('../../src/modules/openid/display', () => {
+  const actual = jest.requireActual('../../src/modules/openid/display')
+
+  return {
+    ...actual,
+    getCredentialForDisplay: (record: unknown) => {
+      const display = actual.getCredentialForDisplay(record)
+      const loop: Record<string, unknown> = {}
+      loop.self = loop
+      return mockUnbuildable ? { ...display, attributes: { ...display.attributes, loop } } : display
+    },
+  }
+})
+
+const attributeNames = (tree: RenderAPI) =>
+  tree.queryAllByTestId(testIdWithKey('AttributeName')).map((name) => name.props.children)
+
 describe('OpenIDCredentialDetails wrapper', () => {
   let apis: ReturnType<typeof addOpenIdApis>
   let resolver: { resolveAllBundles: jest.Mock }
@@ -31,6 +50,8 @@ describe('OpenIDCredentialDetails wrapper', () => {
   const ResolverProbe = () => {
     const [registered] = useServices([TOKENS.UTIL_OCA_RESOLVER])
     resolver = registered as unknown as typeof resolver
+    // Never answers, so a screen that waits for a lookup shows no attribute.
+    resolver.resolveAllBundles.mockReturnValue(new Promise(() => {}))
     return null
   }
 
@@ -50,6 +71,7 @@ describe('OpenIDCredentialDetails wrapper', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockUnbuildable = false
     apis = addOpenIdApis(useAgent(), [employeeCard])
   })
 
@@ -64,10 +86,24 @@ describe('OpenIDCredentialDetails wrapper', () => {
     expect(within(layout).getByTestId(testIdWithKey('RemoveFromWallet'))).toBeTruthy()
   })
 
-  // The app's resolver is a class, whose method uses `this`.
-  test('calls the registered bundle resolver on the resolver itself', async () => {
-    await renderDetails()
+  test('shows the attributes without a bundle lookup', async () => {
+    const tree = await renderDetails()
 
-    expect(resolver.resolveAllBundles.mock.contexts).toEqual([resolver])
+    expect(attributeNames(tree)).toEqual(['Employee Number', 'Department'])
+    expect(resolver.resolveAllBundles).not.toHaveBeenCalled()
+  })
+
+  test('keeps the card and Remove when the fields can’t be built', async () => {
+    mockUnbuildable = true
+    const raised = collectErrors()
+
+    const tree = await renderDetails()
+
+    expect(tree.getByTestId(testIdWithKey('CredentialCard'))).toBeTruthy()
+    expect(attributeNames(tree)).toEqual([])
+    await press(tree, 'RemoveFromWallet')
+    expect(shown(tree, 'ConfirmRemoveButton')).toBe(true)
+    expect(raised.errors).toEqual([])
+    raised.stop()
   })
 })
