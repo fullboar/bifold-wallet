@@ -4,6 +4,7 @@ import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../container-api'
+import type { KeyedCredentialData } from '../features/proof-request/useProofRequestViewModel'
 import { findCredentialsForProof } from '../utils/helpers'
 
 export const useProofsByConnectionId = (connectionId: string): DidCommProofExchangeRecord[] => {
@@ -23,7 +24,12 @@ export const useFindCredentialsForProof = () => {
 
   return useCallback(
     async (proof: DidCommProofExchangeRecord, walletCredentials: DidCommCredentialExchangeRecord[]) =>
-      agent ? findCredentialsForProof(agent, proof, walletCredentials, t, groupByReferent) : undefined,
+      // This lookup gives the request's key for each item on a card, which its declared type doesn't say.
+      agent
+        ? (findCredentialsForProof(agent, proof, walletCredentials, t, groupByReferent) as Promise<
+            KeyedCredentialData | undefined
+          >)
+        : undefined,
     [agent, t, groupByReferent]
   )
 }

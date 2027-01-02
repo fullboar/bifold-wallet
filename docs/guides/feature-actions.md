@@ -207,6 +207,7 @@ Numbers are entries in [`state-ownership.md`](state-ownership.md#entries). Servi
 - **`visible` and `confirmationOnly`.** Both accept features are modals shown by `visible`. While it is false they draw nothing, run no timer and report nothing, but a credential that arrives still has its metadata restored. Without `confirmationOnly`, both count a missing record as not finished: the credential accept view waits until the credential has been delivered, and the proof request accept view keeps sending until it has shown "sent". Once finished, each stays so and the action is `onDone`. Neither throws. With `confirmationOnly` no record is required: the finished state shows at once, and the only action is `onDone`. If the id does name a delivered credential, its metadata is still restored. The record providers must still be mounted. A caller with no exchange record passes an empty id, as both OpenID screens do. Today's `CredentialOfferAccept` and `ProofRequestAccept` keep these three props, so those callers don't change.
 - **The connection alert component and the animations** are drawn by the view, so they are props of the default view, not ViewModel arguments. The wrapper passes the registered alert, and the animations from `useAnimatedComponents()`. The offer and proof views also take the animations of the accept views they draw.
 - **The group-by-referent setting** changes what the credential lookup returns, so the app builds it into that service. The proof request and the picker must be given the same one.
+- **A credential lookup** gives the request's key for each item on a card, in `attributeKeys` and `predicateKeys`, in the same order as the items. Share isn't offered without them.
 
 No pilot feature changes an app-owned value, so none is reported through a callback. The wrapper writes history from the actions, and starts a tour and marks it seen when its screen has focus ([owner decisions](state-ownership.md#owner-decisions) 3 and 4). The credential choice is the package's (10).
 
@@ -216,18 +217,22 @@ No pilot feature changes an app-owned value, so none is reported through a callb
 type ChooseCredentialRequest = {
   proofId: string
   selectedCredentialId: string
-  alternativeCredentialIds: string[] // stored credential record ids, including the selected one
+  alternativeCredentialIds: string[] // stored credential record ids that can answer an item on the card, and the selected one
 }
 type ChooseCredentialReply = { status: 'chosen'; credentialId: string } | { status: 'cancelled' }
 ```
 
 The app implements `onChooseCredential`, so the app settles the promise. The feature never blocks on it.
 
+A choice is kept for each item: while the chosen credential doesn't match an item, the item is sent as it would be with no choice, and the choice applies again once it matches.
+
+A `presentationExchange` descriptor's items are sent from one credential, and Share isn't offered when no single credential answers them all.
+
 **A question is open from the call until the first of these:** the app replies; the user starts Share, Decline or Cancel; a newer question is asked; the feature ends or is removed. Starting an operation abandons the question and fixes the selection. A failed operation does not reopen it; the user asks again. A reply to a question that is no longer open is ignored: no change, no report, no error. So is a reply that arrives when the request's record exists and is no longer `request-received`, whether the question was asked before or after it moved on. With no record, the reply is kept.
 
 | Case                                                                  | Who settles the promise                                           | Exact outcome                                                                                                                                                      |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Chosen                                                                | The app, with `chosen`                                            | The feature swaps the chosen id in for the ids in `alternativeCredentialIds` and changes nothing else. That credential is the one shared. Nothing is reported.     |
+| Chosen                                                                | The app, with `chosen`                                            | The chosen credential takes over the items on that card that it can answer. A `presentationExchange` descriptor's items only move together. Nothing is reported.   |
 | The user backs out                                                    | The app, with `cancelled`                                         | The selection is unchanged. No error and no report.                                                                                                                |
 | The user starts Share, Decline or Cancel                              | Nobody has to                                                     | Abandoned. The operation uses the selection as it was.                                                                                                             |
 | The wallet locks                                                      | Nobody has to. The app may answer `cancelled` or drop the promise | The app removes its screens and shuts the agent down, so the feature is gone. The selection is lost. Reopening the request reads whatever state Credo has by then. |
@@ -236,7 +241,7 @@ The app implements `onChooseCredential`, so the app settles the promise. The fea
 | The record goes missing                                               | The app                                                           | The question stays open: 1034 doesn't abandon it. A reply is kept, and shows once the record is back in `request-received` and its lookup succeeds.                |
 | The feature is removed                                                | Nobody has to                                                     | Abandoned.                                                                                                                                                         |
 | Asked again while open                                                | The app, for the newer one                                        | The older question is abandoned.                                                                                                                                   |
-| The app rejects, or names an id that isn't an alternative             | Treated as `cancelled`                                            | Logged without credential data. Nothing is reported.                                                                                                               |
+| The app rejects, or names an id that isn't a usable alternative       | Treated as `cancelled`                                            | Logged without credential data. Nothing is reported. Usable means offered, and still able to answer an item that was asked about.                                  |
 
 **Today's wrapper** resolves `chosen` from `onCredChange`. It resolves `cancelled` when its screen regains focus with the question still open. When the record ends elsewhere or is missing, it goes Home, which also removes the picker.
 
@@ -247,7 +252,6 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **[#44](https://github.com/fullboar/bifold-wallet/issues/44):** the wrapper writes no history for a `presentationExchange` share. It writes none on `onCancelled`.
 - **[#56](https://github.com/fullboar/bifold-wallet/issues/56):** the wrapper doesn't log a failed history write.
 - **[#108](https://github.com/fullboar/bifold-wallet/issues/108):** when a send fails after Credo has saved the new state, the views still offer a retry or a decline that can't work.
-- **[#111](https://github.com/fullboar/bifold-wallet/issues/111):** a credential offered as an alternative may not answer everything the replaced one did. Choosing it can leave part of the request unanswered, and Share disappears.
 - **[#115](https://github.com/fullboar/bifold-wallet/issues/115):** the cards on the offer and proof views do their own bundle lookup. A failure there is unhandled and is not reported through `onFailed`.
 - **[#135](https://github.com/fullboar/bifold-wallet/issues/135):** the `Connection` wrapper misses a workflow that started before it opened. The logic takes the flag, so a wallet that passes its own doesn't.
 - **[#180](https://github.com/fullboar/bifold-wallet/issues/180):** when a request ends elsewhere, the wrapper goes Home without stopping its tour.
