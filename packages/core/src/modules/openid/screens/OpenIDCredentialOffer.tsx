@@ -120,6 +120,8 @@ const OpenIDCredentialOffer: React.FC<OpenIDCredentialDetailsProps> = ({ navigat
     if (!agent) {
       return
     }
+    // Also turns Decline off: on iOS an open confirmation can keep the result view from appearing.
+    setButtonsVisible(false)
     try {
       await acceptNewCredential(credential)
       await handleSendNotification(NotificationEventType.CREDENTIAL_ACCEPTED)

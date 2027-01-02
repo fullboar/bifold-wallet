@@ -116,6 +116,8 @@ const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
       if (!agent || !selectedCredentialsSubmission) {
         return
       }
+      // Also turns Decline off: on iOS an open confirmation can keep the result view from appearing.
+      setButtonsVisible(false)
       await shareProof({
         agent,
         requestRecord: credential,

@@ -122,12 +122,16 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
     })
   })
 
-  test('#73: Send runs once while the first is in progress, also after the decline confirmation is opened and cancelled, and again after it fails', async () => {
-    const payload = () => pexPayload({ employment: employeeMatch(), identity: identityMatch() })
-    let failSharing = () => {}
+  const button = (tree: RenderAPI, key: 'AcceptCredentialOffer' | 'DeclineCredentialOffer') =>
+    tree.getByTestId(testIdWithKey(key))
+
+  const payload = () => pexPayload({ employment: employeeMatch(), identity: identityMatch() })
+
+  test('#73: Send shares once, and Send and Decline are off while it does', async () => {
+    let finishSharing = () => {}
     apis.acceptPresentation.mockReturnValueOnce(
-      new Promise<never>((_, reject) => {
-        failSharing = () => reject(new Error('stub'))
+      new Promise((resolve) => {
+        finishSharing = () => resolve({ serverResponse: { status: 200, body: {} } })
       })
     )
     const tree = await renderRequest()
@@ -136,23 +140,41 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
     await press(tree, 'AcceptCredentialOffer')
     await press(tree, 'AcceptCredentialOffer')
     await press(tree, 'DeclineCredentialOffer')
-    await press(tree, 'CancelDeclineButton')
-    await press(tree, 'AcceptCredentialOffer')
 
     await expectNowAndLater(() => {
+      expect(button(tree, 'AcceptCredentialOffer')).toBeDisabled()
+      expect(button(tree, 'DeclineCredentialOffer')).toBeDisabled()
+      expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
       expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]])
       expectNothingElse()
     })
 
-    failSharing()
+    finishSharing()
     await settle()
 
     await expectNowAndLater(() => {
-      expect(raised.errors).toHaveLength(1)
+      expectSent(tree)
       expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]])
+      expectNothingElse()
+    })
+  })
+
+  test('a failed share turns Send and Decline on again, and each works', async () => {
+    apis.acceptPresentation.mockRejectedValueOnce(new Error('stub'))
+    const tree = await renderRequest()
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expect(raised.errors).toHaveLength(1)
+      expect(button(tree, 'AcceptCredentialOffer')).toBeEnabled()
+      expect(button(tree, 'DeclineCredentialOffer')).toBeEnabled()
     })
     expect(raised.errors[0]).toMatchObject({ code: 1027 })
 
+    await press(tree, 'DeclineCredentialOffer')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
+    await press(tree, 'CancelDeclineButton')
     await press(tree, 'AcceptCredentialOffer')
 
     await expectNowAndLater(() => {
