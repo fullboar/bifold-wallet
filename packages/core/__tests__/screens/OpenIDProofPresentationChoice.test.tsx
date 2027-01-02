@@ -259,15 +259,17 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
   })
 
   test('each row on the proof request screen has its own key when its credential changes', async () => {
+    // Its own name, or the card reads the same as the placeholder.
+    nameCard(testW3cCredentialRecord, 'Identity card')
     const tree = await renderRequest(pexRequest())
-    expect(cardNames(tree)).toEqual(['Employee Card', 'Credential'])
+    expect(cardNames(tree)).toEqual(['Employee Card', 'Identity card'])
     await pressDifferentCard(tree)
     // Held, so a row new to this credential has only the placeholder card.
     const mapping = jest.spyOn(mapToCard, 'mapCredentialTypeToCard').mockReturnValue(new Promise(() => {}))
 
     await choose('employment', contractorCard.id, ClaimFormat.SdJwtW3cVc)
 
-    expect(cardNames(tree)).toEqual(['Credential', 'Credential'])
+    expect(cardNames(tree)).toEqual(['Credential', 'Identity card'])
     expect(mapping).toHaveBeenCalled()
     mapping.mockRestore()
   })
