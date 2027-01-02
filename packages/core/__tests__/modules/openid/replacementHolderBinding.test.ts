@@ -1,3 +1,4 @@
+import { Kms } from '@credo-ts/core'
 import { OpenId4VciCredentialFormatProfile } from '@credo-ts/openid4vc'
 import { waitFor } from '@testing-library/react-native'
 import { container, DependencyContainer } from 'tsyringe'
@@ -39,6 +40,12 @@ const publicJwks = {
   },
 }
 
+const keyIdFor = (algorithm: keyof typeof publicJwks) => `${algorithm}-key`
+const boundTo = (algorithm: keyof typeof publicJwks) => ({
+  method: 'jwk',
+  keys: [{ ...publicJwks[algorithm], kid: keyIdFor(algorithm) }],
+})
+
 const hardwareKey = { algorithm: 'ES256', backend: 'secureEnvironment' }
 const softwareKey = { algorithm: 'EdDSA' }
 
@@ -55,12 +62,13 @@ type CredentialRequest = {
 const walletAgent = (issuerAlgorithms: string[] = ['EdDSA', 'ES256']) => {
   const held = [first]
   const createKey = jest.fn(async ({ algorithm }: { algorithm: keyof typeof publicJwks; backend?: string }) => ({
-    keyId: 'key-id',
-    publicJwk: publicJwks[algorithm],
+    keyId: keyIdFor(algorithm),
+    publicJwk: { ...publicJwks[algorithm], kid: keyIdFor(algorithm) },
   }))
+  const bindings: unknown[] = []
   // As Credo does: what the wallet allows, narrowed to what the issuer offers, in the wallet's order.
   const requestCredentials = jest.fn(async (request: CredentialRequest) => {
-    await request.credentialBindingResolver({
+    const binding = (await request.credentialBindingResolver({
       credentialFormat: OpenId4VciCredentialFormatProfile.SdJwtDc,
       supportsJwk: true,
       supportsAllDidMethods: false,
@@ -71,7 +79,8 @@ const walletAgent = (issuerAlgorithms: string[] = ['EdDSA', 'ES256']) => {
           ),
         },
       },
-    })
+    })) as { method: string; keys: Kms.PublicJwk[] }
+    bindings.push({ method: binding.method, keys: binding.keys.map((key) => key.toJson()) })
     return { credentials: [{ record: credential(replacementId(held[held.length - 1].id)) }] }
   })
   const none = { getAll: async () => [] }
@@ -87,6 +96,7 @@ const walletAgent = (issuerAlgorithms: string[] = ['EdDSA', 'ES256']) => {
     openid4vc: { holder: { requestCredentials } },
     hold: (next: ReturnType<typeof credential>) => held.push(next),
     createKey,
+    bindings,
     allowedAlgorithms: () =>
       requestCredentials.mock.calls.map(([request]) => request.allowedProofOfPossessionSignatureAlgorithms),
   }
@@ -138,6 +148,7 @@ describe('the hardware-backed key setting for a replacement OpenID credential', 
 
     expect(agent.allowedAlgorithms()).toEqual([['ES256']])
     expect(agent.createKey.mock.calls).toEqual([[hardwareKey]])
+    expect(agent.bindings).toEqual([boundTo('ES256')])
     expect(queuedReplacements()).toEqual({ first: replacementId('first') })
   })
 
@@ -151,6 +162,7 @@ describe('the hardware-backed key setting for a replacement OpenID credential', 
 
     expect(agent.allowedAlgorithms()).toEqual([['EdDSA', 'ES256']])
     expect(agent.createKey.mock.calls).toEqual([[softwareKey]])
+    expect(agent.bindings).toEqual([boundTo('EdDSA')])
     expect(queuedReplacements()).toEqual({ first: replacementId('first') })
   })
 
