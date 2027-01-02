@@ -216,8 +216,9 @@ const OpenIDCredentialOffer: React.FC<OpenIDCredentialDetailsProps> = ({ navigat
       <CommonRemoveModal
         usage={ModalUsage.CredentialOfferDecline}
         visible={isRemoveModalDisplayed}
-        onSubmit={handleDeclineTouched}
-        onCancel={toggleDeclineModalVisible}
+        // iOS keeps a closing modal's buttons pressable, so a late press must find nothing to call.
+        onSubmit={isRemoveModalDisplayed ? handleDeclineTouched : undefined}
+        onCancel={isRemoveModalDisplayed ? toggleDeclineModalVisible : undefined}
         extraDetails={display.issuer.name}
       />
     </ScreenLayout>

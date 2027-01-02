@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
+import { ScrollView } from 'react-native'
 import { AuthContext } from '../../src/contexts/auth'
 import { StoreProvider, defaultState } from '../../src/contexts/store'
 import Terms from '../../src/screens/Terms'
@@ -26,6 +27,23 @@ describe('Terms Screen', () => {
       </StoreProvider>
     )
     expect(tree).toMatchSnapshot()
+  })
+
+  test('ticking "I agree" keeps the page as it was and enables Continue', () => {
+    const tree = render(
+      <BasicAppContext>
+        <Terms />
+      </BasicAppContext>
+    )
+    const scrollView = tree.UNSAFE_getByType(ScrollView)
+    const continueButton = tree.getByTestId(testIdWithKey('Continue'))
+    expect(continueButton).toBeDisabled()
+
+    fireEvent.press(tree.getByTestId(testIdWithKey('IAgree')))
+
+    expect(tree.UNSAFE_getByType(ScrollView)).toBe(scrollView)
+    expect(tree.getByTestId(testIdWithKey('Continue'))).toBe(continueButton)
+    expect(continueButton).toBeEnabled()
   })
 
   test('Button enabled by checkbox being checked', async () => {

@@ -12,11 +12,11 @@ import { routeNavigation } from '../helpers/routeNavigation'
 import {
   collectErrors,
   expectNowAndLater,
+  expectSent,
   navigationDoubles,
   press,
   settle,
   shown,
-  waitForLateCalls,
 } from '../helpers/screen'
 import { contractorCard, employeeCard } from './fixtures/openid-credentials'
 import {
@@ -122,25 +122,66 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
     })
   })
 
-  test('#73: Send runs a second time after the decline confirmation is opened and cancelled while the first is in progress', async () => {
+  test('#73: Send runs once while the first is in progress, also after the decline confirmation is opened and cancelled, and again after it fails', async () => {
     const payload = () => pexPayload({ employment: employeeMatch(), identity: identityMatch() })
-    apis.acceptPresentation.mockReturnValueOnce(new Promise(() => {}))
+    let failSharing = () => {}
+    apis.acceptPresentation.mockReturnValueOnce(
+      new Promise<never>((_, reject) => {
+        failSharing = () => reject(new Error('stub'))
+      })
+    )
     const tree = await renderRequest()
 
     expect(apis.acceptPresentation).not.toHaveBeenCalled()
     await press(tree, 'AcceptCredentialOffer')
     await press(tree, 'AcceptCredentialOffer')
-    await waitForLateCalls()
-    expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]])
-
     await press(tree, 'DeclineCredentialOffer')
     await press(tree, 'CancelDeclineButton')
-    await expectNowAndLater(() => expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]]))
     await press(tree, 'AcceptCredentialOffer')
 
     await expectNowAndLater(() => {
+      expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]])
+      expectNothingElse()
+    })
+
+    failSharing()
+    await settle()
+
+    await expectNowAndLater(() => {
+      expect(raised.errors).toHaveLength(1)
+      expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]])
+    })
+    expect(raised.errors[0]).toMatchObject({ code: 1027 })
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expectSent(tree)
       expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()], [payload()]])
     })
-    expectNothingElse()
+    expect(raised.errors).toHaveLength(1)
+    moves.expectNoOtherMoves()
+    hook.expectWentNowhere()
+  })
+
+  test('after Cancel, Decline asks again and Send sends once', async () => {
+    const tree = await renderRequest()
+    await press(tree, 'DeclineCredentialOffer')
+    await press(tree, 'CancelDeclineButton')
+
+    await press(tree, 'DeclineCredentialOffer')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
+    await press(tree, 'CancelDeclineButton')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expectSent(tree)
+      expect(apis.acceptPresentation.mock.calls).toStrictEqual([
+        [pexPayload({ employment: employeeMatch(), identity: identityMatch() })],
+      ])
+      expectNothingElse()
+    })
   })
 })
