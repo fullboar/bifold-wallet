@@ -98,7 +98,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.ariesbifold"
+        applicationId "com.ariesbifold.trial"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
