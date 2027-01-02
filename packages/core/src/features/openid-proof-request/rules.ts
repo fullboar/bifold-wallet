@@ -11,7 +11,7 @@ export const getOpenIDEntryCredentials = (submission: FormattedSubmission): Open
     return acc
   }, {})
 
-// There is no selection until a record has been found, and so no Send button.
+// Without a selection the screen offers no Send button.
 export const getOpenIDSelection = ({
   request,
   entryCredentials,

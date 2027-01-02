@@ -47,7 +47,6 @@ describe('OpenIDProofPresentation: the selection over time', () => {
     await settle()
   }
 
-  // Opens the picker and returns the callback it was handed.
   const openPicker = async (tree: RenderAPI) => {
     fireEvent.press(tree.getByText('ProofRequest.UseDifferentCard'))
     await settle()
