@@ -108,7 +108,7 @@ describe('OpenIDCredentialOffer Screen', () => {
   })
 
   test('a failed store reports error 1024, and Accept then works again', async () => {
-    apis.store.mockRejectedValueOnce(new Error('store failed'))
+    apis.store.mockRejectedValueOnce(new Error('marker-text'))
     const tree = await renderOffer()
 
     await press(tree, 'AcceptCredentialOffer')
@@ -122,8 +122,9 @@ describe('OpenIDCredentialOffer Screen', () => {
       code: 1024,
       title: 'Error.Title1024',
       description: 'Error.Message1024',
-      message: 'store failed',
+      message: 'Error',
     })
+    expect(JSON.stringify(raised.errors[0], Object.getOwnPropertyNames(raised.errors[0]))).not.toContain('marker-text')
     doubles.expectWentNowhere()
 
     await press(tree, 'AcceptCredentialOffer')

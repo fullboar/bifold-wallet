@@ -33,6 +33,10 @@ const deferred = <T = void>() => {
 
 const settle = () => act(async () => {})
 
+class Anonymous extends Error {}
+// The test transform names every class, so the name is taken away by hand.
+Object.defineProperty(Anonymous, 'name', { value: '' })
+
 const fakeServices = () => ({
   saveCredential: jest.fn<Promise<void>, [unknown]>().mockResolvedValue(undefined),
   declineCredential: jest.fn<Promise<void>, [unknown]>().mockResolvedValue(undefined),
@@ -170,8 +174,13 @@ describe('useOpenIDCredentialOfferViewModel', () => {
       expect(onFailed).not.toHaveBeenCalled()
     })
 
-    test('reports a rejected save as 1024, and then works again', async () => {
-      services.saveCredential.mockRejectedValueOnce(new Error('store failed'))
+    test.each([
+      ['an Error subclass', new TypeError('marker-text'), 'TypeError'],
+      ['a string', 'marker-text', 'string'],
+      ['an error of an anonymous class', new Anonymous('marker-text'), 'Error'],
+      ['a BifoldError', new BifoldError('marker-text', 'marker-text', 'marker-text', 9999), 'BifoldError'],
+    ])('reports a save that rejects with %s as 1024, and then works again', async (_, thrown, message) => {
+      services.saveCredential.mockRejectedValueOnce(thrown)
       const hook = await render()
 
       await accept(hook)
@@ -183,9 +192,11 @@ describe('useOpenIDCredentialOfferViewModel', () => {
           code: 1024,
           title: 'Error.Title1024',
           description: 'Error.Message1024',
-          message: 'store failed',
+          message,
         },
       })
+      const [[{ error }]] = onFailed.mock.calls
+      expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain('marker-text')
       expect(onAccepted).not.toHaveBeenCalled()
       expect(hook.result.current.isAcceptViewVisible).toBe(false)
       expectEnabled(hook, true, true)
@@ -450,9 +461,6 @@ describe('useOpenIDCredentialOfferViewModel', () => {
     })
 
     test('still gives a technical message for an error of an anonymous class', async () => {
-      class Anonymous extends Error {}
-      // The test transform names every class, so the name is taken away by hand.
-      Object.defineProperty(Anonymous, 'name', { value: '' })
       services.resolveBundle.mockRejectedValueOnce(new Anonymous('private detail'))
 
       await render()

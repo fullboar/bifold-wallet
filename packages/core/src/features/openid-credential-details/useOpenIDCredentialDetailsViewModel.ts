@@ -176,7 +176,12 @@ const useRemoveCredential = (
     } catch (thrown) {
       // Before `onFailed`, so a handler that throws can't leave Remove off.
       isRemovalStarted.current = false
-      const error = toBifoldError(thrown, t('Error.Title1032'), t('Error.Message1032'), 1032)
+      const error = toBifoldError(
+        thrown instanceof BifoldError ? thrown : errorName(thrown) || 'Error',
+        t('Error.Title1032'),
+        t('Error.Message1032'),
+        1032
+      )
       onFailed({ operation: 'remove', error })
       return
     }
