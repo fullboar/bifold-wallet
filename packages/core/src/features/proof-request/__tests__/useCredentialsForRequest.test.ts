@@ -35,7 +35,13 @@ const twoGroups = (): CredentialDataForProof => {
     altCredentials: ['coat-new', 'coat-old'],
     credExchangeRecord: walletCredential(credId),
   })
-  return { ...data, groupedProof: [paintNew, paintOld, coat('coat-new'), coat('coat-old'), library] }
+  const { attributes, predicates } = data.retrievedCredentials!
+  const coatMatches = ['coat-new', 'coat-old'].map((credentialId) => ({ ...attributes.colour[0], credentialId }))
+  return {
+    ...data,
+    groupedProof: [paintNew, paintOld, coat('coat-new'), coat('coat-old'), library],
+    retrievedCredentials: { attributes: { ...attributes, coat: coatMatches }, predicates },
+  }
 }
 
 describe('useCredentialsForRequest', () => {
@@ -82,6 +88,15 @@ describe('useCredentialsForRequest', () => {
     hook.rerender({})
     await settle()
   }
+
+  // A new `t` starts another run on the same lookup.
+  const newTranslation = async (hook: Hook) => {
+    const translations = jest.requireActual('react-i18next')
+    jest.spyOn(translations, 'useTranslation').mockReturnValue({ t: (key: string) => key })
+    await rerender(hook)
+  }
+
+  afterEach(() => jest.restoreAllMocks())
 
   const newWallet = async (hook: Hook) => {
     wallet = { records: [...wallet.records] }
@@ -294,8 +309,7 @@ describe('useCredentialsForRequest', () => {
     proof = proofRecord()
     await rerender(hook)
 
-    // A choice starts another run on the same lookup.
-    await choose(hook, 'paint-new', async () => chosen('paint-old'))
+    await newTranslation(hook)
 
     expect(getCredentialsForRequest).toHaveBeenCalledTimes(2)
     expect(hook.result.current.isLoading).toBe(false)
@@ -519,7 +533,7 @@ describe('useCredentialsForRequest', () => {
       const older = deferred<CredentialDataForProof>()
       getCredentialsForRequest.mockReturnValueOnce(older.promise)
       await newWallet(hook)
-      await choose(hook, 'paint-new', async () => chosen('paint-old'))
+      await newTranslation(hook)
       await newWallet(hook)
       expect(getCredentialsForRequest).toHaveBeenCalledTimes(3)
 
@@ -565,16 +579,9 @@ describe('useCredentialsForRequest', () => {
 
   // With a service that stays the same. The wrapper's service changes with `t`, so there a new `t` is a new lookup.
   describe('several loads on the newest lookup', () => {
-    const translations = jest.requireActual('react-i18next')
-
-    afterEach(() => jest.restoreAllMocks())
-
-    const startAnotherRun: Record<string, (hook: Hook) => Promise<void>> = {
+    const whileItRuns: Record<string, (hook: Hook) => Promise<void>> = {
       'a choice': (hook) => choose(hook, 'paint-new', async () => chosen('paint-old')),
-      'a new t': async (hook) => {
-        jest.spyOn(translations, 'useTranslation').mockReturnValue({ t: (key: string) => key })
-        await rerender(hook)
-      },
+      'a new t': newTranslation,
     }
 
     test('a choice that arrives while a load is running is kept when the lookup answers', async () => {
@@ -602,7 +609,7 @@ describe('useCredentialsForRequest', () => {
         getCredentialsForRequest.mockReturnValueOnce(lookup.promise)
         await newWallet(hook)
 
-        await startAnotherRun[change](hook)
+        await whileItRuns[change](hook)
         await finish(() => lookup.reject(new Error('private-marker')))
 
         expect(onFailed).toHaveBeenCalledTimes(1)

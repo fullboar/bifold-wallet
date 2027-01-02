@@ -643,11 +643,13 @@ export const processProofAttributes = async (
         credentialRecords ?? [],
         agent
       )
+      const missingKeys = (missingAttributes.attributes ?? []).map(() => key)
       const missingCredGroupKey = groupByReferent ? key : missingAttributes.credName
       if (!processedAttributes[missingCredGroupKey]) {
-        processedAttributes[missingCredGroupKey] = missingAttributes
+        processedAttributes[missingCredGroupKey] = { ...missingAttributes, attributeKeys: missingKeys }
       } else {
         processedAttributes[missingCredGroupKey].attributes?.push(...(missingAttributes.attributes ?? []))
+        processedAttributes[missingCredGroupKey].attributeKeys?.push(...missingKeys)
       }
     }
     //iterate over all credentials that satisfy the proof
@@ -678,10 +680,12 @@ export const processProofAttributes = async (
             credDefId: credential?.credentialInfo?.credentialDefinitionId ?? proofCredDefId,
             credName,
             attributes: [],
+            attributeKeys: [],
           }
         }
 
         const attributeValue = credential ? credential.credentialInfo.attributes[attributeName] : null
+        processedAttributes[credential.credentialId].attributeKeys?.push(key)
         processedAttributes[credential.credentialId].attributes?.push(
           new Attribute({
             restrictions,
@@ -776,11 +780,13 @@ export const processProofPredicates = async (
 
     if (credentialList.length <= 0) {
       const missingPredicates = await addMissingDisplayPredicates(requestedProofPredicates[key], agent)
+      const missingKeys = (missingPredicates.predicates ?? []).map(() => key)
       const missingCredGroupKey = groupByReferent ? key : missingPredicates.credName
       if (!processedPredicates[missingCredGroupKey]) {
-        processedPredicates[missingCredGroupKey] = missingPredicates
+        processedPredicates[missingCredGroupKey] = { ...missingPredicates, predicateKeys: missingKeys }
       } else {
         processedPredicates[missingCredGroupKey].predicates?.push(...(missingPredicates.predicates ?? []))
+        processedPredicates[missingCredGroupKey].predicateKeys?.push(...missingKeys)
       }
     }
 
@@ -814,9 +820,11 @@ export const processProofPredicates = async (
           credDefId: credentialDefinitionId ?? proofCredDefId,
           credName: credName,
           predicates: [],
+          predicateKeys: [],
         }
       }
 
+      processedPredicates[credential.credentialId].predicateKeys?.push(key)
       processedPredicates[credential.credentialId].predicates?.push(
         new Predicate({
           restrictions,

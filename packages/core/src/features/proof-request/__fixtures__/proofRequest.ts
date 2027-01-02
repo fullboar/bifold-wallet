@@ -11,7 +11,8 @@ import {
   DidCommProofState,
 } from '@credo-ts/didcomm'
 
-import { CredentialDataForProof, ProofCredentialItems } from '../../../types/proof-items'
+import { ProofCredentialItems } from '../../../types/proof-items'
+import type { KeyedCredentialData } from '../useProofRequestViewModel'
 
 export const proofRecord = (
   state: DidCommProofState = DidCommProofState.RequestReceived,
@@ -71,19 +72,21 @@ const paintItem = ({ credId, colour }: { credId: string; colour: string }) =>
   heldItem(credId, {
     altCredentials: ['paint-new', 'paint-old'],
     attributes: [{ name: 'colour', value: colour, credentialId: credId } as any],
+    attributeKeys: ['colour'],
   })
 
 /**
  * A request for a colour, which two paint credentials answer, and for a shelf number of 3 or more, which the library
  * credential answers.
  */
-export const requestData = (overrides: Partial<CredentialDataForProof> = {}): CredentialDataForProof =>
+export const requestData = (overrides: Partial<KeyedCredentialData> = {}): KeyedCredentialData =>
   ({
     groupedProof: [
       paintItem({ credId: 'paint-new', colour: 'green' }),
       paintItem({ credId: 'paint-old', colour: 'blue' }),
       heldItem('library', {
         predicates: [{ name: 'shelf', pType: '>=', pValue: 3, credentialId: 'library' } as any],
+        predicateKeys: ['shelf'],
       }),
     ],
     retrievedCredentials: {
@@ -94,7 +97,7 @@ export const requestData = (overrides: Partial<CredentialDataForProof> = {}): Cr
     },
     fullCredentials: [walletCredential('paint-new'), walletCredential('paint-old'), walletCredential('library')],
     ...overrides,
-  }) as CredentialDataForProof
+  }) as KeyedCredentialData
 
 export const deferred = <Value = void>() => {
   let resolve!: (value: Value) => void
