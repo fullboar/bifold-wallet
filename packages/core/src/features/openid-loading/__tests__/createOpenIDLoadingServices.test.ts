@@ -1,4 +1,5 @@
 import { refreshCredentialMetadataKey } from '../../../modules/openid/metadata'
+import * as offerResolve from '../../../modules/openid/offerResolve'
 import { MockLogger } from '../../../testing/MockLogger'
 import { BifoldAgent } from '../../../utils/agent'
 import { createOpenIDLoadingServices } from '../createOpenIDLoadingServices'
@@ -99,6 +100,19 @@ describe('createOpenIDLoadingServices', () => {
     const error = new Error('refused')
     step().mockRejectedValue(error)
     await expect(services().openOffer(OFFER)).rejects.toBe(error)
+  })
+
+  test('an offer that names no credential configuration is rejected', async () => {
+    // Stands in for the later step, which would reject such an offer too.
+    const receive = jest.spyOn(offerResolve, 'receiveCredentialFromOpenId4VciOffer').mockResolvedValue(record as never)
+    holder.resolveCredentialOffer.mockResolvedValue({
+      ...resolvedOffer,
+      credentialOfferPayload: { credential_configuration_ids: [] },
+      offeredCredentialConfigurations: {},
+    })
+
+    await expect(services().openOffer(OFFER)).rejects.toBeInstanceOf(Error)
+    receive.mockRestore()
   })
 
   test('openPresentationRequest gives the request', async () => {
