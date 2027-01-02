@@ -204,7 +204,7 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Fact or conclusion:** conclusion, the stored result of a check.
 - **Read by (pilot):** the credential card on `CredentialOffer`, `ProofRequest` and `ProofChangeCredential`, through `useCredentialErrorsFromRegistry`. That hook also reads refresh metadata, but only for W3C, SD-JWT and mdoc records, and these screens pass DIDComm exchange records. `Connection` reads the registry indirectly: its default notification hook ([entry 6](#6-the-notification-list)) subscribes to it. `CredentialOfferAccept` and `ProofRequestAccept` read `confirmationOnly`.
 - **Written by (pilot):** none.
-- **Read and written elsewhere:** written by the module's refresh and replacement code and by `OpenIDCredentialDetails`. Read by the module's notification hooks and `OpenIDCredentialCard`, and by the credential card on other screens. `OpenIDCredentialOffer` and `OpenIDProofPresentation` also render the accept screens, with `confirmationOnly`.
+- **Read and written elsewhere:** written by the module's refresh and replacement code and by `OpenIDCredentialDetails`. Read by the module's notification hooks and `OpenIDCredentialCard`, and by the credential card on other screens. The OpenID offer view draws the accept view as a confirmation, without an id. `OpenIDProofPresentation` also renders the sending screen, with `confirmationOnly`.
 - **Owner and reason:** the package's OpenID module, which is the only writer of the registry. No change in the pilot.
 - **A reworked screen receives:** the accept screens keep taking `confirmationOnly`.
 - **A reworked screen reports:** nothing.
