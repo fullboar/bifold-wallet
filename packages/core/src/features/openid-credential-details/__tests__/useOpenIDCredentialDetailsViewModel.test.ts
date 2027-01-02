@@ -623,7 +623,8 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
   test('logs fields that can’t be built by their error’s class, once, and reports nothing', async () => {
     mockUnbuildable = true
 
-    const hook = await renderSettled()
+    const hook = renderViewModel({ wrapper: React.StrictMode })
+    await settle()
     hook.rerender(rebuiltArgs())
     await settle()
 
@@ -633,6 +634,17 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
     expect(onFailed).not.toHaveBeenCalled()
     expect(hook.result.current.credentialDisplay?.display.name).toBe('Employee Card')
     expect(hook.result.current.fields).toEqual([])
+  })
+
+  test('logs again when the next language fails with the same class of error', async () => {
+    mockUnbuildable = true
+    const hook = await renderSettled()
+
+    mockLanguage = 'fr'
+    hook.rerender(args())
+    await settle()
+
+    expect(logger.warn).toHaveBeenCalledTimes(2)
   })
 
   test('follows a language change without reading again', async () => {

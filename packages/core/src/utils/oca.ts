@@ -1,10 +1,6 @@
 import { DidCommCredentialExchangeRecord } from '@credo-ts/didcomm'
 import { AnonCredsProofRequestTemplatePayloadData, CredentialSharedProofData } from '@bifold/verifier'
-import {
-  Attribute,
-  Field,
-  Predicate,
-} from '@bifold/oca/build/legacy'
+import { Attribute, Field, Predicate } from '@bifold/oca/build/legacy'
 import { W3cCredentialDisplay } from '../modules/openid/types'
 import { findLocalizedDisplay } from './localizedDisplay'
 
