@@ -13,8 +13,8 @@ type Failure<Operation extends string> = { error: BifoldError; operation: Operat
 
 The package root exports `Failure` as `FeatureFailure`, and the default views as `ConnectionView`, `CredentialOfferView`, `CredentialOfferAcceptView`, `ProofRequestView`, `ProofRequestAcceptView` and `CredentialPickerView`. It also exports `CredentialErrors`, the values in a card's `errors`.
 
-- **An outcome action fires once, when its call has resolved**, not when the button is pressed. These are the offer's `onAccepted` and `onDeclined`, the proof request's `onShared`, `onDeclined` and `onCancelled`, and OpenID credential details' `onRemoved`. An outcome with no call to wait for, such as declining an OpenID proof request, fires when the user confirms it. The tables say when every other action fires, and which can repeat.
-- **Each table says what is final, in its feature's own terms.** For DIDComm that is a completed send. For an OpenID offer it is a credential saved in the wallet, for an OpenID share the verifier's answer, and for a removal the deletion.
+- **An outcome action fires once, when its call has resolved**, not when the button is pressed. These are the offer's `onAccepted` and `onDeclined`, the proof request's `onShared`, `onDeclined` and `onCancelled`, and OpenID credential details' `onRemoved`. An outcome with no call to wait for, such as declining or dismissing an OpenID proof request, fires at once when the user does it. The tables say when every other action fires, and which can repeat.
+- **Each table says what is final, in its feature's own terms.** For accepting a DIDComm offer or sharing a DIDComm proof, that is a completed send. For an OpenID offer it is a credential saved in the wallet, for an OpenID share the verifier's answer, and for a removal the deletion.
 - **The feature reports a failure through `onFailed` and shows nothing itself** ([`error-handling.md`](error-handling.md)). Today's wrapper emits `ERROR_ADDED` with the same error. The OpenID loading wrapper shows it full screen instead.
 - **A failed problem report, connection deletion or history write never reverses an outcome and never reaches `onFailed`.** The feature logs the first two, without record contents. The wrapper logs a failed history write.
 - **When the app removes a feature** ([`navigation.md`](navigation.md#rules), rule 10):
@@ -31,7 +31,7 @@ These apply only to a feature that reads a saved exchange record by id: the DIDC
 
 - **The resolved call is the only signal that a message was sent.** It means Credo's send call completed, not that the other side received the message, which may only be queued for pickup. A rejected call doesn't prove that nothing arrived. Credo saves the record's new state before it sends. A view that follows the record can move on, and `onDone` can fire, before `onAccepted` or `onShared`, or before `onFailed`.
 - **A failed operation can be tried again only while the record is still `offer-received` or `request-received`.** Once the record has moved on, Credo rejects another accept and a decline. The app can read the record to tell which case it is in.
-- **Loading is not missing.** `onFailed` for `load` waits until the record lists have loaded. The app shows a feature only once its agent is ready.
+- **Loading is not missing.** `onFailed` for `load` waits until the record lists have loaded. The app shows a feature only once its agent is ready, the connection feature included.
 
 ## Connection
 
@@ -203,13 +203,13 @@ The picker has no cancel control. Backing out is navigation, so the app answers 
 
 ## OpenID features
 
-_Agreed in [#237](https://github.com/fullboar/bifold-wallet/issues/237) and not built yet. Each rework checks its section against the code. Type names are working names until the exports are agreed._
+_Not built yet. Each rework checks its section against the code. Type names are working names until the exports are agreed._
 
-These replace `OpenIDConnection`, `OpenIDCredentialOffer`, `OpenIDProofPresentation`, `OpenIDProofCredentialSelect` and `OpenIDCredentialDetails`. "Old-screen wrapper" is what each screen does today, which its rework keeps. A cell that starts with "New" is a change, and names the issue that makes it.
+These replace `OpenIDConnection`, `OpenIDCredentialOffer`, `OpenIDProofPresentation`, `OpenIDProofCredentialSelect` and `OpenIDCredentialDetails`. "Old-screen wrapper" is what each screen does today, which its rework keeps. Text that starts with "New in" is a change, and names the issue that makes it.
 
 - **Shared with the DIDComm features:** the action names, with the same meanings; `Failure`, with the operations `load`, `accept` and `share`, and a new `remove`; the [common rules](#common-rules), less those for [saved exchange records](#saved-exchange-records); the [rules for any question](#a-question-with-no-answer); and the two accept views.
 - **Separate:** each feature's actions, result and question types, its services, its ViewModel and its view. No DIDComm type changes.
-- **Not used:** `onConnected`, `onTimedOut`, `onLeft`, `onEndedElsewhere`, and `onFailed` for `decline` and `cancel`.
+- **Not used:** `onConnected`, `onTimedOut`, `onLeft`, `onEndedElsewhere`, `onViewJson`, and `onFailed` for `decline` and `cancel`.
 - **Objects as arguments.** A feature takes an id when the thing is saved, and the object when it isn't. An OpenID offer and an OpenID presentation request exist only in memory, so loading reports the object, and the offer and the proof request take it. One mounting still handles one object. The default view keys its content by the object's own id when it has one, as an offered credential does. A presentation request has none, so the view gives each request object a number the first time it sees it. The number is held against the object, not on it, so the same object always has the same key. A new object is a new screen, even when it comes from the same link, so pass the same object for as long as it is the same offer or request.
 - **Removing the offer or the proof request drops the object.** There is no saved offer or request to come back to. Only a replacement credential can be opened again, from its notification.
 - **A display failure** is `onFailed` for `load` on the offer, the proof request and the picker. It is reported once, and again only after preparing has worked in between. It is not reported while an accept or a share is running.
@@ -231,7 +231,7 @@ type OpenIDLoadingActions = {
 | `onProofRequestReady` | The presentation request link has been opened, and the request matched against the wallet's credentials.         | No credential has been shared. The feature is finished.                                                                          | `navigation.replace` to `OpenIDProofPresentation` with the request.  |
 | `onFailed`, `load`    | The link couldn't be opened (1043 for both kinds of link). This includes an offer that needs a transaction code. | Final for this mounting: the feature doesn't try again.                                                                          | Shows the error full screen. Its button goes Home.                   |
 
-**Order.** One mounting loads one link, once. While it stays mounted, exactly one of the three fires. To load a link again, mount the feature again. After the app removes the feature, nothing is reported: a load still running is not stopped, and its result is dropped.
+**Order.** One mounting loads one link, once, and the default view is keyed by the link. While it stays mounted, one of the three fires when the load ends, and nothing follows. A link that never answers reports nothing. To load a link again, mount the feature again. After the app removes the feature, nothing is reported: a load still running is not stopped, and its result is dropped.
 
 There is no `onCancelled` and no `onTimedOut`. The loading view has no Cancel and no time limit, and the wrapper swallows the Android back button. A wallet with its own screen stops waiting by removing the feature. The wrapper waits for its agent before it starts the load.
 
@@ -310,12 +310,12 @@ type OpenIDCredentialPickerActions = {
 }
 ```
 
-| Action             | Fires when                                           | What is final                                                                                                          | Old-screen wrapper                                                                                        |
-| ------------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `onChosen`         | The user tapped a credential. It fires for each tap. | Nothing is saved. The choice is the proof request's until it is shared. It takes the first reply and ignores the rest. | Calls the route's `onCredChange` with the entry, the id and its claim format, then `navigation.goBack()`. |
-| `onFailed`, `load` | The alternatives couldn't be read (1043).            | Nothing changed, and the question stays open.                                                                          | New in #243: emits the error. Today nothing is shown.                                                     |
+| Action             | Fires when                                           | What is final                                                                                                          | Old-screen wrapper                                                                                                                             |
+| ------------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `onChosen`         | The user tapped a credential. It fires for each tap. | Nothing is saved. The choice is the proof request's until it is shared. It takes the first reply and ignores the rest. | Calls the route's `onCredChange` with the entry, the id and its claim format, then `navigation.goBack()`. New in #243: for the first tap only. |
+| `onFailed`, `load` | The alternatives couldn't be read (1043).            | Nothing changed, and the question stays open.                                                                          | New in #243: emits the error. Today nothing is shown.                                                                                          |
 
-The picker has no cancel control. Backing out is navigation, so the app answers `cancelled`. Its view is keyed by the entry and its alternatives, which are all its content depends on.
+The picker has no cancel control. Backing out is navigation, so the app answers `cancelled`. Its view is keyed by the entry and its alternatives.
 
 ### OpenID credential details
 
@@ -342,7 +342,7 @@ Today there are two hooks. `useOpenIdReplacementNavigation` takes a replacement'
 
 ### OpenID arguments
 
-Services are plain functions the app builds from its agent. Their signatures and builders are settled in each rework. No OpenID feature reads a module-level object, or the container for anything but the logger. The confirmation views' other required arguments are settled in #240 and #242.
+Services are plain functions the app builds from its agent. Their signatures and builders are settled in each rework. No OpenID ViewModel reads a module-level object, or the container for anything but the logger. The confirmation views' other required arguments are settled in #240 and #242.
 
 | Feature            | Takes                                                                                                                            | Services                                                                                                                          | Supplied by the app  | Stays with the wrapper or app                                                                                                                        |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -476,7 +476,7 @@ Each line is what the wrapper or view still does that differs from the tables.
 ## Checklist
 
 - [ ] Every way out of the feature is an action in this file, or the app removing it.
-- [ ] Each outcome action fires once, after its call has resolved, or when the user confirms if there is no call, and its "what is final" cell is true of the code.
+- [ ] Each outcome action fires once, after its call has resolved, or at once if there is no call, and its "what is final" cell is true of the code.
 - [ ] A failure is reported through `onFailed` with its operation, and shown once.
 - [ ] Nothing the app owns is read or written except through an argument or a callback.
 - [ ] A question can be answered "cancelled", and a reply after it has closed changes nothing.
