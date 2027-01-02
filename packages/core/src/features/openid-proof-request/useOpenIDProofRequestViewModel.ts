@@ -284,7 +284,10 @@ const useLoadFailureReport = (
   }, [workedLookup])
 
   useEffect(() => {
-    if (!failure || isSettled.current || isConfirmationOpen || isAnswered(operation.current)) {
+    if (!failure || isSettled.current) {
+      return
+    }
+    if (isConfirmationOpen || isAnswered(operation.current)) {
       return
     }
 
