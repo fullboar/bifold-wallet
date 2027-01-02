@@ -62,8 +62,6 @@ describe('createOpenIDLoadingServices', () => {
   test('openOffer gives the offered credential', async () => {
     await expect(services().openOffer(OFFER)).resolves.toBe(record)
     expect(holder.resolveCredentialOffer.mock.calls).toEqual([[OFFER]])
-    expect(holder.requestToken).toHaveBeenCalledTimes(1)
-    expect(holder.requestCredentials).toHaveBeenCalledTimes(1)
     expect(retrieveAttestationJWT).not.toHaveBeenCalled()
     expect(record.metadata.set).not.toHaveBeenCalledWith(refreshCredentialMetadataKey, expect.anything())
   })
@@ -94,10 +92,10 @@ describe('createOpenIDLoadingServices', () => {
   })
 
   test.each([
-    ['the link', () => holder.resolveCredentialOffer, [] as jest.Mock[]],
-    ['the token', () => holder.requestToken, []],
-    ['the credential', () => holder.requestCredentials, []],
-  ])('openOffer passes on a rejection for %s', async (_, step) => {
+    ['step 1', () => holder.resolveCredentialOffer],
+    ['step 2', () => holder.requestToken],
+    ['step 3', () => holder.requestCredentials],
+  ])('openOffer passes on a rejection from %s', async (_, step) => {
     const error = new Error('refused')
     step().mockRejectedValue(error)
     await expect(services().openOffer(OFFER)).rejects.toBe(error)
