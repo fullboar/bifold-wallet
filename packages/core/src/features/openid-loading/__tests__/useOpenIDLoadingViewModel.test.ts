@@ -117,6 +117,29 @@ describe('useOpenIDLoadingViewModel', () => {
     expect(open()).toHaveBeenCalledTimes(1)
   })
 
+  test('an error thrown by a callback is not reported as a failed load', async () => {
+    const thrown = new Error('app')
+    onOfferReady.mockImplementation(() => {
+      throw thrown
+    })
+    // Nothing awaits the load, so the test takes its rejection as the load is started.
+    const rejections: unknown[] = []
+    const RealPromise = global.Promise
+    global.Promise = new Proxy(RealPromise, {
+      construct: (_, [executor]) => {
+        const promise = new RealPromise(executor)
+        promise.catch((error) => rejections.push(error))
+        return promise
+      },
+    })
+    const mounted = mount(offerArgs())
+    global.Promise = RealPromise
+    await mounted
+
+    expect(onFailed).not.toHaveBeenCalled()
+    expect(rejections).toEqual([thrown])
+  })
+
   test('a service that throws before it returns a promise is a failed load', async () => {
     openOffer.mockImplementation(() => {
       throw new Error('sync')
