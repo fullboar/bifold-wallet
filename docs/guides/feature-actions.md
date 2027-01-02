@@ -333,13 +333,13 @@ type OpenIDCredentialDetailsServices = {
 }
 ```
 
-| Action               | Fires when                                                                                             | What is final                                                                                                           | Old-screen wrapper                        |
-| -------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `onRemoved`          | The user confirmed Remove, and the removal has resolved.                                               | The credential is deleted from the wallet, and its refresh notifications are cleared. Final.                            | `navigation.pop()`.                       |
-| `onFailed`, `load`   | The credential wasn't found (1035 today), or couldn't be prepared for display (1034 today). Once each. | Nothing changed. Without a credential the feature draws no card and no Remove, so the app is expected to leave.         | Emits the error, and stays on the screen. |
-| `onFailed`, `remove` | The removal rejected (1032, or the code of a thrown `BifoldError`).                                    | The credential is still in the wallet, and the user can remove again. Its refresh notifications may already be cleared. | Emits the error.                          |
+| Action               | Fires when                                                                                             | What is final                                                                                                   | Old-screen wrapper                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `onRemoved`          | The user confirmed Remove, and the removal has resolved.                                               | The credential is deleted from the wallet, and its refresh notifications are cleared. Final.                    | `navigation.pop()`.                       |
+| `onFailed`, `load`   | The credential wasn't found (1035 today), or couldn't be prepared for display (1034 today). Once each. | Nothing changed. Without a credential the feature draws no card and no Remove, so the app is expected to leave. | Emits the error, and stays on the screen. |
+| `onFailed`, `remove` | The removal rejected (1032, or the code of a thrown `BifoldError`).                                    | The credential is still in the wallet with its refresh notifications, and the user can remove again.            | Emits the error.                          |
 
-**Order.** `onRemoved` fires once, and nothing follows. While a removal is running, Remove does nothing.
+**Order.** `onRemoved` fires once, and nothing follows. While a removal is running, Remove does nothing. `onFailed` for `remove` can fire once for each try.
 
 - One mounting reads the credential once. A language change works the display out again without another read.
 - The removal starts half a second after Remove is confirmed.
@@ -481,7 +481,6 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **A failed first read of a record list** (what [#116](https://github.com/fullboar/bifold-wallet/issues/116) left): the provider logs it, and its list stays empty and loading until the agent changes again or the provider remounts. With an empty list, the hooks that read by id find nothing. The offer shows its loading animation and the proof request its loading view without Cancel, and neither reports anything: `onFailed` for `load` never fires, because the list never finishes loading. The credential accept view keeps waiting, and the proof request accept view keeps sending. With the connection list stuck, the offer's contact name falls back to the bundle's issuer name or the connection id, and its connection alert never shows. The proof view's header then names the invitation's label or "a contact", and its connection alert never shows either.
 - **The offer's goal code lookup** isn't cancelled when a newer one starts, so an older one that finishes last overwrites it.
 - **[#124](https://github.com/fullboar/bifold-wallet/issues/124):** the offer still writes its values to the shared record, through a service its wrapper supplies.
-- **[#196](https://github.com/fullboar/bifold-wallet/issues/196):** on a failed OpenID credential removal, the wrapper shows 1025 in place of 1032, and Remove then does nothing.
 - **[#181](https://github.com/fullboar/bifold-wallet/issues/181):** OpenID credential details reports a missing credential as 1035 and one that can't be shown as 1034, both with 1033's text.
 - **[#216](https://github.com/fullboar/bifold-wallet/issues/216):** accepting a replacement OpenID credential can fail after the new one is saved. Accepting again then fails, and declining doesn't remove the saved credential.
 

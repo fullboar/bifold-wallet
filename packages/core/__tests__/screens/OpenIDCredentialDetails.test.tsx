@@ -6,6 +6,7 @@ import React from 'react'
 import { credentialRegistry } from '../../src/modules/openid/refresh/registry'
 import OpenIDCredentialDetails from '../../src/modules/openid/screens/OpenIDCredentialDetails'
 import { OpenIDCredentialType } from '../../src/modules/openid/types'
+import { BifoldError } from '../../src/types/error'
 import { testIdWithKey } from '../../src/utils/testable'
 import { BasicAppContext } from '../helpers/app'
 import { addOpenIdApis } from '../helpers/openid'
@@ -206,7 +207,7 @@ describe('OpenIDCredentialDetails', () => {
     expectReportedAsNotFound(tree, 1034)
   })
 
-  test('#196: a failed removal is reported with code 1025, and Remove then does nothing', async () => {
+  test('a failed removal is reported with code 1032, keeps its registry entry, and can be tried again', async () => {
     credentialRegistry.getState().markInvalid(employeeCard.id)
     credentialRegistry.getState().markInvalid('unrelated')
     apis.deleteById.sdJwt.mockRejectedValueOnce(new Error('delete failed'))
@@ -216,24 +217,45 @@ describe('OpenIDCredentialDetails', () => {
 
     await expectNowAndLater(() => expect(raised.errors).toHaveLength(1))
     expect(raised.errors[0]).toMatchObject({
-      code: 1025,
-      title: 'Error.Title1025',
-      description: 'Error.Message1025',
+      code: 1032,
+      title: 'Error.Title1032',
+      description: 'Error.Message1032',
       message: 'delete failed',
     })
-    expectInRegistry(employeeCard.id, false)
+    expectInRegistry(employeeCard.id, true)
     expectInRegistry('unrelated', true)
+    expectNoMovesBut()
 
     await press(tree, 'RemoveFromWallet')
+    expect(shown(tree, 'ConfirmRemoveButton')).toBe(true)
+    await press(tree, 'CancelRemoveButton')
+    await settle(500)
+    expect(shown(tree, 'ConfirmRemoveButton')).toBe(false)
+    expect(apis.deleteById.sdJwt.mock.calls).toEqual([[employeeCard.id]])
+
+    await confirmRemoval(tree)
 
     await expectNowAndLater(() => {
-      expect(shown(tree, 'ConfirmRemoveButton')).toBe(false)
-      expect(apis.deleteById.sdJwt.mock.calls).toEqual([[employeeCard.id]])
+      expect(apis.deleteById.sdJwt.mock.calls).toEqual([[employeeCard.id], [employeeCard.id]])
       expect(apis.deleteById.w3c).not.toHaveBeenCalled()
       expect(apis.deleteById.w3cV2).not.toHaveBeenCalled()
       expect(apis.deleteById.mdoc).not.toHaveBeenCalled()
+      expectInRegistry(employeeCard.id, false)
+      expectInRegistry('unrelated', true)
+      expect(moves.pop.mock.calls).toEqual([[]])
+      expectNoMovesBut(moves.pop)
       expect(raised.errors).toHaveLength(1)
-      expectNoMovesBut()
     })
+  })
+
+  test('emits a `BifoldError` from the removal unchanged', async () => {
+    const thrown = new BifoldError('a title', 'a description', 'a message', 9999)
+    apis.deleteById.sdJwt.mockRejectedValue(thrown)
+    const tree = await renderEmployeeCard()
+
+    await confirmRemoval(tree)
+
+    await expectNowAndLater(() => expect(raised.errors).toHaveLength(1))
+    expect(raised.errors[0]).toBe(thrown)
   })
 })
