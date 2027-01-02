@@ -11,7 +11,6 @@ export type OpenIDCredentialOfferServices = {
   saveCredential: (credential: OpenIDCredentialRecord) => Promise<void>
   /** Clears a replacement's notification from the in-memory registry. Does nothing for an offer that replaces nothing. */
   declineCredential: (credential: OpenIDCredentialRecord) => Promise<void>
-  /** Called once for each mounting. */
   resolveBundle: (credential: OpenIDCredentialRecord) => Promise<{ presentationFields?: Field[] }>
 }
 

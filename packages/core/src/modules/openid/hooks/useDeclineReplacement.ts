@@ -8,7 +8,6 @@ type Options = {
   logger?: BifoldLogger
 }
 
-/** Clears the registry entry of the replacement queued for `oldId`, so its notification disappears. */
 export function declineReplacementByOldId(oldId: string, logger?: BifoldLogger) {
   credentialRegistry.setState((prev) => {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars

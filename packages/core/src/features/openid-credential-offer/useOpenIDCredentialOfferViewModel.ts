@@ -173,6 +173,7 @@ const useAcceptOffer = (
   isAllowed: boolean
 ) => {
   const { t } = useTranslation()
+  // Also turns Decline off: on iOS an open confirmation can keep the result view from appearing.
   // Stays set after a save that worked.
   const [isSaveHeld, setSaveHeld] = useState(false)
   const [isAcceptViewVisible, setAcceptViewVisible] = useState(false)

@@ -12,26 +12,17 @@ import {
   storeOpenIDCredential,
 } from '../credentialRecord'
 
-/**
- * Accept a newly issued credential:
- * 1) store it
- * 2) if it replaces an old one (per registry), fetch old & delete it
- * 3) update the registry (acceptReplacement)
- */
 export async function acceptNewOpenIDCredential(agent: Agent, logger: BifoldLogger, newCred: OpenIDCredentialRecord) {
   logger.info(`🟢 [useAcceptReplacement] accepting new credential → ${newCred.id}`)
 
-  // 1) persist new
   await storeOpenIDCredential(agent, newCred)
 
-  // 2) check if it replaces an old credential
   const oldId = selectOldIdByReplacementId(newCred.id)
   if (!oldId) {
     logger.info(`ℹ️ [useAcceptReplacement] no replacement mapping for ${newCred.id} — done`)
     return
   }
 
-  // 3) fetch old record across OpenID credential stores
   const oldRecord = await findOpenIDCredentialById(agent, oldId)
 
   if (!oldRecord) {
@@ -41,10 +32,8 @@ export async function acceptNewOpenIDCredential(agent: Agent, logger: BifoldLogg
     return
   }
 
-  // 4) delete old
   await deleteOpenIDCredential(agent, oldRecord)
 
-  // 5) finalize the swap in registry
   credentialRegistry.getState().acceptReplacement(oldId)
 
   logger.info(`✅ [useAcceptReplacement] replacement complete: old=${oldId} → new=${newCred.id}`)
