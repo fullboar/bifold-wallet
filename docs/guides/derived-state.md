@@ -25,6 +25,8 @@ facts (store or app)  →  selector  →  rule (pure fn)  →  hook  →  UI
 | **Hook**         | Reads state, calls the selector, memoizes.                              | Log, dispatch, or re-implement the rule.    |
 | **UI / effects** | Branch on the result.                                                   | Re-derive the answer.                       |
 
+A rule whose facts are already at hand, such as a ViewModel's arguments and records, is called directly. Add a selector and a hook when the facts come from a store.
+
 ## Facts the app owns
 
 A package cannot assume where an app keeps its state. When a rule needs facts that the app owns:
