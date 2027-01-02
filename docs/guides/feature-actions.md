@@ -17,6 +17,7 @@ The package root exports `Failure` as `FeatureFailure`, and the default views as
 - **Each table says what is final, in its feature's own terms.** For accepting a DIDComm offer or sharing a DIDComm proof, that is a completed send. For an OpenID offer it is a credential saved in the wallet, for an OpenID share the verifier's answer, and for a removal the deletion.
 - **The feature reports a failure through `onFailed` and shows nothing itself** ([`error-handling.md`](error-handling.md)). Today's wrapper emits `ERROR_ADDED` with the same error. The OpenID loading wrapper shows it full screen instead.
 - **A failed problem report, connection deletion or history write never reverses an outcome and never reaches `onFailed`.** The feature logs the first two, without record contents. The wrapper logs a failed history write.
+- **The app shows a feature only once its agent is ready.**
 - **When the app removes a feature** ([`navigation.md`](navigation.md#rules), rule 10):
   - **While idle:** nothing is reported and no record changes.
   - **With an operation in flight:** the operation is not stopped. If its call settles, the outcome is reported as usual, so the app must tolerate a report after it has moved on. Best-effort work that follows an outcome, such as a problem report or a connection deletion, continues too. After a lock the agent is shut down, and the call may reject or never settle. OpenID loading is the exception: a load that finishes after the feature is removed reports nothing.
@@ -31,7 +32,7 @@ These apply only to a feature that reads a saved exchange record by id: the DIDC
 
 - **The resolved call is the only signal that a message was sent.** It means Credo's send call completed, not that the other side received the message, which may only be queued for pickup. A rejected call doesn't prove that nothing arrived. Credo saves the record's new state before it sends. A view that follows the record can move on, and `onDone` can fire, before `onAccepted` or `onShared`, or before `onFailed`.
 - **A failed operation can be tried again only while the record is still `offer-received` or `request-received`.** Once the record has moved on, Credo rejects another accept and a decline. The app can read the record to tell which case it is in.
-- **Loading is not missing.** `onFailed` for `load` waits until the record lists have loaded. The app shows a feature only once its agent is ready, the connection feature included.
+- **Loading is not missing.** `onFailed` for `load` waits until the record lists have loaded.
 
 ## Connection
 
@@ -210,7 +211,7 @@ These replace `OpenIDConnection`, `OpenIDCredentialOffer`, `OpenIDProofPresentat
 - **Shared with the DIDComm features:** the action names, with the same meanings; `Failure`, with the operations `load`, `accept` and `share`, and a new `remove`; the [common rules](#common-rules), less those for [saved exchange records](#saved-exchange-records); the [rules for any question](#a-question-with-no-answer); and the two accept views.
 - **Separate:** each feature's actions, result and question types, its services, its ViewModel and its view. No DIDComm type changes.
 - **Not used:** `onConnected`, `onTimedOut`, `onLeft`, `onEndedElsewhere`, `onViewJson`, and `onFailed` for `decline` and `cancel`.
-- **Objects as arguments.** A feature takes an id when the thing is saved, and the object when it isn't. An OpenID offer and an OpenID presentation request exist only in memory, so loading reports the object, and the offer and the proof request take it. One mounting still handles one object. The default view keys its content by the object's own id when it has one, as an offered credential does. A presentation request has none, so the view gives each request object a number the first time it sees it. The number is held against the object, not on it, so the same object always has the same key. A new object is a new screen, even when it comes from the same link, so pass the same object for as long as it is the same offer or request.
+- **Objects as arguments.** A feature takes an id when the thing is saved, and the object when it isn't. An OpenID offer and an OpenID presentation request exist only in memory, so loading reports the object, and the offer and the proof request take it. One mounting still handles one object. The default view keys its content by the object's own id when it has one, as an offered credential does. A presentation request has none, so the view gives each request object a number the first time it sees it. The number is held against the object, not on it, so the same object always has the same key. A new presentation request object, or an offer with a new id, is a new screen, even when it comes from the same link, so pass the same object for as long as it is the same offer or request.
 - **Removing the offer or the proof request drops the object.** There is no saved offer or request to come back to. Only a replacement credential can be opened again, from its notification.
 - **A display failure** is `onFailed` for `load` on the offer, the proof request and the picker. It is reported once, and again only after preparing has worked in between. It is not reported while an accept or a share is running.
 - **A transaction code is not supported.** An offer that needs one can't be opened, and loading reports `onFailed`, as today. When the step is added, loading will ask for the code as a [question](#a-question-with-no-answer).
@@ -338,7 +339,7 @@ type OpenIDCredentialDetailsActions = {
 
 This is logic with no view ([#244](https://github.com/fullboar/bifold-wallet/issues/244)). It reports one of three things: `onOfferReady`, with the same result as loading; not ready yet, which is not a failure; or `onFailed` for `load`, when a replacement couldn't be fetched. Its shape is settled in #244.
 
-Today there are two hooks. `useOpenIdReplacementNavigation` takes a replacement's id, opens `OpenIDCredentialOffer` when the replacement is ready, and shows a toast when it isn't. `useUpgradeExpiredCredential` takes an expired credential's id and opens the same screen. When it can't, it only logs. Nothing calls it today.
+Today there are two hooks. `useOpenIdReplacementNavigation` takes a replacement's id, opens `OpenIDCredentialOffer` when the replacement is ready, and shows a toast when it isn't. `useUpgradeExpiredCredential` takes an expired credential's id and opens the same screen. When it has nothing to open, it only logs. Nothing calls its `upgrade` today.
 
 ### OpenID arguments
 

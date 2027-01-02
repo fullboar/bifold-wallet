@@ -39,7 +39,7 @@ Some screens also draw errors of their own. The proof request's wrapper emits `E
 - Make each service call reject. Assert that `onFailed` fires once with the expected code, and that the success callback does not fire. For a best-effort step (rule 7), assert that the failure is logged and the outcome is still reported.
 - Where a record can also change state, trigger both and assert one report.
 - Cancel each step that can be cancelled, and assert that nothing is reported as a failure.
-- In the wrapper's tests, assert that one failure emits one `ERROR_ADDED`, or for OpenID loading shows one full-screen error.
+- In the wrapper's tests, assert that one failure emits one `ERROR_ADDED`. For OpenID loading, assert one full-screen error and no `ERROR_ADDED`.
 
 ## Checklist
 
