@@ -164,6 +164,8 @@
     "Message1050": "There was a problem while attempting to access this device' biometrics (FR)",
     "Title1051": "Impossible d'afficher l'offre d'attestation(s).",
     "Message1051": "Un problème est survenu lors de la préparation de l'offre d'attestation(s). Vous pouvez la refuser, ou quitter et l'ouvrir de nouveau plus tard.",
+    "Title1053": "Impossible d'afficher l'offre d'attestation(s).",
+    "Message1053": "Un problème est survenu lors de la préparation de l'offre d'attestation(s). Vous pouvez la refuser, ou en demander une nouvelle à l'émetteur.",
     "GenericError": {
       "Title": "Something went wrong (FR)",
       "Message": "There was an unexpected error, please try again later. (FR)"

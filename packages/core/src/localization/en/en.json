@@ -164,6 +164,8 @@
     "Message1050": "There was a problem while attempting to access this device' biometrics",
     "Title1051": "Unable to show credential offer.",
     "Message1051": "There was a problem while preparing the credential offer. You can decline it, or leave and open it again later.",
+    "Title1053": "Unable to show credential offer.",
+    "Message1053": "There was a problem while preparing the credential offer. You can decline it, or ask the issuer for a new one.",
     "GenericError": {
       "Title": "Something went wrong",
       "Message": "There was an unexpected error, please try again later."
