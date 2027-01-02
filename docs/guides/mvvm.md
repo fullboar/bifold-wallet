@@ -43,7 +43,7 @@ state and settings  ↗        ↘  actions reported to the app
 | **ViewModel** | Take state, services and callbacks as arguments; expose display values and handlers; report actions to the app. May translate and log through the ambient hooks. | Contain JSX, components, styles or theme values. Navigate. Look up a dependency from a registry, other than the ambient services below. |
 | **View**      | Call its ViewModel once and render: layout, theme, styles, `testID`s, accessibility props.                                                                       | Call the agent or a service, or decide business rules.                                                                                  |
 
-Conclusions computed from state (`isExpired`, a phase, which notice to show) do not belong in the ViewModel. They are rules; the ViewModel calls the rule, directly or through its hook, and passes the result through. Read [`derived-state.md`](derived-state.md) before adding one.
+Conclusions computed from state (`isExpired`, a phase, whether a request can be shared) do not belong in the ViewModel. They are rules; the ViewModel calls the rule, directly or through its hook, and passes the result through. A flag that only shows or hides part of one view, such as `showsConnectionAlert`, can stay in the ViewModel. Anything that decides what the user may do, or that two features need, is still a rule. Read [`derived-state.md`](derived-state.md) before adding one.
 
 ## ViewModel shape
 
@@ -164,6 +164,6 @@ _Proposed._ The pattern has only been built for DIDComm. A [comparison with the 
 - [ ] Everything the ViewModel depends on is in its arguments, apart from the logger, translations and records read through `@bifold/react-hooks`. No new registry entry was added. `yarn lint` rejects an unlisted lookup and CI rejects an added exception line; check by eye for a new token.
 - [ ] Each callback that reports an outcome fires once, when its result is final. One that can fire again, such as a question or a failed attempt, says so in its comment or in [`feature-actions.md`](feature-actions.md).
 - [ ] Writes to app-owned state go through a callback, and a failure is shown to the user once.
-- [ ] Conclusions from state come from a rule, called directly or through its hook, not from the ViewModel.
+- [ ] Conclusions from state come from a rule, called directly or through its hook, not from the ViewModel. A flag that only shows or hides part of one view is the exception.
 - [ ] The ViewModel's tests need no container, store provider, record provider or navigator. An extra test may use the real record provider where timing matters.
 - [ ] A reworked screen still works through its existing export, with its existing tests.
