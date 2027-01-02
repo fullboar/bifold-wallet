@@ -302,15 +302,20 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
   })
 
   test('runs the removal again after it rejects, also after a Cancel and a second rejection', async () => {
-    services.removeCredential
-      .mockRejectedValueOnce(new Error('delete failed'))
-      .mockRejectedValueOnce(new Error('delete failed'))
+    const second = deferred()
+    services.removeCredential.mockRejectedValueOnce(new Error('delete failed')).mockReturnValueOnce(second.promise)
     const hook = await renderSettled()
 
     await confirmRemoval(hook)
     await toggle(hook)
     await toggle(hook)
     await confirmRemoval(hook)
+    await toggle(hook)
+    expect(hook.result.current.isRemoveConfirmationVisible).toBe(false)
+    await confirm(hook)
+    await wait(500)
+    expect(services.removeCredential).toHaveBeenCalledTimes(2)
+    await act(async () => second.reject(new Error('delete failed')))
     await confirmRemoval(hook)
 
     expect(services.removeCredential.mock.calls).toEqual([[record], [record], [record]])
@@ -336,6 +341,17 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
 
     await expect(thrown).resolves.toBe('the app failed')
     await toggle(hook)
+    expect(hook.result.current.isRemoveConfirmationVisible).toBe(true)
+  })
+
+  test('lets Remove work again from inside `onFailed`', async () => {
+    services.removeCredential.mockRejectedValue(new Error('delete failed'))
+    const hook = await renderSettled()
+    onFailed.mockImplementation(() => hook.result.current.handleToggleRemoveConfirmation())
+
+    await confirmRemoval(hook)
+
+    expect(onFailed).toHaveBeenCalledTimes(1)
     expect(hook.result.current.isRemoveConfirmationVisible).toBe(true)
   })
 
