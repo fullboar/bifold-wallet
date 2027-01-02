@@ -170,7 +170,7 @@ describe('accepting an OpenID credential offer', () => {
   })
 
   // https://github.com/fullboar/bifold-wallet/issues/73
-  test('a double tap stores once, but Accept after opening and cancelling Decline stores again (#73)', async () => {
+  test('Accept stores once while the first is in progress, also after Decline is opened and cancelled (#73)', async () => {
     const tree = await openOffer([])
     let finishStoring = () => {}
     apis.store.mockReturnValueOnce(
@@ -181,21 +181,41 @@ describe('accepting an OpenID credential offer', () => {
 
     await press(tree, 'AcceptCredentialOffer')
     await press(tree, 'AcceptCredentialOffer')
-
-    expect(apis.store).toHaveBeenCalledTimes(1)
-
     await press(tree, 'DeclineCredentialOffer')
     await press(tree, 'CancelDeclineButton')
     await press(tree, 'AcceptCredentialOffer')
 
-    expect(apis.store.mock.calls).toEqual([[{ record: offered }], [{ record: offered }]])
+    await expectNowAndLater(() => expect(apis.store.mock.calls).toEqual([[{ record: offered }]]))
 
     finishStoring()
     await settle()
 
-    await expectNowAndLater(() => expectAdded(tree))
-    expect(apis.store).toHaveBeenCalledTimes(2)
+    await expectNowAndLater(() => {
+      expectAdded(tree)
+      expect(apis.store.mock.calls).toEqual([[{ record: offered }]])
+    })
     expect(raised.errors).toEqual([])
+  })
+
+  test('after Cancel, Decline asks again and Accept stores once', async () => {
+    const tree = await openOffer([])
+    await press(tree, 'DeclineCredentialOffer')
+    await press(tree, 'CancelDeclineButton')
+
+    await press(tree, 'DeclineCredentialOffer')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
+    await press(tree, 'CancelDeclineButton')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expectAdded(tree)
+      expect(apis.store.mock.calls).toEqual([[{ record: offered }]])
+    })
+    expect(raised.errors).toEqual([])
+    expect(nav.parentNavigate).not.toHaveBeenCalled()
+    hook.expectWentNowhere()
   })
 
   test('does nothing while there is no agent', async () => {
