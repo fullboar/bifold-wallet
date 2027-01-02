@@ -241,8 +241,6 @@ const submitProof = async (
   return { result, ...readServerResponse(result.serverResponse) }
 }
 
-const shareFailureMessage = (error: unknown) => `Error accepting proof request. ${(error as Error)?.message ?? error}`
-
 /**
  * Submit phase for OpenID4VP after the user has reviewed the request and chosen
  * which credentials to share.
@@ -271,7 +269,7 @@ export const shareProof = async (args: ShareProofArgs) => {
     return result
   } catch (error) {
     // Handle biometric authentication errors
-    throw new Error(shareFailureMessage(error))
+    throw new Error(`Error accepting proof request. ${(error as Error)?.message ?? error}`)
   }
 }
 
