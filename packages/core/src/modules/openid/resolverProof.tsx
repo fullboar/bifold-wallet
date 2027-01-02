@@ -25,12 +25,19 @@ type SelectedProofCredentials = Record<
 
 export type OpenIDShareAnswer = { redirectUri?: string }
 
+export type OpenIDShareFailure =
+  | { reason: 'selection-mismatch' }
+  | { reason: 'not-sent'; className: string }
+  | { reason: 'refused'; status: number }
+
 export class OpenIDShareError extends Error {
+  readonly failure: OpenIDShareFailure
   /** Set when the verifier answered with an error and an address. */
   readonly redirectUri?: string
 
-  public constructor(message: string, redirectUri?: string) {
-    super(message)
+  public constructor(failure: OpenIDShareFailure, redirectUri?: string) {
+    super(failure.reason)
+    this.failure = failure
     this.redirectUri = redirectUri
   }
 }
@@ -194,13 +201,13 @@ const readServerResponse = (serverResponse?: { status: number; body: unknown }) 
   const redirectUri = typeof address === 'string' ? address : undefined
   const refusal =
     status < 200 || status > 299
-      ? new Error(`Error while accepting authorization request. ${body as string}`)
+      ? { status, error: new Error(`Error while accepting authorization request. ${body as string}`) }
       : undefined
 
   return { redirectUri, refusal }
 }
 
-const submitProof = async ({ agent, requestRecord, selectedProofCredentials }: ShareProofArgs) => {
+const selectCredentials = ({ agent, requestRecord, selectedProofCredentials }: ShareProofArgs) => {
   const presentationExchange = requestRecord.presentationExchange
     ? {
         credentials: getPexCredentialsForRequest(
@@ -217,6 +224,13 @@ const submitProof = async ({ agent, requestRecord, selectedProofCredentials }: S
         }
       : undefined
 
+  return { presentationExchange, dcql }
+}
+
+const submitProof = async (
+  { agent, requestRecord }: ShareProofArgs,
+  { presentationExchange, dcql }: ReturnType<typeof selectCredentials>
+) => {
   if (!presentationExchange && !dcql) {
     throw new Error('Unsupported authorization request: missing presentation exchange or dcql parameters.')
   }
@@ -246,7 +260,7 @@ const shareFailureMessage = (error: unknown) => `Error accepting proof request. 
  */
 export const shareProof = async (args: ShareProofArgs) => {
   try {
-    const { result, redirectUri, refusal } = await submitProof(args)
+    const { result, redirectUri, refusal } = await submitProof(args, selectCredentials(args))
 
     // if redirect_uri is provided, open it in the browser
     // Even if the response returned an error, we must open this uri
@@ -255,7 +269,7 @@ export const shareProof = async (args: ShareProofArgs) => {
     }
 
     if (refusal) {
-      throw refusal
+      throw refusal.error
     }
 
     return result
@@ -267,12 +281,19 @@ export const shareProof = async (args: ShareProofArgs) => {
 
 /** {@link shareProof}, but opens nothing. Rejects with an {@link OpenIDShareError}. */
 export const sendProof = async (args: ShareProofArgs): Promise<OpenIDShareAnswer> => {
-  const { redirectUri, refusal } = await submitProof(args).catch((error: unknown) => {
-    throw new OpenIDShareError(shareFailureMessage(error))
+  let credentials: ReturnType<typeof selectCredentials>
+  try {
+    credentials = selectCredentials(args)
+  } catch {
+    throw new OpenIDShareError({ reason: 'selection-mismatch' })
+  }
+
+  const { redirectUri, refusal } = await submitProof(args, credentials).catch((error: unknown) => {
+    throw new OpenIDShareError({ reason: 'not-sent', className: errorName(error) })
   })
 
   if (refusal) {
-    throw new OpenIDShareError(shareFailureMessage(refusal), redirectUri)
+    throw new OpenIDShareError({ reason: 'refused', status: refusal.status }, redirectUri)
   }
 
   return { redirectUri }

@@ -1,5 +1,6 @@
 import { ClaimFormat, JsonTransformer, W3cCredentialRecord } from '@credo-ts/core'
 import { act, renderHook } from '@testing-library/react-native'
+import { inspect } from 'util'
 
 import {
   contractorCard,
@@ -103,6 +104,8 @@ const selected = (employment: string = employeeCard.id) => ({
 })
 
 const result = { verifierHostName: 'verifier.example' }
+
+const marker = 'marker-7f3a'
 
 describe('useOpenIDProofRequestViewModel', () => {
   let request: OpenId4VPRequestRecord
@@ -235,7 +238,7 @@ describe('useOpenIDProofRequestViewModel', () => {
       await share(hook)
 
       expect(names()).toEqual(['onFailed'])
-      expectFailure('share', 'share failed')
+      expectFailure('share', "The answer couldn't be built or sent: Error.")
       expect(model(hook)).toMatchObject({ areButtonsEnabled: true, isSentViewVisible: false, selection: selected() })
 
       await share(hook)
@@ -285,6 +288,46 @@ describe('useOpenIDProofRequestViewModel', () => {
     )
   })
 
+  describe('the error of a failed share', () => {
+    test.each([
+      {
+        rule: 'a selection that doesn’t fit the request',
+        thrown: new OpenIDShareError({ reason: 'selection-mismatch' }),
+        message: "The chosen credentials don't match the request.",
+      },
+      {
+        rule: 'an answer that can’t be sent',
+        thrown: new OpenIDShareError({ reason: 'not-sent', className: 'RangeError' }),
+        message: "The answer couldn't be built or sent: RangeError.",
+      },
+      {
+        rule: 'a verifier that answers with an error',
+        thrown: new OpenIDShareError({ reason: 'refused', status: 503 }),
+        message: 'The verifier answered with an error: status 503.',
+      },
+      {
+        rule: 'another rejection',
+        thrown: new TypeError(marker),
+        message: "The answer couldn't be built or sent: TypeError.",
+      },
+      {
+        rule: 'a rejection with no class name',
+        thrown: Object.defineProperty(new Error(marker), 'constructor', { value: { name: '' } }),
+        message: "The answer couldn't be built or sent: Error.",
+      },
+    ])('has a fixed message for $rule', async ({ thrown, message }) => {
+      services.sharePresentation.mockRejectedValueOnce(thrown)
+      const hook = await render()
+
+      await share(hook)
+
+      expectFailure('share', message)
+      const logged = [logger.error.mock.calls, logger.warn.mock.calls, logger.info.mock.calls, logger.debug.mock.calls]
+      // `inspect`, because JSON leaves out an error's message.
+      expect(inspect([callbacks.onFailed.mock.calls, logged], { depth: 10 })).not.toContain(marker)
+    })
+  })
+
   describe('the address', () => {
     const url = 'https://verifier.example/complete'
     const address = ['onRedirect', { url }]
@@ -299,7 +342,7 @@ describe('useOpenIDProofRequestViewModel', () => {
     })
 
     test('reports it before a failed share when the verifier answered with an error', async () => {
-      services.sharePresentation.mockRejectedValueOnce(new OpenIDShareError('refused', url))
+      services.sharePresentation.mockRejectedValueOnce(new OpenIDShareError({ reason: 'refused', status: 400 }, url))
       const hook = await render()
 
       await share(hook)
@@ -315,7 +358,10 @@ describe('useOpenIDProofRequestViewModel', () => {
       },
       {
         rule: 'a rejection that carries none',
-        given: () => services.sharePresentation.mockRejectedValueOnce(new OpenIDShareError('no network')),
+        given: () =>
+          services.sharePresentation.mockRejectedValueOnce(
+            new OpenIDShareError({ reason: 'not-sent', className: 'TypeError' })
+          ),
         outcome: 'onFailed',
       },
       {
@@ -350,7 +396,10 @@ describe('useOpenIDProofRequestViewModel', () => {
       },
       {
         rule: 'failed',
-        given: () => services.sharePresentation.mockRejectedValueOnce(new OpenIDShareError('refused', url)),
+        given: () =>
+          services.sharePresentation.mockRejectedValueOnce(
+            new OpenIDShareError({ reason: 'refused', status: 400 }, url)
+          ),
         outcome: 'onFailed',
       },
     ])(
@@ -650,7 +699,7 @@ describe('useOpenIDProofRequestViewModel', () => {
       await act(async () => send.reject(new Error('share failed')))
 
       expect(names()).toEqual(['onFailed'])
-      expectFailure('share', 'share failed')
+      expectFailure('share', "The answer couldn't be built or sent: Error.")
       expect(model(hook).selection).toBeUndefined()
       expect(logger.warn).toHaveBeenCalledWith('Failed to load a credential for an OpenID proof request', {
         errorName: 'CredentialNotFoundError',

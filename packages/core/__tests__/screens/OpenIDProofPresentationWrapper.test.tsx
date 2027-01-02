@@ -3,6 +3,7 @@ import { useNavigation } from '@react-navigation/native'
 import { render } from '@testing-library/react-native'
 import React from 'react'
 import { Linking } from 'react-native'
+import { inspect } from 'util'
 
 import { TOKENS, useServices } from '../../src/container-api'
 import OpenIDProofPresentation from '../../src/modules/openid/screens/OpenIDProofPresentation'
@@ -25,6 +26,7 @@ import { pexRequest } from './fixtures/openid-proof-requests'
 import { testW3cCredentialRecord } from './fixtures/w3c-proof-request'
 
 const address = 'https://verifier.example/complete'
+const marker = 'marker-7f3a'
 
 describe('OpenIDProofPresentation: the verifier’s address and a request that can’t be loaded', () => {
   let moves: ReturnType<typeof routeNavigation>
@@ -100,6 +102,32 @@ describe('OpenIDProofPresentation: the verifier’s address and a request that c
       expect(openURL.mock.calls).toEqual([[address]])
       expect(raised.errors).toEqual([expect.objectContaining({ code: 1027 })])
       expect(shown(tree, 'SentProofRequest')).toBe(false)
+    })
+  })
+
+  test.each([
+    {
+      rule: 'the send rejects',
+      given: () => apis.acceptPresentation.mockRejectedValueOnce(new TypeError(marker)),
+      message: "The answer couldn't be built or sent: TypeError.",
+    },
+    {
+      rule: 'the verifier answers with an error',
+      given: () =>
+        apis.acceptPresentation.mockResolvedValueOnce({ serverResponse: { status: 400, body: { error: marker } } }),
+      message: 'The verifier answered with an error: status 400.',
+    },
+  ])('raises 1027 with a fixed message when $rule', async ({ given, message }) => {
+    given()
+    const tree = await renderRequest()
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expect(raised.errors).toEqual([expect.objectContaining({ code: 1027, message })])
+      const logged = [logger.error.mock.calls, logger.warn.mock.calls, logger.info.mock.calls, logger.debug.mock.calls]
+      // `inspect`, because JSON leaves out an error's message.
+      expect(inspect([raised.errors, logged], { depth: 10 })).not.toContain(marker)
     })
   })
 

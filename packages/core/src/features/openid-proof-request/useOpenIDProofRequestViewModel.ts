@@ -6,7 +6,7 @@ import { TOKENS, useServices } from '../../container-api'
 import { OpenIDCredentialRecord } from '../../modules/openid/credentialRecord'
 import { getCredentialForDisplay } from '../../modules/openid/display'
 import { formatOpenIdProofRequest } from '../../modules/openid/displayProof'
-import { OpenIDShareAnswer } from '../../modules/openid/resolverProof'
+import { OpenIDShareAnswer, OpenIDShareError, OpenIDShareFailure } from '../../modules/openid/resolverProof'
 import { FormattedSubmission, OpenId4VPRequestRecord, SelectedCredentialsFormat } from '../../modules/openid/types'
 import { BifoldLogger } from '../../services/logger'
 import { BifoldError } from '../../types/error'
@@ -94,9 +94,21 @@ const isAnswered = (operation: Operation) => operation !== 'idle' && operation !
 const toLoadError = (t: TFunction, thrown: unknown) =>
   new BifoldError(t('Error.Title1043'), t('Error.Message1043'), errorName(thrown) || 'Error', 1043)
 
+const shareFailureSentence = (failure: OpenIDShareFailure) => {
+  switch (failure.reason) {
+    case 'selection-mismatch':
+      return "The chosen credentials don't match the request."
+    case 'refused':
+      return `The verifier answered with an error: status ${failure.status}.`
+    default:
+      return `The answer couldn't be built or sent: ${failure.className || 'Error'}.`
+  }
+}
+
 const toShareError = (t: TFunction, thrown: unknown) => {
-  const message = (thrown as Error)?.message ?? thrown
-  return new BifoldError(t('Error.Title1027'), t('Error.Message1027'), message, 1027)
+  const failure: OpenIDShareFailure =
+    thrown instanceof OpenIDShareError ? thrown.failure : { reason: 'not-sent', className: errorName(thrown) }
+  return new BifoldError(t('Error.Title1027'), t('Error.Message1027'), shareFailureSentence(failure), 1027)
 }
 
 // The selection keeps one entry for an id and the display draws one, so they must agree.
