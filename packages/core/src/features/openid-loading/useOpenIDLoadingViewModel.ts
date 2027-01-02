@@ -1,3 +1,4 @@
+import { TFunction } from 'i18next'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -25,6 +26,13 @@ type OpenIDLink =
 
 /** One mounting loads one link, once. For another link, mount again: the default view does this with a key. */
 export type OpenIDLoadingViewModelArgs = OpenIDLink & { services: OpenIDLoadingServices } & OpenIDLoadingActions
+
+// An offer carries the accept failure's text until its own is chosen:
+// https://github.com/fullboar/bifold-wallet/issues/254
+const toLoadError = (t: TFunction, thrown: unknown, isOffer: boolean) => {
+  const text = isOffer ? '1024' : '1043'
+  return new BifoldError(t(`Error.Title${text}`), t(`Error.Message${text}`), errorName(thrown) || 'Error', 1043)
+}
 
 export const useOpenIDLoadingViewModel = (args: OpenIDLoadingViewModelArgs): void => {
   const { t } = useTranslation()
@@ -69,16 +77,7 @@ export const useOpenIDLoadingViewModel = (args: OpenIDLoadingViewModelArgs): voi
         }
         report = () => {
           const { t, onFailed } = latest.current
-          // An offer carries the accept failure's text until its own is chosen:
-          // https://github.com/fullboar/bifold-wallet/issues/254
-          const text = openIDUri !== undefined ? '1024' : '1043'
-          const error = new BifoldError(
-            t(`Error.Title${text}`),
-            t(`Error.Message${text}`),
-            errorName(thrown) || 'Error',
-            1043
-          )
-          onFailed({ operation: 'load', error })
+          onFailed({ operation: 'load', error: toLoadError(t, thrown, openIDUri !== undefined) })
         }
       }
 
