@@ -122,7 +122,7 @@ const useLoadFailureReport = (
 
     isSettled.current = true
     if (!isMoot) {
-      const error = new BifoldError(t('Error.Title1053'), t('Error.Message1053'), errorName(thrown), 1053)
+      const error = new BifoldError(t('Error.Title1053'), t('Error.Message1053'), errorName(thrown) || 'Error', 1053)
       onFailed({ operation: 'load', error })
     }
   }, [status, thrown, operation, isConfirmationOpen, onFailed, t])

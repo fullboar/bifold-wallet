@@ -443,6 +443,17 @@ describe('useOpenIDCredentialOfferViewModel', () => {
       expect(services.saveCredential).not.toHaveBeenCalled()
     })
 
+    test('still gives a technical message for an error of an anonymous class', async () => {
+      class Anonymous extends Error {}
+      // The test transform names every class, so the name is taken away by hand.
+      Object.defineProperty(Anonymous, 'name', { value: '' })
+      services.resolveBundle.mockRejectedValueOnce(new Anonymous('private detail'))
+
+      await render()
+
+      expectLoadFailure()
+    })
+
     test('treats a lookup that throws before its promise as a rejection', async () => {
       services.resolveBundle.mockImplementationOnce(() => {
         throw lookupFailure
@@ -511,8 +522,8 @@ describe('useOpenIDCredentialOfferViewModel', () => {
 
       await act(async () => lookup.reject(lookupFailure))
       await act(async () => save.reject(new Error('stub')))
-      hook.rerender(args())
-      await settle()
+      await toggle(hook)
+      await toggle(hook)
 
       expect(onFailed.mock.calls.map(([failure]) => failure.operation)).toEqual(['accept'])
       expect(error).toHaveBeenCalledTimes(1)
