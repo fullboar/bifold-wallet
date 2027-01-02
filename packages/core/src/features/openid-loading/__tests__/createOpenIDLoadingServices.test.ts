@@ -1,3 +1,5 @@
+import { inspect } from 'util'
+
 import { refreshCredentialMetadataKey } from '../../../modules/openid/metadata'
 import * as offerResolve from '../../../modules/openid/offerResolve'
 import { RefreshStatus } from '../../../modules/openid/refresh/types'
@@ -43,6 +45,13 @@ describe('createOpenIDLoadingServices', () => {
   const retrieveAttestationJWT = jest.fn()
   const services = (settings: { enableAttestation?: boolean; enableHardwareBackedHolderBinding?: boolean } = {}) =>
     createOpenIDLoadingServices(agent, { ...settings, retrieveAttestationJWT })
+
+  // Everything any logger method was given, with errors shown in full.
+  const logged = () =>
+    inspect(
+      Object.values(logger).flatMap((method) => (jest.isMockFunction(method) ? method.mock.calls : [])),
+      { depth: null, breakLength: Infinity }
+    )
 
   beforeEach(() => {
     jest.resetAllMocks()
@@ -195,14 +204,32 @@ describe('createOpenIDLoadingServices', () => {
     await services().openOffer(OFFER)
     await services().openPresentationRequest(REQUEST)
 
-    const lines = JSON.stringify(
-      Object.values(logger).flatMap((method) => (jest.isMockFunction(method) ? method.mock.calls : []))
-    )
+    expect(logged()).not.toContain(OFFER)
+    expect(logged()).not.toContain(REQUEST)
+    expect(logged()).not.toContain('issuer.example')
+    expect(logged()).not.toContain('verifier.example')
+  })
 
-    expect(lines).not.toContain(OFFER)
-    expect(lines).not.toContain(REQUEST)
-    expect(lines).not.toContain('issuer.example')
-    expect(lines).not.toContain('verifier.example')
+  test.each([
+    {
+      link: 'an offer link',
+      step: () => holder.resolveCredentialOffer,
+      open: () => services().openOffer(OFFER),
+      uri: OFFER,
+    },
+    {
+      link: 'a request link',
+      step: () => holder.resolveOpenId4VpAuthorizationRequest,
+      open: () => services().openPresentationRequest(REQUEST),
+      uri: REQUEST,
+    },
+  ])('Bifold writes no OpenID link to the log when $link cannot be opened', async ({ step, open, uri }) => {
+    step().mockRejectedValue(new Error('marker text'))
+
+    await expect(open()).rejects.toBeInstanceOf(Error)
+
+    expect(logged()).not.toContain('marker text')
+    expect(logged()).not.toContain(uri)
   })
 
   test('openPresentationRequest passes a rejection on', async () => {

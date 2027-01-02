@@ -12,6 +12,7 @@ import {
 import { OpenId4VPRequestRecord } from './types'
 import { getHostNameFromUrl } from './utils/utils'
 import { Linking } from 'react-native'
+import { errorName } from '../../features/failure'
 import { BifoldAgent } from '../../utils/agent'
 
 type SelectedProofCredentials = Record<
@@ -60,7 +61,7 @@ export const getCredentialsForProofRequest = async ({
     }
     return requestRecord
   } catch (err) {
-    agent.config.logger.error(`Parsing presentation request:  ${(err as Error)?.message ?? err}`)
+    agent.config.logger.error(`Parsing presentation request failed: ${errorName(err)}`)
     throw err
   }
 }
