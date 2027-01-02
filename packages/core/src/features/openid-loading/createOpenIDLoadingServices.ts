@@ -19,7 +19,7 @@ import { OpenIDLoadingServices } from './useOpenIDLoadingViewModel'
 export type OpenIDOfferSettings = {
   enableAttestation?: boolean
   enableHardwareBackedHolderBinding?: boolean
-  /** Asked only when `enableAttestation` is on. Without it, the stored attestation is read. */
+  /** Asked only when `enableAttestation` is on. Leave it out to use the stored attestation. */
   retrieveAttestationJWT?: (agent: Agent) => Promise<string>
 }
 
