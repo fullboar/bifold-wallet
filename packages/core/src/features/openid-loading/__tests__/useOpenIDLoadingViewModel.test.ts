@@ -144,7 +144,7 @@ describe('useOpenIDLoadingViewModel', () => {
     expect(reports()).toEqual([[{ credential }]])
   })
 
-  test('new services, callbacks or a new link start no second load; the result goes to the newest callbacks', async () => {
+  test('one mounting loads one link, once, and the result goes to the newest callbacks', async () => {
     const pending = held<OpenIDCredentialRecord>()
     openOffer.mockReturnValue(pending.promise)
     const hook = await mount(offerArgs())
