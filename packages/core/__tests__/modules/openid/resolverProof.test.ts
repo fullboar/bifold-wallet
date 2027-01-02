@@ -308,4 +308,37 @@ describe('getCredentialsForProofRequest', () => {
       })
     ).rejects.toThrow('Error accepting proof request. Error while accepting authorization request. Verifier rejected proof')
   })
+
+  const answered = (status: number, body: unknown) => ({
+    agent: {
+      openid4vc: {
+        holder: {
+          acceptOpenId4VpAuthorizationRequest: jest.fn().mockResolvedValue({ serverResponse: { status, body } }),
+        },
+      },
+    } as any,
+    requestRecord: {
+      authorizationRequestPayload: { client_id: 'verifier' },
+      presentationExchange: { credentialsForRequest: { areRequirementsSatisfied: true, requirements: [] } },
+    } as any,
+    selectedProofCredentials: {},
+  })
+
+  test('opens the address even when the verifier answers with an error', async () => {
+    const proof = answered(400, { redirect_uri: 'https://verifier.example.com/failed' })
+
+    await expect(shareProof(proof)).rejects.toThrow(
+      'Error accepting proof request. Error while accepting authorization request.'
+    )
+
+    expect(jest.mocked(Linking.openURL).mock.calls).toEqual([['https://verifier.example.com/failed']])
+  })
+
+  test('rejects when the address can’t be opened', async () => {
+    jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error('nothing opens this'))
+
+    await expect(shareProof(answered(200, { redirect_uri: 'https://wallet.example/complete' }))).rejects.toThrow(
+      'Error accepting proof request. nothing opens this'
+    )
+  })
 })
