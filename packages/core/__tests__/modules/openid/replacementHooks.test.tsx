@@ -110,9 +110,9 @@ describe('opening a replacement OpenID credential', () => {
   })
 
   describe('for a held credential that needs replacing', () => {
-    const upgrade = async (id: string) => {
+    const upgrade = async (id: string, enableHardwareBackedHolderBinding = true) => {
       const hook = await mount(() => useUpgradeExpiredCredential())
-      await act(() => hook.current.upgrade(id))
+      await act(() => hook.current.upgrade(id, enableHardwareBackedHolderBinding))
     }
 
     // Each step answers only for the held credential, so a step given another record opens nothing.
@@ -132,6 +132,14 @@ describe('opening a replacement OpenID credential', () => {
         replacements: { [held.id]: toOpenIDCredentialLite(replacement) },
       })
       expect(showToast).not.toHaveBeenCalled()
+    })
+
+    test.each([true, false])('re-issues with the hardware-backed key setting it is given, %s', async (setting) => {
+      refreshGives({ access_token: 'token' }, replacement)
+
+      await upgrade(held.id, setting)
+
+      expect(reissue.mock.calls.map(([options]) => options.enableHardwareBackedHolderBinding)).toEqual([setting])
     })
 
     test('opens nothing and queues nothing when the held credential is not found', async () => {

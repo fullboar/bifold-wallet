@@ -147,6 +147,10 @@ export async function acquirePreAuthorizedAccessToken({
   })
 }
 
+export const getAllowedProofOfPossessionAlgorithms = (
+  enableHardwareBackedHolderBinding: boolean | undefined
+): Kms.KnownJwaSignatureAlgorithm[] => (enableHardwareBackedHolderBinding ? ['ES256'] : ['EdDSA', 'ES256'])
+
 /**
  * Resolves the holder binding used for the credential request proof of possession.
  *
@@ -268,7 +272,9 @@ export const receiveCredentialFromOpenId4VciOffer = async ({
     clientId,
     credentialConfigurationIds,
     verifyCredentialStatus: false,
-    allowedProofOfPossessionSignatureAlgorithms: enableHardwareBackedHolderBinding ? ['ES256'] : ['EdDSA', 'ES256'],
+    allowedProofOfPossessionSignatureAlgorithms: getAllowedProofOfPossessionAlgorithms(
+      enableHardwareBackedHolderBinding
+    ),
     credentialBindingResolver: async ({
       supportedDidMethods,
       proofTypes,
