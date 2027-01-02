@@ -1127,6 +1127,33 @@ describe('useProofRequestViewModel', () => {
       await expectShares(hook)
     })
 
+    test('while the credentials are being read again', async () => {
+      const hook = await mount()
+      const { handleShare } = hook.result.current
+      const lookup = deferred<CredentialDataForProof>()
+      services.getCredentialsForRequest.mockReturnValue(lookup.promise)
+      wallet = { records: [walletCredential('paint-old')] }
+      await rerender(hook)
+      expect(services.getCredentialsForRequest).toHaveBeenCalledTimes(2)
+
+      await run(hook, () => handleShare())
+      expectNothingDone(hook)
+
+      const { groupedProof, retrievedCredentials } = requestData()
+      const { attributes, predicates } = retrievedCredentials!
+      await act(async () =>
+        lookup.resolve(
+          requestData({
+            groupedProof: groupedProof.filter(({ credId }) => credId !== 'paint-new'),
+            retrievedCredentials: { attributes: { colour: attributes.colour.slice(1) }, predicates },
+          })
+        )
+      )
+      await settle()
+      await expectShares(hook)
+      expect(services.acceptRequest.mock.calls).toEqual([['proof-id', anoncredsShare('paint-old')]])
+    })
+
     test('while a workflow is in progress', async () => {
       workflowInProgress = true
       const hook = await mount()

@@ -1,5 +1,13 @@
 // A wallet that keeps Bifold's connection view and draws its own offer and proof request, from the package root alone.
-import { useAgent, useConnections, useCredentialById, useCredentials, useProofById } from '@bifold/react-hooks'
+import {
+  useAgent,
+  useConnectionById,
+  useConnections,
+  useCredentialById,
+  useCredentials,
+  useProofById,
+} from '@bifold/react-hooks'
+import { Attribute } from '@bifold/oca/build/legacy'
 import {
   DidCommConnectionRecord,
   DidCommCredentialExchangeRecord,
@@ -14,10 +22,10 @@ import {
 } from '@credo-ts/didcomm'
 import { createNavigationContainerRef, NavigationContainer, ParamListBase } from '@react-navigation/native'
 import { createStackNavigator, StackScreenProps } from '@react-navigation/stack'
-import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
+import { act, fireEvent, render, RenderAPI, within } from '@testing-library/react-native'
 import React, { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, View } from 'react-native'
+import { Button, Text, View } from 'react-native'
 import { container } from 'tsyringe'
 
 import {
@@ -41,7 +49,7 @@ import {
   useServices,
 } from '../../src'
 
-import { credentialsAnswer, paintFormatData, paintMatches, paintWallet } from './fixtures/paint-request'
+import { credentialsAnswer, match, paintFormatData, paintMatches, paintWallet } from './fixtures/paint-request'
 
 // The shared mocks have no navigators.
 jest.unmock('@react-navigation/core')
@@ -53,6 +61,14 @@ type Navigation = StackScreenProps<ParamListBase>['navigation']
 const appAcceptOffer = jest.fn<Promise<void>, [string]>()
 const appAcceptRequest = jest.fn<Promise<void>, Parameters<ProofRequestServices['acceptRequest']>>()
 const appReportsFailure = jest.fn()
+const appProofOutcomes = { shared: jest.fn(), declined: jest.fn(), cancelled: jest.fn(), endedElsewhere: jest.fn() }
+
+// Labels and values unlike the raw offer's, so that a test can tell which was drawn.
+const appResolvesOffer: CredentialOfferServices['resolveOcaBundle'] = async ({ attributes }) => ({
+  presentationFields: (attributes as Attribute[]).map(
+    ({ name, value }) => new Attribute({ name: name!, label: `Paint ${name}`, value: `Leaf ${value}` })
+  ),
+})
 
 const online = () => true
 const noContactNames = {}
@@ -83,15 +99,11 @@ const AppCredentialOffer: React.FC<{ credentialId: string; navigation: Navigatio
   navigation,
 }) => {
   const { agent } = useAgent()
-  const [logger, bundleResolver] = useServices([TOKENS.UTIL_LOGGER, TOKENS.UTIL_OCA_RESOLVER])
+  const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const agentServices = useMemo(() => createCredentialOfferServices(agent!, logger), [agent, logger])
-  const resolveOcaBundle = useCallback<CredentialOfferServices['resolveOcaBundle']>(
-    (params) => bundleResolver.resolveAllBundles(params),
-    [bundleResolver]
-  )
   const services = useMemo(
-    () => ({ ...agentServices, resolveOcaBundle, acceptOffer: appAcceptOffer }),
-    [agentServices, resolveOcaBundle]
+    () => ({ ...agentServices, resolveOcaBundle: appResolvesOffer, acceptOffer: appAcceptOffer }),
+    [agentServices]
   )
   const offer = useCredentialOfferViewModel({
     credentialId,
@@ -105,8 +117,8 @@ const AppCredentialOffer: React.FC<{ credentialId: string; navigation: Navigatio
   return (
     <View testID={`app-offer ${credentialId}`}>
       {offer.isPrepared && offer.credential && <CredentialCardGen credential={offer.credential} />}
-      {offer.fields.map((field) => (
-        <View key={field.name} testID={`field ${field.name}`} />
+      {(offer.fields as Attribute[]).map(({ name, label, value }) => (
+        <Text key={name} testID="field">{`${name}, ${label}: ${value}`}</Text>
       ))}
       <Button testID="accept" title="accept" onPress={offer.handleAccept} disabled={!offer.isPrepared} />
       <Button testID="decline" title="decline" onPress={offer.handleToggleDeclineConfirmation} />
@@ -153,10 +165,19 @@ const AppProofRequest: React.FC<{ proofId: string; navigation: Navigation }> = (
     contactNames: noContactNames,
     workflowInProgress: false,
     checkNetwork: online,
-    onShared: () => undefined,
-    onDeclined: () => navigation.navigate('Home'),
-    onCancelled: () => navigation.navigate('Home'),
-    onEndedElsewhere: () => navigation.navigate('Home'),
+    onShared: appProofOutcomes.shared,
+    onDeclined: (result) => {
+      appProofOutcomes.declined(result)
+      navigation.navigate('Home')
+    },
+    onCancelled: (result) => {
+      appProofOutcomes.cancelled(result)
+      navigation.navigate('Home')
+    },
+    onEndedElsewhere: (result) => {
+      appProofOutcomes.endedElsewhere(result)
+      navigation.navigate('Home')
+    },
     onFailed: appReportsFailure,
   })
   const showsButtons = request.hasRecord && !request.isLoadingViewVisible
@@ -374,6 +395,18 @@ describe('a wallet with its own offer and proof request screens', () => {
   const has = (tree: RenderAPI, testID: string) => tree.queryByTestId(testID, { includeHiddenElements: true }) !== null
   const cards = (tree: RenderAPI) => tree.UNSAFE_queryAllByType(CredentialCardGen)
   const route = () => navigation.getCurrentRoute()?.name
+  const drawnCards = (tree: RenderAPI) =>
+    Object.fromEntries(
+      cards(tree).map((card) => [
+        (card.props.credential as DidCommCredentialExchangeRecord).credentials[0].credentialRecordId,
+        within(card)
+          .getAllByText(/./)
+          .map((text) => text.props.children),
+      ])
+    )
+  const reportedOutcomes = () =>
+    Object.entries(appProofOutcomes).flatMap(([outcome, spy]) => spy.mock.calls.map((args) => [outcome, ...args]))
+  const proofResult = { proofId: 'proof-one', connectionId: 'proof-invitation-connection', contactName: 'Library Desk' }
 
   beforeEach(() => {
     jest.clearAllMocks()
@@ -389,6 +422,7 @@ describe('a wallet with its own offer and proof request screens', () => {
     jest.mocked(useCredentialById).mockImplementation((id) => offers.useRecord(id))
     jest.mocked(useProofById).mockImplementation((id) => requests.useRecord(id))
     jest.mocked(useConnections).mockReturnValue(connectionList as never)
+    jest.mocked(useConnectionById).mockImplementation((id) => connectionList.records.find((record) => record.id === id))
     jest.mocked(useCredentials).mockReturnValue(wallet as never)
     jest.mocked(connections.getAll).mockResolvedValue(connectionList.records)
     jest
@@ -458,7 +492,8 @@ describe('a wallet with its own offer and proof request screens', () => {
 
     const tree = await mount({ oobRecordId: 'offer-invitation' })
 
-    expect(has(tree, 'field colour')).toBe(true)
+    const drawn = tree.getAllByTestId('field', { includeHiddenElements: true }).map((field) => field.props.children)
+    expect(drawn).toEqual(['colour, Paint colour: Leaf green'])
   })
 
   test('the wallet’s accepted offer screen says when delivery is taking too long', async () => {
@@ -515,7 +550,7 @@ describe('a wallet with its own offer and proof request screens', () => {
     const tree = await mount({ oobRecordId: 'proof-invitation' })
     expect(route()).toBe('Invitation')
     expect(has(tree, 'app-proof proof-one')).toBe(true)
-    expect(cards(tree)).toHaveLength(2)
+    const drawn = drawnCards(tree)
 
     await press(tree, 'share')
 
@@ -532,8 +567,19 @@ describe('a wallet with its own offer and proof request screens', () => {
         },
       ],
     ])
+    type Sent = Record<'attributes' | 'predicates', Record<string, ReturnType<typeof match>>>
+    const sent = appAcceptRequest.mock.calls[0][1].indy as Sent
+    const { colour } = sent.attributes
+    const { shelf } = sent.predicates
+    expect(Object.keys(drawn).sort()).toEqual([colour.credentialId, shelf.credentialId].sort())
+    expect(drawn[colour.credentialId]).toEqual(
+      expect.arrayContaining(['New Paint Card', 'colour', colour.credentialInfo!.attributes.colour])
+    )
+    // A predicate is drawn as its condition, never as the credential's value.
+    expect(drawn[shelf.credentialId]).toEqual(expect.arrayContaining(['Library Card', 'shelf', '>= 3']))
     expect(proofs.acceptRequest).not.toHaveBeenCalled()
     expect(has(tree, 'proof-sending')).toBe(true)
+    expect(reportedOutcomes()).toEqual([['shared', { ...proofResult, format: 'indy' }]])
 
     await act(async () => requests.set(proofRecord('proof-one', DidCommProofState.PresentationSent)))
     await moved()
@@ -563,6 +609,7 @@ describe('a wallet with its own offer and proof request screens', () => {
     expect(jest.mocked(proofs.sendProblemReport).mock.calls).toEqual([
       [{ proofExchangeRecordId: 'proof-one', description: 'ProofRequest.Declined' }],
     ])
+    expect(reportedOutcomes()).toEqual([['declined', proofResult]])
     expect(route()).toBe('Home')
   })
 
@@ -627,6 +674,7 @@ describe('a wallet with its own offer and proof request screens', () => {
     await press(tree, 'cancel')
 
     expect(jest.mocked(proofs.declineRequest).mock.calls).toEqual([[{ proofExchangeRecordId: 'proof-one' }]])
+    expect(reportedOutcomes()).toEqual([['cancelled', proofResult]])
     expect(route()).toBe('Home')
   })
 
@@ -637,6 +685,7 @@ describe('a wallet with its own offer and proof request screens', () => {
     await act(async () => requests.set(proofRecord('proof-one', DidCommProofState.Abandoned)))
     await moved()
 
+    expect(reportedOutcomes()).toEqual([['endedElsewhere', { ...proofResult, state: 'abandoned' }]])
     expect(route()).toBe('Home')
   })
 })
