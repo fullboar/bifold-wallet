@@ -1,5 +1,5 @@
 import { Field } from '@bifold/oca/build/legacy'
-import { RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { MutableRefObject, RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../../container-api'
@@ -128,30 +128,54 @@ const useLoadFailureReport = (
   }, [status, thrown, operation, isConfirmationOpen, onFailed, t])
 }
 
-export const useOpenIDCredentialOfferViewModel = ({
-  credential,
-  services,
-  onAccepted,
-  onDeclined,
-  onFailed,
-}: OpenIDCredentialOfferViewModelArgs): OpenIDCredentialOfferViewModel => {
-  const { t } = useTranslation()
-  const [logger] = useServices([TOKENS.UTIL_LOGGER])
-  const { saveCredential, declineCredential, resolveBundle } = services
-  const offer = usePreparedOffer(credential, resolveBundle, logger)
-  const { display, fields, status } = offer
+const useDeclineOffer = (
+  { credential, services, onDeclined }: OpenIDCredentialOfferViewModelArgs,
+  operation: MutableRefObject<Operation>,
+  logger: BifoldLogger
+) => {
+  const [isDeclineConfirmationVisible, setDeclineConfirmationVisible] = useState(false)
+  const { declineCredential } = services
 
-  // A ref, so two calls in one tick can't both run.
-  const operation = useRef<Operation>('idle')
+  const handleToggleDeclineConfirmation = useCallback(() => {
+    if (operation.current === 'idle') {
+      setDeclineConfirmationVisible((visible) => !visible)
+    }
+  }, [operation])
+
+  const handleConfirmDecline = useCallback(async () => {
+    if (operation.current !== 'idle' || !isDeclineConfirmationVisible) {
+      return
+    }
+
+    operation.current = 'declining'
+    try {
+      await declineCredential(credential)
+    } catch (thrown) {
+      // Nothing was saved and the user has refused, so the offer still ends as declined.
+      logger.error('Failed to clear a declined replacement', { errorName: errorName(thrown) })
+    }
+
+    operation.current = 'declined'
+    setDeclineConfirmationVisible(false)
+    onDeclined({ credentialId: credential.id })
+  }, [credential, operation, isDeclineConfirmationVisible, declineCredential, onDeclined, logger])
+
+  return { isDeclineConfirmationVisible, handleToggleDeclineConfirmation, handleConfirmDecline }
+}
+
+const useAcceptOffer = (
+  { credential, services, onAccepted, onFailed }: OpenIDCredentialOfferViewModelArgs,
+  operation: MutableRefObject<Operation>,
+  isAllowed: boolean
+) => {
+  const { t } = useTranslation()
   // Stays set after a save that worked.
   const [isSaveHeld, setSaveHeld] = useState(false)
   const [isAcceptViewVisible, setAcceptViewVisible] = useState(false)
-  const [isDeclineConfirmationVisible, setDeclineConfirmationVisible] = useState(false)
-
-  useLoadFailureReport(onFailed, offer, operation, isDeclineConfirmationVisible)
+  const { saveCredential } = services
 
   const handleAccept = useCallback(async () => {
-    if (operation.current !== 'idle' || isDeclineConfirmationVisible || !canAccept(status)) {
+    if (operation.current !== 'idle' || !isAllowed) {
       return
     }
 
@@ -171,45 +195,36 @@ export const useOpenIDCredentialOfferViewModel = ({
     operation.current = 'accepted'
     setAcceptViewVisible(true)
     onAccepted({ credentialId: credential.id })
-  }, [credential, status, isDeclineConfirmationVisible, saveCredential, onAccepted, onFailed, t])
+  }, [credential, operation, isAllowed, saveCredential, onAccepted, onFailed, t])
 
-  const handleToggleDeclineConfirmation = useCallback(() => {
-    if (operation.current === 'idle') {
-      setDeclineConfirmationVisible((visible) => !visible)
-    }
-  }, [])
+  return { isSaveHeld, isAcceptViewVisible, handleAccept }
+}
 
-  const handleConfirmDecline = useCallback(async () => {
-    if (operation.current !== 'idle' || !isDeclineConfirmationVisible) {
-      return
-    }
+export const useOpenIDCredentialOfferViewModel = (
+  args: OpenIDCredentialOfferViewModelArgs
+): OpenIDCredentialOfferViewModel => {
+  const { credential, services, onFailed } = args
+  const { t } = useTranslation()
+  const [logger] = useServices([TOKENS.UTIL_LOGGER])
+  const offer = usePreparedOffer(credential, services.resolveBundle, logger)
+  // A ref, so two calls in one tick can't both run.
+  const operation = useRef<Operation>('idle')
+  const decline = useDeclineOffer(args, operation, logger)
+  const { isDeclineConfirmationVisible } = decline
+  const isAcceptAllowed = canAccept(offer.status) && !isDeclineConfirmationVisible
+  const { isSaveHeld, ...accept } = useAcceptOffer(args, operation, isAcceptAllowed)
+  useLoadFailureReport(onFailed, offer, operation, isDeclineConfirmationVisible)
 
-    operation.current = 'declining'
-    try {
-      await declineCredential(credential)
-    } catch (thrown) {
-      // Nothing was saved and the user has refused, so the offer still ends as declined.
-      logger.error('Failed to clear a declined replacement', { errorName: errorName(thrown) })
-    }
-
-    operation.current = 'declined'
-    setDeclineConfirmationVisible(false)
-    onDeclined({ credentialId: credential.id })
-  }, [credential, isDeclineConfirmationVisible, declineCredential, onDeclined, logger])
-
-  const issuerName = display?.display.issuer.name
+  const issuerName = offer.display?.display.issuer.name
 
   return {
-    credentialDisplay: display,
-    fields,
+    credentialDisplay: offer.display,
+    fields: offer.fields,
     issuerName,
     headerIssuerName: issuerName || t('ContactDetails.AContact'),
-    isAcceptEnabled: canAccept(status) && !isSaveHeld && !isDeclineConfirmationVisible,
+    isAcceptEnabled: isAcceptAllowed && !isSaveHeld,
     isDeclineEnabled: !isSaveHeld && !isDeclineConfirmationVisible,
-    isAcceptViewVisible,
-    isDeclineConfirmationVisible,
-    handleAccept,
-    handleToggleDeclineConfirmation,
-    handleConfirmDecline,
+    ...accept,
+    ...decline,
   }
 }
