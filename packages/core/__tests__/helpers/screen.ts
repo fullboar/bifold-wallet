@@ -17,6 +17,7 @@ type ScreenKey =
   | 'ConfirmRemoveButton'
   | 'CredentialAddedToYourWallet'
   | 'CredentialOnTheWay'
+  | 'DeclineCredentialOffer'
   | 'DismissCredentialOffer'
   | 'DismissOffer'
   | 'DismissProofRecord'
@@ -26,6 +27,7 @@ type ScreenKey =
   | 'SendingProofRequest'
   | 'SentProofRequest'
   | 'TakingTooLong'
+  | `select:${string}`
 
 const messages = {
   CredentialAddedToYourWallet: 'CredentialOffer.CredentialAddedToYourWallet',
