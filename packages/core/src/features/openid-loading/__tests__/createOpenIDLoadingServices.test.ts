@@ -69,6 +69,21 @@ describe('createOpenIDLoadingServices', () => {
     expect(record.metadata.set).not.toHaveBeenCalledWith(refreshCredentialMetadataKey, expect.anything())
   })
 
+  test('openOffer hands the offer to the token request, and its response to the credential request', async () => {
+    const dpop = { alg: 'ES256', jwk: { toJson: () => ({}) }, nonce: 'fake-dpop-nonce' }
+    holder.requestToken.mockResolvedValue({ accessToken: 'fake-access-token', cNonce: 'fake-c-nonce', dpop })
+
+    await services().openOffer(OFFER)
+
+    expect(holder.requestToken.mock.calls[0][0].resolvedCredentialOffer).toBe(resolvedOffer)
+    expect(holder.requestCredentials.mock.calls[0][0]).toMatchObject({
+      resolvedCredentialOffer: resolvedOffer,
+      accessToken: 'fake-access-token',
+      cNonce: 'fake-c-nonce',
+    })
+    expect(holder.requestCredentials.mock.calls[0][0].dpop).toBe(dpop)
+  })
+
   test('with attestation on, openOffer sends the stored attestation', async () => {
     await services({ enableAttestation: true }).openOffer(OFFER)
     expect(retrieveAttestationJWT.mock.calls).toEqual([[agent]])
@@ -151,6 +166,18 @@ describe('createOpenIDLoadingServices', () => {
 
     await expect(services().openOffer(OFFER)).rejects.toBeInstanceOf(Error)
     receive.mockRestore()
+  })
+
+  test('an offer whose authorization server has no issuer is rejected', async () => {
+    holder.resolveCredentialOffer.mockResolvedValue({
+      ...resolvedOffer,
+      metadata: {
+        ...resolvedOffer.metadata,
+        authorizationServers: [{ token_endpoint: 'https://issuer.example/token' }],
+      },
+    })
+
+    await expect(services().openOffer(OFFER)).rejects.toBeInstanceOf(Error)
   })
 
   test('openPresentationRequest gives the request', async () => {

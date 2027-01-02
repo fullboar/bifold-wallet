@@ -43,4 +43,14 @@ describe('OpenIDLoadingView', () => {
     )
     expect(mountings).toEqual(['offer-link', 'another', 'another'])
   })
+
+  test('two request links in a row each start their own load', () => {
+    const request = (openIDPresentationUri: string) =>
+      ({ ...props, openIDUri: undefined, openIDPresentationUri }) as OpenIDLoadingViewProps
+    const tree = render(<OpenIDLoadingView {...request('first')} />)
+
+    tree.rerender(<OpenIDLoadingView {...request('second')} />)
+
+    expect(mountings).toEqual(['first', 'second'])
+  })
 })
