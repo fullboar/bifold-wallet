@@ -9,7 +9,7 @@ Read the guide for the kind of change you are making before you start. Each one 
 | [`navigation.md`](navigation.md)           | Anything in a package that would move the user to another screen                    |
 | [`error-handling.md`](error-handling.md)   | Adding or changing how a package handles a failure                                  |
 | [`state-ownership.md`](state-ownership.md) | Reworking a pilot screen, or passing a feature state it used to read from the store |
-| [`feature-actions.md`](feature-actions.md) | Reworking a pilot screen, or wiring a pilot feature into a wallet                   |
+| [`feature-actions.md`](feature-actions.md) | Reworking a pilot or OpenID screen, or wiring one of those features into a wallet   |
 
 **Status: seed.** These describe the target for new work. The features in [`packages/core/src/features/`](../../packages/core/src/features/) follow them, apart from what [Until fixed](feature-actions.md#until-fixed) lists. Most other code in `@bifold/core` predates them. When editing existing code, follow the pattern in the file you're in; migrate only when the issue asks for it. Sections marked _Proposed_ are not yet agreed.
 
