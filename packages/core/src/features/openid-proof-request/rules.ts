@@ -26,12 +26,8 @@ export const getOpenIDSelection = ({
   if (!entryCredentials || !hasFoundRecord) return undefined
 
   return Object.entries(entryCredentials).reduce((acc: SelectedCredentialsFormat, [entryId, matches]) => {
-    const choice = choices
-      .filter(
-        (c) => c.request === request && c.entryId === entryId && matches.some((match) => match.id === c.credentialId)
-      )
-      .pop()
-    const selected = matches.find((match) => match.id === choice?.credentialId) ?? matches[0]
+    const latest = choices.filter((choice) => choice.request === request && choice.entryId === entryId).pop()
+    const selected = matches.find((match) => match.id === latest?.credentialId) ?? matches[0]
     acc[entryId] = { id: selected?.id, claimFormat: selected?.claimFormat }
     return acc
   }, {})
