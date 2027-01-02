@@ -239,8 +239,16 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
     expect(services.removeCredential.mock.calls).toEqual([[record]])
   })
 
-  test('reports a rejected removal once, as 1032, and never as removed', async () => {
-    services.removeCredential.mockRejectedValue(new Error('delete failed'))
+  class Anonymous extends Error {}
+  // The test transform names every class, so the name is taken away by hand.
+  Object.defineProperty(Anonymous, 'name', { value: '' })
+
+  test.each([
+    ['an Error subclass', new TypeError('marker-text'), 'TypeError'],
+    ['a string', 'marker-text', 'string'],
+    ['an error of an anonymous class', new Anonymous('marker-text'), 'Error'],
+  ])('reports a removal that rejects with %s once, as 1032, and never as removed', async (_, thrown, message) => {
+    services.removeCredential.mockRejectedValue(thrown)
     const hook = await renderSettled()
 
     await confirmRemoval(hook)
@@ -253,12 +261,14 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
             code: 1032,
             title: 'Error.Title1032',
             description: 'Error.Message1032',
-            message: 'delete failed',
+            message,
           }),
         },
       ],
     ])
-    expect(onFailed.mock.calls[0][0].error).toBeInstanceOf(BifoldError)
+    const [[{ error }]] = onFailed.mock.calls
+    expect(error).toBeInstanceOf(BifoldError)
+    expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain('marker-text')
     expect(onRemoved).not.toHaveBeenCalled()
   })
 
@@ -481,7 +491,7 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
     await act(async () => removal.reject(new Error('delete failed')))
 
     expect(onFailed.mock.calls).toEqual([
-      [{ operation: 'remove', error: expect.objectContaining({ code: 1032, message: 'delete failed' }) }],
+      [{ operation: 'remove', error: expect.objectContaining({ code: 1032, message: 'Error' }) }],
     ])
     expect(onRemoved).not.toHaveBeenCalled()
   })
