@@ -53,7 +53,6 @@ const drawn = (node: any, testID: string, found: any[] = []): any[] => {
   return found
 }
 
-// Shows every hidden value, then reads the rows as they are drawn.
 const expectRows = async (tree: RenderAPI, rows: { card: string; email: string }[]) => {
   for (let index = 0; index < tree.queryAllByTestId(testIdWithKey('ShowHide')).length; index++) {
     fireEvent.press(tree.getAllByTestId(testIdWithKey('ShowHide'))[index])
