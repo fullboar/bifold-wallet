@@ -199,12 +199,8 @@ const readServerResponse = (serverResponse?: { status: number; body: unknown }) 
   const { status, body } = serverResponse
   const address = typeof body === 'object' ? (body as { redirect_uri?: unknown } | null)?.redirect_uri : undefined
   const redirectUri = typeof address === 'string' ? address : undefined
-  const refusal =
-    status < 200 || status > 299
-      ? { status, error: new Error(`Error while accepting authorization request. ${body as string}`) }
-      : undefined
 
-  return { redirectUri, refusal }
+  return { redirectUri, refusal: status < 200 || status > 299 ? { status, body } : undefined }
 }
 
 const selectCredentials = ({ agent, requestRecord, selectedProofCredentials }: ShareProofArgs) => {
@@ -269,7 +265,7 @@ export const shareProof = async (args: ShareProofArgs) => {
     }
 
     if (refusal) {
-      throw refusal.error
+      throw new Error(`Error while accepting authorization request. ${refusal.body as string}`)
     }
 
     return result

@@ -334,6 +334,14 @@ describe('getCredentialsForProofRequest', () => {
     expect(jest.mocked(Linking.openURL).mock.calls).toEqual([['https://verifier.example.com/failed']])
   })
 
+  test('opens the address of an error answer whose body can’t be turned into text', async () => {
+    const body = { redirect_uri: 'https://verifier.example.com/failed', toString: null, valueOf: null }
+
+    await expect(shareProof(answered(400, body))).rejects.toThrow('Error accepting proof request.')
+
+    expect(jest.mocked(Linking.openURL).mock.calls).toEqual([['https://verifier.example.com/failed']])
+  })
+
   test('rejects when the address can’t be opened', async () => {
     jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error('nothing opens this'))
 
