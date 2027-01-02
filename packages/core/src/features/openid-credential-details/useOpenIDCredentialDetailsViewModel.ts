@@ -192,7 +192,7 @@ export const useOpenIDCredentialDetailsViewModel = (
   const { credentialId, type, services, onFailed } = args
   const { t, i18n } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
-  // What a caller rebuilds on each render must not read, resolve or report again.
+  // The newest values. A change in one is no reason to read, resolve or report again.
   const latest = useRef({ services, onFailed, t, logger })
   latest.current = { services, onFailed, t, logger }
 
