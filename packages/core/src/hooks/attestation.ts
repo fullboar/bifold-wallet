@@ -10,8 +10,10 @@ import { withRetry } from '../utils/network'
 import { Agent, Kms } from '@credo-ts/core'
 import { encodeToBase64Url } from '@openid4vc/utils'
 import { GetAttestationJWTPayload } from 'types/attestation'
-
-const WALLET_ATTEST_STORAGE_KEY = 'walletAttestStorage'
+import {
+  readStoredAttestationJWT,
+  WALLET_ATTEST_STORAGE_KEY,
+} from '../features/openid-loading/readStoredAttestationJWT'
 
 export const useAttestation = () => {
 
@@ -52,13 +54,7 @@ export const useAttestation = () => {
   const retrieveAttestationJWT = useCallback(async (agent: Agent): Promise<string> => {
     try {
 
-      const storedAttestationData = await agent.genericRecords.findById(WALLET_ATTEST_STORAGE_KEY)
-      const attestationJwt = storedAttestationData?.content?.["attestationJwt"] as string ?? null
-
-      if (!attestationJwt)
-        throw new Error('No stored attestation data')
-
-      return attestationJwt
+      return await readStoredAttestationJWT(agent)
 
     } catch (err: any) {
       logger.error(err?.message ?? 'Error retrieving attestation JWT')

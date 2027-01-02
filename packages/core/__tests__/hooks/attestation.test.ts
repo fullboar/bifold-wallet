@@ -337,6 +337,41 @@ describe('useAttestation', () => {
     })
   })
 
+  describe('retrieveAttestationJWT', () => {
+    const retrieve = () => {
+      const { result } = renderHook(() => useAttestation())
+      return result.current.retrieveAttestationJWT(mockAgent as any)
+    }
+
+    it('returns the stored token', async () => {
+      mockAgent.genericRecords.findById.mockResolvedValueOnce({ content: { attestationJwt: 'stored-marker' } } as never)
+
+      await expect(retrieve()).resolves.toBe('stored-marker')
+      expect(mockAgent.genericRecords.findById).toHaveBeenCalledWith('walletAttestStorage')
+      expect(mockLogger.error).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['there is no stored record', () => Promise.resolve(null), 'No stored attestation data'],
+      [
+        'the stored token is empty',
+        () => Promise.resolve({ content: { attestationJwt: '' } }),
+        'No stored attestation data',
+      ],
+    ])('keeps its log line and error when %s', async (_, read, line) => {
+      mockAgent.genericRecords.findById.mockImplementationOnce(read as never)
+
+      await expect(retrieve()).rejects.toStrictEqual(new Error('Error retrieving attestation JWT'))
+      expect(mockLogger.error.mock.calls).toEqual([[line]])
+    })
+
+    it('throws its own error when the read fails', async () => {
+      mockAgent.genericRecords.findById.mockRejectedValueOnce(new Error('marker text') as never)
+
+      await expect(retrieve()).rejects.toStrictEqual(new Error('Error retrieving attestation JWT'))
+    })
+  })
+
   // ── Challenge fetching ───────────────────────────────────────────────────────
 
   describe('challenge fetching', () => {

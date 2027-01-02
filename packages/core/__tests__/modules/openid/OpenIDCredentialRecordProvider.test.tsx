@@ -56,9 +56,11 @@ jest.mock('@bifold/react-hooks/build/recordUtils', () => ({
   recordsRemovedByType: jest.fn(),
 }))
 
+const mockI18n = { language: 'en' }
+
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    i18n: { language: 'en' },
+    i18n: mockI18n,
   }),
 }))
 
@@ -109,6 +111,7 @@ describe('OpenIDCredentialRecordProvider', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    mockI18n.language = 'en'
 
     mockUseServices.mockImplementation((tokens) => {
       expect(tokens).toEqual([TOKENS.UTIL_LOGGER, TOKENS.UTIL_OCA_RESOLVER])
@@ -254,5 +257,56 @@ describe('OpenIDCredentialRecordProvider', () => {
     expect(bundle.brandingOverlay?.primaryBackgroundColor).toBe('#0a7f3f')
     expect(bundle.brandingOverlay?.backgroundImage).toBe('https://example.com/background.png')
     expect(bundle.brandingOverlay?.logo).toBe('https://example.com/logo.png')
+  })
+
+  test('resolveBundleForCredential works with a resolver that is a class', async () => {
+    class Resolver {
+      private fields = [{ label: 'Given Name' }]
+      public async resolveAllBundles() {
+        return { presentationFields: this.fields }
+      }
+    }
+    mockUseServices.mockReturnValue([logger, new Resolver()])
+    mockUseAppAgent.mockReturnValue({ agent: createAgentMock() })
+    mockGetCredentialForDisplay.mockReturnValue({ id: 'display-id', display: { issuer: {} } })
+
+    const { result } = renderHook(() => useOpenIDCredentials(), { wrapper })
+    await waitFor(() => {
+      expect(result.current.openIdState.isLoading).toBe(false)
+    })
+
+    await expect(
+      result.current.resolveBundleForCredential(createRecord(W3cCredentialRecord.prototype, { id: 'cred-1' }))
+    ).resolves.toMatchObject({ presentationFields: [{ label: 'Given Name' }] })
+  })
+
+  test('resolveBundleForCredential gives the current language to the labels and the resolver', async () => {
+    const display = { id: 'display-id', display: { issuer: {} } }
+    mockUseAppAgent.mockReturnValue({ agent: createAgentMock() })
+    mockGetCredentialForDisplay.mockReturnValue(display)
+    bundleResolver.resolveAllBundles.mockResolvedValue({})
+
+    const { result } = renderHook(() => useOpenIDCredentials(), { wrapper })
+    await waitFor(() => {
+      expect(result.current.openIdState.isLoading).toBe(false)
+    })
+    mockI18n.language = 'fr'
+    await result.current.resolveBundleForCredential(createRecord(W3cCredentialRecord.prototype, { id: 'cred-1' }))
+
+    expect(mockBuildFieldsFromW3cCredsCredential).toHaveBeenCalledWith(display, undefined, 'fr')
+    expect(bundleResolver.resolveAllBundles).toHaveBeenCalledWith(expect.objectContaining({ language: 'fr' }))
+  })
+
+  test('resolveBundleForCredential is a new function after a rerender', async () => {
+    mockUseAppAgent.mockReturnValue({ agent: createAgentMock() })
+
+    const { result, rerender } = renderHook(() => useOpenIDCredentials(), { wrapper })
+    await waitFor(() => {
+      expect(result.current.openIdState.isLoading).toBe(false)
+    })
+    const before = result.current.resolveBundleForCredential
+    rerender({})
+
+    expect(result.current.resolveBundleForCredential).not.toBe(before)
   })
 })
