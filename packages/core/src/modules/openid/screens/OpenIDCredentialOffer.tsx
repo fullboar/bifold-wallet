@@ -117,7 +117,7 @@ const OpenIDCredentialOffer: React.FC<OpenIDCredentialDetailsProps> = ({ navigat
   }
 
   const handleAcceptTouched = async () => {
-    if (!agent) {
+    if (!agent || isRemoveModalDisplayed) {
       return
     }
     // Also turns Decline off: on iOS an open confirmation can keep the result view from appearing.
@@ -213,7 +213,14 @@ const OpenIDCredentialOffer: React.FC<OpenIDCredentialDetailsProps> = ({ navigat
 
   return (
     <ScreenLayout screen={Screens.OpenIDCredentialDetails}>
-      <Record fields={overlay.presentationFields || []} hideFieldValues header={header} footer={footer} />
+      <Record
+        // Removes an open image, which on iOS would keep the result view from appearing.
+        key={String(acceptModalVisible)}
+        fields={overlay.presentationFields || []}
+        hideFieldValues
+        header={header}
+        footer={footer}
+      />
       <CredentialOfferAccept visible={acceptModalVisible} credentialId={''} confirmationOnly={true} />
       <CommonRemoveModal
         usage={ModalUsage.CredentialOfferDecline}
