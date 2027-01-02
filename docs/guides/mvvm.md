@@ -90,6 +90,7 @@ An app's own view draws everything its ViewModel reports. These are easy to miss
 - **`isLoadingViewVisible` (proof request):** while it is true, hide the buttons. Share does nothing while the proof request is loading.
 - **`isDeclineConfirmationVisible` (credential offer and proof request):** pass the decline confirmation its `onCancel` only while it is visible.
 - **`isAcceptEnabled` and `isDeclineEnabled` (OpenID credential offer):** while one is false, keep its button disabled. Accept does nothing while the decline confirmation is open, although `isAcceptEnabled` stays true. Pass the confirmation both its handlers only while it is visible.
+- **`selection`, `areButtonsEnabled` and `isDeclineConfirmationVisible` (OpenID proof request):** while `selection` is undefined, offer Dismiss, not Send and Decline. While `areButtonsEnabled` is false, keep the buttons disabled. Pass the decline confirmation both its handlers only while it is visible.
 
 `CredentialCardGen` is the card Bifold's own views draw.
 
