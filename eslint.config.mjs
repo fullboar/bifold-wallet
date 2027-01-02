@@ -138,6 +138,23 @@ export default [
     },
   },
   {
+    // Metro reads the packages' source, so a deep import would run rather than fail to resolve.
+    files: ['samples/app/**/*.{js,mjs,cjs,jsx,mjsx,ts,mts,cts,tsx,mtsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@bifold/*/*', '**/packages/**'],
+              message: "Import from a package's root, e.g. '@bifold/core'.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['eslint-rules/*-exceptions.mjs'],
     plugins: { bifold },
     rules: { 'bifold/exception-list': 'error' },
