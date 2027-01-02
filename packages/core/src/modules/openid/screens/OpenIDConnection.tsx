@@ -1,28 +1,27 @@
+import { useOptionalAgent } from '@bifold/react-hooks'
 import { StackScreenProps } from '@react-navigation/stack'
-import React, { useEffect, useState } from 'react'
-import { BackHandler, View, StyleSheet, DeviceEventEmitter } from 'react-native'
+import React, { useCallback, useEffect, useState } from 'react'
+import { BackHandler, View, StyleSheet } from 'react-native'
 
 import { DeliveryStackParams, Screens } from '../../../types/navigators'
 import { useServices, TOKENS } from '../../../container-api'
 import LoadingSpinner from '../../../components/animated/LoadingSpinner'
-import { EventTypes } from '../../../constants'
 import FullScreenErrorModal from '../../../components/modals/FullScreenErrorModal'
+import OpenIDLoadingView from '../../../features/openid-loading/OpenIDLoadingView'
+import { OpenIDLoadingActions } from '../../../features/openid-loading/useOpenIDLoadingViewModel'
 import { TabStacks } from '../../../types/navigators'
 import { BifoldError } from '../../../types/error'
 import { useTheme } from '../../../contexts/theme'
-import { useOpenID } from '../hooks/openid'
-import { isOpenIDCredentialRecord, isOpenIdProofRequestRecord } from '../credentialRecord'
+import { useOpenIDLoadingServices } from '../hooks/openid'
 
 type ConnectionProps = StackScreenProps<DeliveryStackParams, Screens.OpenIDConnection>
 
 const OpenIDConnection: React.FC<ConnectionProps> = ({ navigation, route }) => {
   const { openIDUri, openIDPresentationUri } = route.params
-  const [logger, historyEnabled] = useServices([TOKENS.UTIL_LOGGER, TOKENS.HISTORY_ENABLED])
+  const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const { ColorPalette } = useTheme()
-  const notificationRecord = useOpenID({ openIDUri, openIDPresentationUri })
-
-  const [showErrorModal, setShowErrorModal] = useState<boolean>(false)
-  const [errorDetails, setErrorDetails] = useState<Partial<BifoldError>>({})
+  const services = useOpenIDLoadingServices(useOptionalAgent().agent)
+  const [failure, setFailure] = useState<BifoldError>()
 
   const styles = StyleSheet.create({
     pageContainer: {
@@ -33,62 +32,52 @@ const OpenIDConnection: React.FC<ConnectionProps> = ({ navigation, route }) => {
   })
 
   useEffect(() => {
-    try {
-      if (!historyEnabled) {
-        logger.trace(
-          `[${Screens.OpenIDConnection}]:[logHistoryRecord] Skipping history log, either history function disabled or agent undefined!`
-        )
-        return
-      }
-    } catch (err: unknown) {
-      logger.error(`[${Screens.OpenIDConnection}]:[logHistoryRecord] Error saving history: ${err}`)
-    }
-  }, [historyEnabled, logger])
-
-  useEffect(() => {
     const backHandler = BackHandler.addEventListener('hardwareBackPress', () => true)
     return () => backHandler.remove()
   }, [])
 
-  useEffect(() => {
-    if (!notificationRecord) {
-      return
-    }
-
-    if (isOpenIDCredentialRecord(notificationRecord)) {
+  const onOfferReady = useCallback<OpenIDLoadingActions['onOfferReady']>(
+    ({ credential }) => {
       logger?.info(`Connection: Handling OpenID4VCi Credential, navigate to CredentialOffer`)
-      navigation.replace(Screens.OpenIDCredentialOffer, {
-        credential: notificationRecord,
-      })
-      return
+      navigation.replace(Screens.OpenIDCredentialOffer, { credential })
+    },
+    [logger, navigation]
+  )
+
+  const onProofRequestReady = useCallback<OpenIDLoadingActions['onProofRequestReady']>(
+    ({ request }) => {
+      navigation.replace(Screens.OpenIDProofPresentation, { credential: request })
+    },
+    [navigation]
+  )
+
+  const onFailed = useCallback<OpenIDLoadingActions['onFailed']>(({ error }) => setFailure(error), [])
+
+  const actions = { onOfferReady, onProofRequestReady, onFailed }
+
+  const loading = () => {
+    if (services && openIDUri) {
+      return <OpenIDLoadingView openIDUri={openIDUri} services={services} {...actions} />
     }
 
-    if (isOpenIdProofRequestRecord(notificationRecord)) {
-      navigation.replace(Screens.OpenIDProofPresentation, { credential: notificationRecord })
+    if (services && openIDPresentationUri) {
+      return <OpenIDLoadingView openIDPresentationUri={openIDPresentationUri} services={services} {...actions} />
     }
-  }, [logger, navigation, notificationRecord])
 
-  useEffect(() => {
-    const handler = DeviceEventEmitter.addListener(EventTypes.OPENID_CONNECTION_ERROR, (err: BifoldError) => {
-      setShowErrorModal(true)
-      setErrorDetails({
-        ...err,
-      })
-    })
-    return () => {
-      handler.remove()
-    }
-  }, [])
+    return (
+      <View style={styles.pageContainer}>
+        <LoadingSpinner color={ColorPalette.brand.loadingIcon} name="loading" size={50} />
+      </View>
+    )
+  }
 
   return (
     <>
-      <View style={styles.pageContainer}>
-        <LoadingSpinner color={ColorPalette.brand.loadingIcon} name='loading' size={50}/>
-      </View>
+      {loading()}
       <FullScreenErrorModal
-        errorTitle={errorDetails?.title ?? ''}
-        errorDescription={errorDetails?.description ?? ''}
-        visible={showErrorModal}
+        errorTitle={failure?.title ?? ''}
+        errorDescription={failure?.description ?? ''}
+        visible={Boolean(failure)}
         onPressCTA={() => {
           navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
         }}
