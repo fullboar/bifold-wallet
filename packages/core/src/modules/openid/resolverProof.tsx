@@ -23,6 +23,18 @@ type SelectedProofCredentials = Record<
   }
 >
 
+export type OpenIDShareAnswer = { redirectUri?: string }
+
+export class OpenIDShareError extends Error {
+  /** Set when the verifier answered with an error and an address. */
+  readonly redirectUri?: string
+
+  public constructor(message: string, redirectUri?: string) {
+    super(message)
+    this.redirectUri = redirectUri
+  }
+}
+
 /**
  * Entry point for the OpenID4VP flow after QR scanning / deeplink / paste handling
  * has identified an OpenID authorization request.
@@ -166,6 +178,55 @@ const getDcqlCredentialsForRequest = (
   )
 }
 
+type ShareProofArgs = {
+  agent: Agent
+  requestRecord: OpenId4VPRequestRecord
+  selectedProofCredentials: SelectedProofCredentials
+}
+
+const submitProof = async ({ agent, requestRecord, selectedProofCredentials }: ShareProofArgs) => {
+  const presentationExchange = requestRecord.presentationExchange
+    ? {
+        credentials: getPexCredentialsForRequest(
+          requestRecord.presentationExchange.credentialsForRequest,
+          selectedProofCredentials
+        ),
+      }
+    : undefined
+
+  const dcql =
+    !presentationExchange && requestRecord.dcql
+      ? {
+          credentials: getDcqlCredentialsForRequest(agent, requestRecord.dcql.queryResult, selectedProofCredentials),
+        }
+      : undefined
+
+  if (!presentationExchange && !dcql) {
+    throw new Error('Unsupported authorization request: missing presentation exchange or dcql parameters.')
+  }
+
+  const result = await agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
+    authorizationRequestPayload: requestRecord.authorizationRequestPayload,
+    presentationExchange,
+    dcql,
+    origin: requestRecord.origin,
+  })
+
+  const { serverResponse } = result
+  const redirectUri =
+    serverResponse && typeof serverResponse.body === 'object' && typeof serverResponse.body?.redirect_uri === 'string'
+      ? serverResponse.body.redirect_uri
+      : undefined
+  const refusal =
+    serverResponse && (serverResponse.status < 200 || serverResponse.status > 299)
+      ? new Error(`Error while accepting authorization request. ${serverResponse.body as string}`)
+      : undefined
+
+  return { result, redirectUri, refusal }
+}
+
+const shareFailureMessage = (error: unknown) => `Error accepting proof request. ${(error as Error)?.message ?? error}`
+
 /**
  * Submit phase for OpenID4VP after the user has reviewed the request and chosen
  * which credentials to share.
@@ -177,60 +238,36 @@ const getDcqlCredentialsForRequest = (
  * It then maps those selections into the Credo input expected for either
  * presentation exchange or DCQL and submits the authorization response.
  */
-export const shareProof = async ({
-  agent,
-  requestRecord,
-  selectedProofCredentials,
-}: {
-  agent: Agent
-  requestRecord: OpenId4VPRequestRecord
-  selectedProofCredentials: SelectedProofCredentials
-}) => {
+export const shareProof = async (args: ShareProofArgs) => {
   try {
-    const presentationExchange = requestRecord.presentationExchange
-      ? {
-          credentials: getPexCredentialsForRequest(
-            requestRecord.presentationExchange.credentialsForRequest,
-            selectedProofCredentials
-          ),
-        }
-      : undefined
-
-    const dcql =
-      !presentationExchange && requestRecord.dcql
-        ? {
-            credentials: getDcqlCredentialsForRequest(agent, requestRecord.dcql.queryResult, selectedProofCredentials),
-          }
-        : undefined
-
-    if (!presentationExchange && !dcql) {
-      throw new Error('Unsupported authorization request: missing presentation exchange or dcql parameters.')
-    }
-
-    const result = await agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
-      authorizationRequestPayload: requestRecord.authorizationRequestPayload,
-      presentationExchange,
-      dcql,
-      origin: requestRecord.origin,
-    })
+    const { result, redirectUri, refusal } = await submitProof(args)
 
     // if redirect_uri is provided, open it in the browser
     // Even if the response returned an error, we must open this uri
-    if (
-      result.serverResponse &&
-      typeof result.serverResponse.body === 'object' &&
-      typeof result.serverResponse.body?.redirect_uri === 'string'
-    ) {
-      await Linking.openURL(result.serverResponse.body.redirect_uri)
+    if (redirectUri !== undefined) {
+      await Linking.openURL(redirectUri)
     }
 
-    if (result.serverResponse && (result.serverResponse.status < 200 || result.serverResponse.status > 299)) {
-      throw new Error(`Error while accepting authorization request. ${result.serverResponse.body as string}`)
+    if (refusal) {
+      throw refusal
     }
 
     return result
   } catch (error) {
     // Handle biometric authentication errors
-    throw new Error(`Error accepting proof request. ${(error as Error)?.message ?? error}`)
+    throw new Error(shareFailureMessage(error))
   }
+}
+
+/** {@link shareProof}, but opens nothing. Rejects with an {@link OpenIDShareError}. */
+export const sendProof = async (args: ShareProofArgs): Promise<OpenIDShareAnswer> => {
+  const { redirectUri, refusal } = await submitProof(args).catch((error: unknown) => {
+    throw new OpenIDShareError(shareFailureMessage(error))
+  })
+
+  if (refusal) {
+    throw new OpenIDShareError(shareFailureMessage(refusal), redirectUri)
+  }
+
+  return { redirectUri }
 }
