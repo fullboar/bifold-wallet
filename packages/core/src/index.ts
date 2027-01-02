@@ -335,3 +335,4 @@ export type {
 export { default as ProofRequestAcceptView } from './features/proof-request-accept/ProofRequestAcceptView'
 export { useProofRequestAcceptViewModel } from './features/proof-request-accept/useProofRequestAcceptViewModel'
 export { toAttestationFailure } from './hooks/attestation-failure'
+export { CredentialErrors } from './types/credentials'

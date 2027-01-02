@@ -11,7 +11,7 @@ Read before reworking a pilot screen, or wiring a pilot feature into a wallet. I
 type Failure<Operation extends string> = { error: BifoldError; operation: Operation }
 ```
 
-The package root exports `Failure` as `FeatureFailure`, and the default views as `ConnectionView`, `CredentialOfferView`, `CredentialOfferAcceptView`, `ProofRequestView`, `ProofRequestAcceptView` and `CredentialPickerView`.
+The package root exports `Failure` as `FeatureFailure`, and the default views as `ConnectionView`, `CredentialOfferView`, `CredentialOfferAcceptView`, `ProofRequestView`, `ProofRequestAcceptView` and `CredentialPickerView`. It also exports `CredentialErrors`, the values in a card's `errors`.
 
 - **An outcome action fires once, when its Credo call has resolved**, not when the button is pressed. These are the offer's `onAccepted` and `onDeclined`, and the proof request's `onShared`, `onDeclined` and `onCancelled`. The tables say when every other action fires, and which can repeat.
 - **The resolved call is the only signal that a message was sent.** It means Credo's send call completed, not that the other side received the message, which may only be queued for pickup. A rejected call doesn't prove that nothing arrived. Credo saves the record's new state before it sends. A view that follows the record can move on, and `onDone` can fire, before `onAccepted` or `onShared`, or before `onFailed`.

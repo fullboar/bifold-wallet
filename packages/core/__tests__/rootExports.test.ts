@@ -15,6 +15,7 @@ import {
   createProofRequestServices,
   CredentialCardGen,
   CredentialCardProps,
+  CredentialErrors,
   CredentialOfferAcceptView,
   CredentialOfferActions,
   CredentialOfferResult,
@@ -57,6 +58,7 @@ import { createProofRequestServices as sourceProofServices } from '../src/featur
 import SourceProofRequestScreen from '../src/features/proof-request/ProofRequestScreen'
 import * as proofRequest from '../src/features/proof-request/useProofRequestViewModel'
 import { toAttestationFailure as sourceAttestationFailure } from '../src/hooks/attestation-failure'
+import { CredentialErrors as SourceCredentialErrors } from '../src/types/credentials'
 
 // The type exports the root already had. `yarn typecheck` fails if one goes.
 export type {
@@ -203,6 +205,15 @@ export const buildServices = (
   return { connectionServices, offerServices, proofRequestServices }
 }
 
+// Never called. An app has no card type to name, so it reaches a card through its ViewModel.
+export const hasRevokedCard = (
+  request: ReturnType<typeof useProofRequestViewModel>,
+  pickerModel: ReturnType<typeof useCredentialPickerViewModel>
+) =>
+  [...request.missingCards, ...request.heldCards, ...pickerModel.cards].some((card) =>
+    card.errors.includes(CredentialErrors.Revoked)
+  )
+
 describe('what the package root exports', () => {
   test.each([
     ['ConnectionView', ConnectionView, SourceConnectionView],
@@ -230,6 +241,17 @@ describe('what the package root exports', () => {
   ])('%s is the one its feature defines', (_, exported, defined) => {
     expect(defined).toBeInstanceOf(Function)
     expect(exported).toBe(defined)
+  })
+
+  test('CredentialErrors has the members and values an app relies on', () => {
+    const members = Object.entries(CredentialErrors).filter(([name]) => Number.isNaN(Number(name)))
+
+    expect(CredentialErrors).toBe(SourceCredentialErrors)
+    expect(members).toEqual([
+      ['Revoked', 0],
+      ['NotInWallet', 1],
+      ['PredicateError', 2],
+    ])
   })
 
   // A name that is gone, or one that was not meant to be added, changes this list.
