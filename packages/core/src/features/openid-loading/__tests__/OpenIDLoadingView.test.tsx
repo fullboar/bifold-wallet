@@ -13,7 +13,7 @@ const props = {
   onOfferReady: jest.fn(),
   onProofRequestReady: jest.fn(),
   onFailed: jest.fn(),
-} as OpenIDLoadingViewProps
+} as Extract<OpenIDLoadingViewProps, { openIDUri: string }>
 
 describe('OpenIDLoadingView', () => {
   const mountings: unknown[] = []

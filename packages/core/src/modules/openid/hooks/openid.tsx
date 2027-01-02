@@ -55,12 +55,7 @@ export const useOpenID = ({
         return await services.openOffer(uri)
       } catch (err: unknown) {
         const errorMessage = err instanceof Error ? err.message : String(err)
-        const error = new BifoldError(
-          t('Error.Title1024'),
-          errorMessage,
-          errorMessage,
-          1043
-        )
+        const error = new BifoldError(t('Error.Title1024'), errorMessage, errorMessage, 1043)
         DeviceEventEmitter.emit(EventTypes.OPENID_CONNECTION_ERROR, error)
       }
     },
@@ -80,12 +75,7 @@ export const useOpenID = ({
         return record
       } catch (err: unknown) {
         const errorMessage = err instanceof Error ? err.message : String(err)
-        const error = new BifoldError(
-          t('Error.Title1043'),
-          errorMessage,
-          errorMessage,
-          1043
-        )
+        const error = new BifoldError(t('Error.Title1043'), errorMessage, errorMessage, 1043)
         DeviceEventEmitter.emit(EventTypes.OPENID_CONNECTION_ERROR, error)
       }
     },
