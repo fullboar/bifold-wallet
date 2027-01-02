@@ -196,6 +196,7 @@ describe('useOpenIDCredentialOfferViewModel', () => {
         },
       })
       const [[{ error }]] = onFailed.mock.calls
+      expect(error).toBeInstanceOf(BifoldError)
       expect(JSON.stringify(error, Object.getOwnPropertyNames(error))).not.toContain('marker-text')
       expect(onAccepted).not.toHaveBeenCalled()
       expect(hook.result.current.isAcceptViewVisible).toBe(false)
