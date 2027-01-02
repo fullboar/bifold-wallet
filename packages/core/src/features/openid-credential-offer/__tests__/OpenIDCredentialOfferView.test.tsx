@@ -6,8 +6,9 @@ import {
   testW3cCredentialRecord,
   testW3cCredentialRecord2,
 } from '../../../../__tests__/screens/fixtures/w3c-proof-request'
-import { useServices } from '../../../container-api'
+import { TOKENS, useServices } from '../../../container-api'
 import { getCredentialForDisplay } from '../../../modules/openid/display'
+import { MockLogger } from '../../../testing/MockLogger'
 import { testIdWithKey } from '../../../utils/testable'
 import OpenIDCredentialOfferView, { OpenIDCredentialOfferViewProps } from '../OpenIDCredentialOfferView'
 import { OpenIDCredentialOfferViewModel, useOpenIDCredentialOfferViewModel } from '../useOpenIDCredentialOfferViewModel'
@@ -193,5 +194,73 @@ describe('OpenIDCredentialOfferView', () => {
     tree.rerender(view({ credential: testW3cCredentialRecord2 }))
 
     expect(tree.queryByText('test@email.com')).toBeNull()
+  })
+})
+
+// With the real ViewModel and `Record`, as what these rules protect crosses all three.
+describe('OpenIDCredentialOfferView with another dialog open', () => {
+  const ActualRecord = jest.requireActual('../../../components/record/Record').default
+  const actual = jest.requireActual('../useOpenIDCredentialOfferViewModel')
+  const logger = new MockLogger()
+  const resolver = { getBrandingOverlayType: () => 'aries/overlays/branding/1.0' }
+  const portrait = { name: 'portrait', value: 'data:image/png;base64,iVBORw0KGgo=' }
+
+  let finishSaving = () => {}
+  const services = {
+    saveCredential: jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSaving = resolve
+        })
+    ),
+    declineCredential: jest.fn(async () => undefined),
+    resolveBundle: jest.fn(async () => ({ presentationFields: [portrait] })),
+  } as unknown as OpenIDCredentialOfferViewProps['services']
+
+  const openOffer = async () => {
+    const tree = render(view({ services }))
+    await act(async () => {})
+    return tree
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.mocked(useOpenIDCredentialOfferViewModel).mockImplementation(actual.useOpenIDCredentialOfferViewModel)
+    jest
+      .mocked(useServices)
+      .mockImplementation(([token]) => (token === TOKENS.UTIL_LOGGER ? [logger] : [resolver]) as never)
+    mockRecord.mockImplementation((props) => <ActualRecord {...props} />)
+    mockCard.mockReturnValue(null)
+    mockAddedView.mockImplementation(({ visible }) => (visible ? <View testID="added-view" /> : null))
+  })
+
+  test('an image enlarged while the save runs is gone when the result shows', async () => {
+    const tree = await openOffer()
+    await press(tree, 'AcceptCredentialOffer')
+    await press(tree, 'ShowHide')
+    await press(tree, 'zoom')
+    expect(tree.queryByTestId(testIdWithKey('Dismiss'))).not.toBeNull()
+    expect(tree.queryByTestId('added-view')).toBeNull()
+
+    await act(async () => finishSaving())
+
+    expect(tree.getByTestId('added-view')).toBeTruthy()
+    expect(tree.queryByTestId(testIdWithKey('Dismiss'))).toBeNull()
+  })
+
+  test('both buttons are off while the decline confirmation is open, and on again after Cancel', async () => {
+    const tree = await openOffer()
+
+    await press(tree, 'DeclineCredentialOffer')
+
+    expect(button(tree, 'AcceptCredentialOffer')).toBeDisabled()
+    expect(button(tree, 'DeclineCredentialOffer')).toBeDisabled()
+    await press(tree, 'AcceptCredentialOffer')
+    expect(services.saveCredential).not.toHaveBeenCalled()
+
+    await press(tree, 'CancelDeclineButton')
+
+    expect(button(tree, 'AcceptCredentialOffer')).toBeEnabled()
+    expect(button(tree, 'DeclineCredentialOffer')).toBeEnabled()
   })
 })
