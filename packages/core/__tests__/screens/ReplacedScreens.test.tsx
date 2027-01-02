@@ -105,6 +105,9 @@ const AppCredentialOffer: React.FC<{ credentialId: string; navigation: Navigatio
   return (
     <View testID={`app-offer ${credentialId}`}>
       {offer.isPrepared && offer.credential && <CredentialCardGen credential={offer.credential} />}
+      {offer.fields.map((field) => (
+        <View key={field.name} testID={`field ${field.name}`} />
+      ))}
       <Button testID="accept" title="accept" onPress={offer.handleAccept} disabled={!offer.isPrepared} />
       <Button testID="decline" title="decline" onPress={offer.handleToggleDeclineConfirmation} />
       {offer.isDeclineConfirmationVisible && (
@@ -446,6 +449,16 @@ describe('a wallet with its own offer and proof request screens', () => {
 
     expect(route()).toBe('Wallet')
     expect(appReportsFailure).not.toHaveBeenCalled()
+  })
+
+  test('the wallet’s offer screen shows the attributes its own bundle lookup resolves', async () => {
+    jest
+      .mocked(credentials.getFormatData)
+      .mockResolvedValue({ offerAttributes: [{ name: 'colour', value: 'green' }] } as never)
+
+    const tree = await mount({ oobRecordId: 'offer-invitation' })
+
+    expect(has(tree, 'field colour')).toBe(true)
   })
 
   test('the wallet’s accepted offer screen says when delivery is taking too long', async () => {

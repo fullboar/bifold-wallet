@@ -1069,7 +1069,7 @@ describe('useProofRequestViewModel', () => {
       await expectShares(hook)
     })
 
-    test('with a handler taken before it began', async () => {
+    test('with a handler from an earlier render', async () => {
       const hook = await mount()
       const { handleShare } = hook.result.current
       workflowInProgress = true
