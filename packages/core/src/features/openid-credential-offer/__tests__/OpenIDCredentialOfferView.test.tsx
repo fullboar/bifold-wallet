@@ -185,7 +185,7 @@ describe('OpenIDCredentialOfferView', () => {
   test('another credential starts with its values hidden', async () => {
     const ActualRecord = jest.requireActual('../../../components/record/Record').default
     mockRecord.mockImplementation((props) => <ActualRecord {...props} />)
-    jest.mocked(useServices).mockReturnValue([{ getBrandingOverlayType: () => 'aries/overlays/branding/1.0' }])
+    jest.mocked(useServices).mockReturnValue([{ getBrandingOverlayType: () => 'aries/overlays/branding/1.0' }] as never)
     const tree = render(view())
 
     await press(tree, 'ShowHide')
