@@ -29,7 +29,7 @@ export async function verifyCredentialStatus(rec: AnyCred, logger?: BifoldLogger
     logger?.info(`${status === RefreshStatus.Valid ? '✅' : '❌'} [Verifier] ${rec.id} → ${status}`)
     return status
   } catch (e) {
-    logger?.error?.(`💥 [Verifier] ${'id' in rec ? rec.id : 'unknown'} verify failed`, { errorName: errorName(e) })
+    logger?.error?.(`💥 [Verifier] ${'id' in rec ? rec.id : 'unknown'} verify failed: ${errorName(e)}`)
     return RefreshStatus.Error
   }
 }

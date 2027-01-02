@@ -199,7 +199,7 @@ type RefreshOrchestratorOpts = {
 }
 ```
 
-`onError` receives whatever was thrown. The refresh code's own log lines for a failure carry the error's class name as `errorName`.
+`onError` receives whatever was thrown. The refresh code's own log lines for a caught error end with the error's class name.
 
 `isHardwareBackedHolderBindingEnabled` is called for each re-issue. When it returns `true`, the replacement's key is hardware-backed and only ES256 is allowed, as for a first credential. `MainContainer`'s orchestrator returns the `enableHardwareBackedHolderBinding` config value. If a wallet uses several child containers, that config comes from the child container that looked up the orchestrator last.
 

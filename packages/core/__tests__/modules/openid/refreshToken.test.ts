@@ -158,9 +158,12 @@ describe('refreshAccessToken', () => {
     )
   })
 
-  test('logs a failed token refresh by type', async () => {
-    class MarkerError extends Error {}
-    const thrown = new MarkerError('marker')
+  class MarkerError extends Error {}
+
+  test.each([
+    { kind: 'an error', thrown: new MarkerError('marker'), type: 'MarkerError' },
+    { kind: 'null', thrown: null, type: 'object' },
+  ])('logs a failed token refresh by type for $kind', async ({ thrown, type }) => {
     mockGetRefreshCredentialMetadata.mockReturnValue({
       refreshToken: 'refresh-token',
       tokenEndpoint: 'https://issuer.example/token',
@@ -175,8 +178,6 @@ describe('refreshAccessToken', () => {
       })
     ).rejects.toBe(thrown)
 
-    expect(logger.error.mock.calls).toEqual([
-      ['[refreshAccessToken] Error getting new token', { errorName: 'MarkerError' }],
-    ])
+    expect(logger.error.mock.calls).toEqual([[`[refreshAccessToken] Error getting new token: ${type}`]])
   })
 })

@@ -115,8 +115,12 @@ describe('verifyCredentialStatus', () => {
     expect(logger.error).toHaveBeenCalled()
   })
 
-  test('logs a failed status check by type', async () => {
-    class MarkerError extends Error {}
+  class MarkerError extends Error {}
+
+  test.each([
+    { kind: 'an error', thrown: new MarkerError('marker'), type: 'MarkerError' },
+    { kind: 'null', thrown: null, type: 'object' },
+  ])('logs a failed status check by type for $kind', async ({ thrown, type }) => {
     const record = createRecord(SdJwtVcRecord.prototype, {
       id: 'sdjwt-4',
       firstCredential: {
@@ -125,11 +129,11 @@ describe('verifyCredentialStatus', () => {
       compactSdJwtVc: 'header.payload.signature',
     })
     mockGetStatusListFromJWT.mockImplementationOnce(() => {
-      throw new MarkerError('marker')
+      throw thrown
     })
 
     await expect(verifyCredentialStatus(record as any, logger as any)).resolves.toBe(RefreshStatus.Error)
 
-    expect(logger.error.mock.calls).toEqual([['💥 [Verifier] sdjwt-4 verify failed', { errorName: 'MarkerError' }]])
+    expect(logger.error.mock.calls).toEqual([[`💥 [Verifier] sdjwt-4 verify failed: ${type}`]])
   })
 })

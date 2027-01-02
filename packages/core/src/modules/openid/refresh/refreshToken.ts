@@ -151,7 +151,7 @@ export async function refreshAccessToken({
 
     return data
   } catch (error) {
-    logger.error('[refreshAccessToken] Error getting new token', { errorName: errorName(error) })
+    logger.error(`[refreshAccessToken] Error getting new token: ${errorName(error)}`)
     throw error
   }
 }

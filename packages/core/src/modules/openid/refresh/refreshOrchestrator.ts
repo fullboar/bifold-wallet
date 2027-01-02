@@ -41,7 +41,7 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
       autoStart: true,
       runOnStart: false,
       flowType: OpenIDCredentialRefreshFlowType.FullReplacement,
-      onError: (e) => this.logger.error('💥 [Refresh] error', { errorName: errorName(e) }),
+      onError: (e) => this.logger.error(`💥 [Refresh] error: ${errorName(e)}`),
       listRecords: async () => [],
       toLite: toOpenIDCredentialLite,
       ...(opts ?? {}),
@@ -178,13 +178,13 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
             await this.checkRecordStatus(rec)
           }
         } catch (e) {
-          this.logger.error(`💥 [Refresh] record ${rec.id} failed`, { errorName: errorName(e) })
+          this.logger.error(`💥 [Refresh] record ${rec.id} failed: ${errorName(e)}`)
           this.opts.onError?.(e)
         }
       }
       this.logger.info('✅ [Refresh] run completed')
     } catch (e) {
-      this.logger.error('💥 [Refresh] global error', { errorName: errorName(e) })
+      this.logger.error(`💥 [Refresh] global error: ${errorName(e)}`)
       this.opts.onError?.(e)
     } finally {
       this.runningOnce = false
@@ -252,7 +252,7 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
       }
       setLastSweep(new Date(now).toISOString())
     } catch (error) {
-      this.logger.error(`💥 [Refresh] error checking ${id}`, { errorName: errorName(error) })
+      this.logger.error(`💥 [Refresh] error checking ${id}: ${errorName(error)}`)
       this.opts.onError?.(error)
     } finally {
       clearRefreshing(id)
@@ -333,7 +333,7 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
       blockAsSucceeded(id)
       this.recentlyIssued.set(newRecord.id, newRecord)
     } catch (e) {
-      this.logger.error(`💥 [Refresh] error on ${id}`, { errorName: errorName(e) })
+      this.logger.error(`💥 [Refresh] error on ${id}: ${errorName(e)}`)
       this.opts.onError?.(e)
       markInvalid(id)
     } finally {
