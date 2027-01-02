@@ -13,13 +13,22 @@ import { getCredentialsForProofRequest } from '../../modules/openid/resolverProo
 import { getCredentialConfigurationIds } from '../../modules/openid/utils/utils'
 import { BifoldAgent } from '../../utils/agent'
 
+import { readStoredAttestationJWT } from './readStoredAttestationJWT'
 import { OpenIDLoadingServices } from './useOpenIDLoadingViewModel'
 
 export type OpenIDOfferSettings = {
   enableAttestation?: boolean
   enableHardwareBackedHolderBinding?: boolean
-  /** Asked only when `enableAttestation` is on. */
-  retrieveAttestationJWT: (agent: Agent) => Promise<string>
+  /** Asked only when `enableAttestation` is on. Without it, the stored attestation is read. */
+  retrieveAttestationJWT?: (agent: Agent) => Promise<string>
+}
+
+const retrieveStoredAttestationJWT = async (agent: Agent) => {
+  try {
+    return await readStoredAttestationJWT(agent)
+  } catch {
+    throw new Error('Error retrieving attestation JWT')
+  }
 }
 
 const readOfferDetails = (resolvedCredentialOffer: OpenId4VciResolvedCredentialOffer) => {
@@ -83,7 +92,11 @@ const keepRefreshMetadata = (
 const openOffer = async (
   agent: BifoldAgent,
   uri: string,
-  { enableAttestation, enableHardwareBackedHolderBinding, retrieveAttestationJWT }: OpenIDOfferSettings
+  {
+    enableAttestation,
+    enableHardwareBackedHolderBinding,
+    retrieveAttestationJWT = retrieveStoredAttestationJWT,
+  }: OpenIDOfferSettings
 ) => {
   const resolvedCredentialOffer = await resolveOpenId4VciOffer({
     agent: agent,
