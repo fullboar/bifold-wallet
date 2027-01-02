@@ -124,9 +124,7 @@ describe('getCredentialsForProofRequest', () => {
       })
     ).rejects.toThrow('Unsupported authorization request: missing presentation exchange or dcql parameters.')
 
-    expect(logger.error).toHaveBeenCalledWith(
-      'Parsing presentation request:  Unsupported authorization request: missing presentation exchange or dcql parameters.'
-    )
+    expect(logger.error).toHaveBeenCalledWith('Parsing presentation request failed: Error')
   })
 
   test('shares a pex proof with the selected credential and opens redirect_uri when returned', async () => {

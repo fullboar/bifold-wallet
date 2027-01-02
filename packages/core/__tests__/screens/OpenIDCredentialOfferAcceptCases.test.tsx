@@ -1,6 +1,6 @@
 import { useAgent } from '@bifold/react-hooks'
 import { useNavigation } from '@react-navigation/native'
-import { render, RenderAPI } from '@testing-library/react-native'
+import { fireEvent, render, RenderAPI } from '@testing-library/react-native'
 import React from 'react'
 
 import { toOpenIDCredentialLite } from '../../src/modules/openid/credentialRecord'
@@ -13,12 +13,15 @@ import {
   collectErrors,
   expectAdded,
   expectNowAndLater,
+  imageAndResultCommits,
+  imageIsOpen,
   navigationDoubles,
   press,
   settle,
   shown,
 } from '../helpers/screen'
 import { testIdWithKey } from '../../src/utils/testable'
+import { portraitCard } from './fixtures/openid-credentials'
 import { testW3cCredentialRecord as offered, testW3cCredentialRecord2 as held } from './fixtures/w3c-proof-request'
 
 const button = (tree: RenderAPI, key: 'AcceptCredentialOffer' | 'DeclineCredentialOffer') =>
@@ -30,18 +33,15 @@ describe('accepting an OpenID credential offer', () => {
   let hook: ReturnType<typeof navigationDoubles>
   let raised: ReturnType<typeof collectErrors>
 
-  const offer = () => (
+  const offer = (credential = offered) => (
     <BasicAppContext>
-      <OpenIDCredentialOffer
-        navigation={nav.navigation as never}
-        route={{ params: { credential: offered } } as never}
-      />
+      <OpenIDCredentialOffer navigation={nav.navigation as never} route={{ params: { credential } } as never} />
     </BasicAppContext>
   )
 
-  const openOffer = async (stored = [held]) => {
+  const openOffer = async (stored = [held], credential = offered, renderScreen: typeof render = render) => {
     apis = addOpenIdApis(jest.mocked(useAgent)(), stored)
-    const tree = render(offer())
+    const tree = renderScreen(offer(credential))
     await settle()
     return tree
   }
@@ -245,5 +245,74 @@ describe('accepting an OpenID credential offer', () => {
     expect(raised.errors).toEqual([])
     expect(nav.parentNavigate).not.toHaveBeenCalled()
     hook.expectWentNowhere()
+  })
+
+  test('an image enlarged while Accept is held is removed when the added view is shown', async () => {
+    const commits = imageAndResultCommits('CredentialAddedToYourWallet')
+    const tree = await openOffer([], portraitCard, commits.render)
+    let finishStoring = () => {}
+    apis.store.mockReturnValueOnce(
+      new Promise<undefined>((resolve) => {
+        finishStoring = () => resolve(undefined)
+      })
+    )
+    await press(tree, 'AcceptCredentialOffer')
+
+    fireEvent.press(tree.getByTestId(testIdWithKey('ShowHide')))
+    await settle()
+    fireEvent.press(tree.getByTestId(testIdWithKey('zoom')))
+    await settle()
+    expect(imageIsOpen(tree)).toBe(true)
+    expect(shown(tree, 'CredentialAddedToYourWallet')).toBe(false)
+
+    finishStoring()
+    await settle()
+
+    await expectNowAndLater(() => {
+      expect(imageIsOpen(tree)).toBe(false)
+      expectAdded(tree)
+      expect(apis.store.mock.calls).toEqual([[{ record: portraitCard }]])
+      expect(raised.errors).toEqual([])
+    })
+    commits.expectNeverTogether()
+  })
+
+  test('Accept pressed straight after Decline starts nothing, and works after Cancel', async () => {
+    const tree = await openOffer([])
+    const accept = button(tree, 'AcceptCredentialOffer')
+    const decline = button(tree, 'DeclineCredentialOffer')
+
+    // Two presses with nothing awaited between them.
+    fireEvent.press(decline)
+    fireEvent.press(accept)
+
+    await expectNowAndLater(() => {
+      expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
+      expect(apis.store).not.toHaveBeenCalled()
+      expect(shown(tree, 'CredentialAddedToYourWallet')).toBe(false)
+      expect(raised.errors).toEqual([])
+    })
+
+    await press(tree, 'CancelDeclineButton')
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expectAdded(tree)
+      expect(apis.store.mock.calls).toEqual([[{ record: offered }]])
+    })
+    expect(raised.errors).toEqual([])
+  })
+
+  test('Decline stays on while its confirmation is open', async () => {
+    const tree = await openOffer([])
+    await press(tree, 'DeclineCredentialOffer')
+
+    expect(button(tree, 'DeclineCredentialOffer')).toBeEnabled()
+    await press(tree, 'DeclineCredentialOffer')
+
+    // Decline toggles, so a press that reaches it closes the confirmation.
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
+    expect(apis.store).not.toHaveBeenCalled()
+    expect(nav.parentNavigate).not.toHaveBeenCalled()
   })
 })

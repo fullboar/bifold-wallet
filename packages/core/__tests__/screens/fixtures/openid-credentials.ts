@@ -1,7 +1,16 @@
-import { Hasher, Mdoc, MdocRecord, SdJwtVcRecord, TypedArrayEncoder } from '@credo-ts/core'
+import {
+  Hasher,
+  JsonTransformer,
+  Mdoc,
+  MdocRecord,
+  SdJwtVcRecord,
+  TypedArrayEncoder,
+  W3cCredentialRecord,
+} from '@credo-ts/core'
 
 import { setOpenId4VcCredentialMetadata } from '../../../src/modules/openid/metadata'
 import { CredentialDisplay } from '../../../src/modules/openid/types'
+import { testW3cCredentialRecord } from './w3c-proof-request'
 
 const createdAt = new Date('2024-01-01T00:00:00Z')
 
@@ -44,6 +53,38 @@ setOpenId4VcCredentialMetadata(employeeCard, {
 export const contractorCard = sdJwtRecord(
   'contractor-card',
   compact(sdJwtPayload('ContractorCard', { contract_number: 'C-2002' }))
+)
+
+export const portraitCard = JsonTransformer.fromJSON(
+  {
+    ...JsonTransformer.toJSON(testW3cCredentialRecord),
+    id: 'portrait-card',
+    credential: {
+      ...JsonTransformer.toJSON(testW3cCredentialRecord.firstCredential),
+      credentialSubject: { portrait: 'data:image/png;base64,iVBORw0KGgo=' },
+    },
+  },
+  W3cCredentialRecord
+)
+
+export const residentCredential = {
+  '@context': ['https://www.w3.org/2018/credentials/v1'],
+  type: ['VerifiableCredential', 'ResidentCard'],
+  issuer: 'did:example:issuer',
+  issuanceDate: '2024-01-01T00:00:00Z',
+  credentialSubject: { given_name: 'Ada', family_name: 'Lovelace', birth_date: '1990-02-03' },
+  proof: {
+    type: 'Ed25519Signature2018',
+    proofPurpose: 'assertionMethod',
+    verificationMethod: 'did:example:issuer#key',
+    created: '2024-01-01T00:00:00Z',
+    jws: 'c2ln',
+  },
+}
+
+export const residentCard = JsonTransformer.fromJSON(
+  { id: 'resident-card', createdAt: createdAt.toISOString(), credential: residentCredential },
+  W3cCredentialRecord
 )
 
 export const undisplayable = sdJwtRecord('undisplayable', 'not-an-sd-jwt')

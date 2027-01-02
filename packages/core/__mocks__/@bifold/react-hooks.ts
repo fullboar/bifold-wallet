@@ -553,6 +553,7 @@ const agent = {
 
 //mocked react hooks should return singleton objects to avoid unecessary re-renderings
 const useAgent = jest.fn().mockReturnValue(agent)
+const useOptionalAgent = () => useAgent()
 
 // const useCredentialById = jest.fn().mockReturnValue(mockCredentialModule.credentials[0] as DidCommCredentialExchangeRecord)
 const useCredentialById = jest.fn().mockImplementation((id: string) => {
@@ -574,6 +575,7 @@ const useCredentialByState = jest.fn().mockImplementation((state: string) => {
 
 export {
   useAgent,
+  useOptionalAgent,
   useBasicMessages,
   useBasicMessagesByConnectionId,
   useConnectionById,

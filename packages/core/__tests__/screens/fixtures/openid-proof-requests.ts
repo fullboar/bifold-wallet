@@ -1,6 +1,14 @@
 import { ClaimFormat, CredentialMultiInstanceUseMode, SdJwtVcRecord } from '@credo-ts/core'
 
-import { contractorCard, drivingLicence, employeeCard, sdJwtPayload } from './openid-credentials'
+import {
+  contractorCard,
+  drivingLicence,
+  employeeCard,
+  portraitCard,
+  residentCard,
+  residentCredential,
+  sdJwtPayload,
+} from './openid-credentials'
 import { difPexCredentialsForRequest2, testW3cCredentialRecord } from './w3c-proof-request'
 
 const requestPayload = () => ({ response_uri: 'https://verifier.example/response', nonce: 'request-nonce' })
@@ -59,6 +67,9 @@ export const pexPayload = (selected: Record<string, object>) =>
     },
   })
 
+export const portraitMatch = () => ({ claimFormat: ClaimFormat.LdpVc, credentialRecord: portraitCard })
+export const portraitPexRequest = () => pexRecord([descriptor('identity', [portraitMatch()])])
+
 export const unsatisfiedPexRequest = () => pexRecord([descriptor('employment', [])])
 
 export const entriesDescriptorRequest = () => pexRecord([descriptor('entries', [identityMatch()])])
@@ -116,6 +127,25 @@ export const dcqlPayload = (selected: Record<string, object>) =>
   sent({
     dcql: { credentials: Object.fromEntries(Object.entries(selected).map(([id, item]) => [id, [item]])) },
   })
+
+// The shape `DcqlService.getCredentialsForRequest` returns for an `ldp_vc` query, cut to what is read.
+export const residentDcqlRequest = () => ({
+  ...record(),
+  dcql: {
+    queryResult: {
+      can_be_satisfied: true,
+      credentials: [{ id: 'resident', format: 'ldp_vc', claims: [{ path: ['credentialSubject', 'given_name'] }] }],
+      credential_matches: {
+        resident: {
+          success: true,
+          valid_credentials: [dcqlValid(residentCard, { credentialSubject: { given_name: 'Ada' } })],
+        },
+      },
+    },
+  },
+})
+
+export const residentItem = () => dcqlItem(ClaimFormat.LdpVc, residentCard, residentCredential)
 
 // Three entries that the same two credentials match.
 export const repeatedCredentialRequest = () => ({
