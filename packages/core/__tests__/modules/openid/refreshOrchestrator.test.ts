@@ -9,7 +9,11 @@ import {
   persistCredentialRecord,
   setRefreshCredentialMetadata,
 } from '../../../src/modules/openid/metadata'
-import { OpenIDCredentialRefreshFlowType, RefreshStatus } from '../../../src/modules/openid/refresh/types'
+import {
+  OpenIDCredentialRefreshFlowType,
+  RefreshOrchestratorOpts,
+  RefreshStatus,
+} from '../../../src/modules/openid/refresh/types'
 
 jest.mock('../../../src/modules/openid/refresh/verifyCredentialStatus', () => ({
   verifyCredentialStatus: jest.fn(),
@@ -122,6 +126,7 @@ describe('RefreshOrchestrator', () => {
       logger,
       record: rec,
       toLite: expect.any(Function),
+      enableHardwareBackedHolderBinding: true,
     })
     expect(credentialRegistry.getState().blocked['cred-2']?.reason).toBe('succeeded')
     expect(orchestrator.resolveFull('cred-2-new')).toBe(newRecord)
@@ -152,5 +157,87 @@ describe('RefreshOrchestrator', () => {
       agentContext: agent.context,
     })
     expect(mockRefreshAndQueueReplacement).not.toHaveBeenCalled()
+  })
+
+  describe('the hardware-backed key setting', () => {
+    const agent = { isInitialized: true, context: { id: 'agent-context' } }
+
+    const orchestratorWith = (opts: Partial<RefreshOrchestratorOpts>) => {
+      const bridge = new AgentBridge()
+      const orchestrator = new RefreshOrchestrator(logger as any, bridge, {
+        autoStart: false,
+        listRecords: async () => [{ id: 'cred-1' }],
+        toLite: (record) => ({ id: record.id, format: 'jwt_vc' as any }),
+        ...opts,
+      })
+      bridge.setAgent(agent as any)
+      return orchestrator
+    }
+
+    const settingsAskedFor = () =>
+      mockRefreshAndQueueReplacement.mock.calls.map(([options]) => options.enableHardwareBackedHolderBinding)
+
+    beforeEach(() => {
+      mockVerifyCredentialStatus.mockResolvedValue(RefreshStatus.Invalid)
+      mockRefreshAndQueueReplacement.mockResolvedValue(undefined)
+    })
+
+    test('is read again for each re-issue', async () => {
+      const isHardwareBackedHolderBindingEnabled = jest.fn().mockReturnValueOnce(true).mockReturnValueOnce(false)
+      const orchestrator = orchestratorWith({ isHardwareBackedHolderBindingEnabled })
+
+      await orchestrator.runOnce('manual')
+      credentialRegistry.getState().reset()
+      await orchestrator.runOnce('manual')
+
+      expect(isHardwareBackedHolderBindingEnabled).toHaveBeenCalledTimes(2)
+      expect(settingsAskedFor()).toEqual([true, false])
+    })
+
+    test.each([
+      { given: 'no function', opts: {}, next: undefined, setting: true },
+      {
+        given: 'undefined for the function',
+        opts: { isHardwareBackedHolderBindingEnabled: undefined },
+        next: undefined,
+        setting: true,
+      },
+      {
+        given: 'the function configured away',
+        opts: { isHardwareBackedHolderBindingEnabled: () => false },
+        next: { isHardwareBackedHolderBindingEnabled: undefined },
+        setting: true,
+      },
+      {
+        given: 'a function that returns undefined',
+        opts: { isHardwareBackedHolderBindingEnabled: () => undefined },
+        next: undefined,
+        setting: undefined,
+      },
+    ])('is $setting with $given', async ({ opts, next, setting }) => {
+      const orchestrator = orchestratorWith(opts)
+      if (next) orchestrator.configure(next)
+
+      await orchestrator.runOnce('manual')
+
+      expect(settingsAskedFor()).toEqual([setting])
+    })
+
+    test('queues nothing and leaves the credential expired when it cannot be read', async () => {
+      const stub = new Error('stub')
+      const onError = jest.fn()
+      const orchestrator = orchestratorWith({
+        onError,
+        isHardwareBackedHolderBindingEnabled: () => {
+          throw stub
+        },
+      })
+
+      await orchestrator.runOnce('manual')
+
+      expect(mockRefreshAndQueueReplacement).not.toHaveBeenCalled()
+      expect(onError.mock.calls).toEqual([[stub]])
+      expect(credentialRegistry.getState()).toMatchObject({ replacements: {}, expired: ['cred-1'], refreshing: {} })
+    })
   })
 })

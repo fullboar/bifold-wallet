@@ -15,7 +15,7 @@ export const useUpgradeExpiredCredential = () => {
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
 
   const upgrade = useCallback(
-    async (oldId: string) => {
+    async (oldId: string, enableHardwareBackedHolderBinding: boolean | undefined) => {
       if (!agent) {
         logger?.warn('⚠️ [Upgrade] Agent not ready, cannot upgrade credential')
         return
@@ -34,6 +34,7 @@ export const useUpgradeExpiredCredential = () => {
         agent,
         logger,
         record: rec,
+        enableHardwareBackedHolderBinding,
       })
 
       if (!newRecord) {

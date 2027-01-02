@@ -65,6 +65,8 @@ export type RefreshOrchestratorOpts = {
     createdAt?: string
     issuer?: string
   }
+  /** Called for each re-issue. Whether a replacement's key must be hardware-backed. Without it, yes. */
+  isHardwareBackedHolderBindingEnabled?: () => boolean | undefined
 }
 
 export interface IRefreshOrchestrator {

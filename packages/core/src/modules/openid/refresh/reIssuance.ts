@@ -25,6 +25,7 @@ type ReissueWithAccessTokenInput = {
   tokenResponse: RefreshResponse
   resolvedOffer?: OpenId4VciResolvedCredentialOffer
   clientId?: string
+  enableHardwareBackedHolderBinding: boolean | undefined
 }
 
 export async function reissueCredentialWithAccessToken({
@@ -33,6 +34,7 @@ export async function reissueCredentialWithAccessToken({
   record,
   tokenResponse,
   clientId,
+  enableHardwareBackedHolderBinding,
 }: ReissueWithAccessTokenInput): Promise<OpenIDCredentialRecord | undefined> {
   if (!record) {
     throw new Error('No credential record provided for re-issuance.')
@@ -70,7 +72,7 @@ export async function reissueCredentialWithAccessToken({
     clientId,
     credentialConfigurationIds: [credentialConfigurationId],
     verifyCredentialStatus: false, // you’ll check after storing
-    allowedProofOfPossessionSignatureAlgorithms: ['EdDSA', 'ES256'],
+    allowedProofOfPossessionSignatureAlgorithms: enableHardwareBackedHolderBinding ? ['ES256'] : ['EdDSA', 'ES256'],
     credentialBindingResolver: async (opts: OpenId4VciCredentialBindingOptions) =>
       customCredentialBindingResolver({
         agent,
@@ -79,6 +81,7 @@ export async function reissueCredentialWithAccessToken({
         supportsAllDidMethods: opts.supportsAllDidMethods,
         supportsJwk: opts.supportsJwk,
         credentialFormat: opts.credentialFormat,
+        enableHardwareBackedHolderBinding,
       }),
   })
 

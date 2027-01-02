@@ -44,6 +44,7 @@ describe('reissueCredentialWithAccessToken', () => {
         logger: logger as any,
         record: undefined,
         tokenResponse: { access_token: 'access-token' },
+        enableHardwareBackedHolderBinding: true,
       })
     ).rejects.toThrow('No credential record provided for re-issuance.')
   })
@@ -57,6 +58,7 @@ describe('reissueCredentialWithAccessToken', () => {
         logger: logger as any,
         record: { id: 'cred-1' } as any,
         tokenResponse: { access_token: 'access-token' },
+        enableHardwareBackedHolderBinding: true,
       })
     ).rejects.toThrow('No refresh metadata found on the record for re-issuance.')
   })
@@ -72,6 +74,7 @@ describe('reissueCredentialWithAccessToken', () => {
         logger: logger as any,
         record: { id: 'cred-1' } as any,
         tokenResponse: { access_token: 'access-token' },
+        enableHardwareBackedHolderBinding: true,
       })
     ).rejects.toThrow('No resolved credential offer found in the refresh metadata for re-issuance.')
   })
@@ -90,11 +93,15 @@ describe('reissueCredentialWithAccessToken', () => {
         logger: logger as any,
         record: { id: 'cred-1' } as any,
         tokenResponse: { access_token: '' },
+        enableHardwareBackedHolderBinding: true,
       })
     ).rejects.toThrow('No access token found in the token response for re-issuance.')
   })
 
-  test('requests a new credential and copies OpenID refresh metadata onto the new record', async () => {
+  test.each([
+    { given: 'on', setting: true, allowed: ['ES256'] },
+    { given: 'off', setting: false, allowed: ['EdDSA', 'ES256'] },
+  ])('requests a new credential and copies OpenID refresh metadata, setting $given', async ({ setting, allowed }) => {
     const newRecord = { id: 'new-cred-1' }
     const resolvedCredentialOffer = {
       offeredCredentialConfigurations: {
@@ -141,6 +148,7 @@ describe('reissueCredentialWithAccessToken', () => {
         refresh_token: 'new-refresh-token',
       },
       clientId: 'wallet-client',
+      enableHardwareBackedHolderBinding: setting,
     })
 
     expect(agent.openid4vc.holder.requestCredentials).toHaveBeenCalledWith(
@@ -152,9 +160,14 @@ describe('reissueCredentialWithAccessToken', () => {
         clientId: 'wallet-client',
         credentialConfigurationIds: ['employee_card'],
         verifyCredentialStatus: false,
-        allowedProofOfPossessionSignatureAlgorithms: ['EdDSA', 'ES256'],
+        allowedProofOfPossessionSignatureAlgorithms: allowed,
         credentialBindingResolver: expect.any(Function),
       })
+    )
+    const [[{ credentialBindingResolver }]] = agent.openid4vc.holder.requestCredentials.mock.calls
+    await credentialBindingResolver({ supportsJwk: true })
+    expect(mockCustomCredentialBindingResolver).toHaveBeenCalledWith(
+      expect.objectContaining({ agent, supportsJwk: true, enableHardwareBackedHolderBinding: setting })
     )
     expect(mockExtractOpenId4VcCredentialMetadata).toHaveBeenCalledWith(
       resolvedCredentialOffer.offeredCredentialConfigurations.employee_card,
@@ -205,6 +218,7 @@ describe('reissueCredentialWithAccessToken', () => {
         logger: logger as any,
         record: { id: 'cred-1' } as any,
         tokenResponse: { access_token: 'access-token' },
+        enableHardwareBackedHolderBinding: true,
       })
     ).rejects.toThrow('Issuer returned empty or malformed credential on re-issuance.')
   })

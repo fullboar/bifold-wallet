@@ -11,6 +11,7 @@ type QueueReplacementOptions = {
   logger: BifoldLogger
   record: OpenIDCredentialRecord
   toLite?: NonNullable<RefreshOrchestratorOpts['toLite']>
+  enableHardwareBackedHolderBinding: boolean | undefined
 }
 
 export async function refreshAndQueueReplacement({
@@ -18,6 +19,7 @@ export async function refreshAndQueueReplacement({
   logger,
   record,
   toLite = toOpenIDCredentialLite,
+  enableHardwareBackedHolderBinding,
 }: QueueReplacementOptions) {
   const token = await refreshAccessToken({ logger, cred: record, agent })
   if (!token) {
@@ -29,6 +31,7 @@ export async function refreshAndQueueReplacement({
     logger,
     record,
     tokenResponse: token,
+    enableHardwareBackedHolderBinding,
   })
 
   if (!newRecord) {

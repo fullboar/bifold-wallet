@@ -247,6 +247,7 @@ export class MainContainer implements Container {
     this._container.registerInstance(TOKENS.UTIL_AGENT_BRIDGE, new AgentBridge())
 
     // Register OpenID Credentials Refresh Orchestrator
+    let configSource = this._container
     const orchestrator: IRefreshOrchestrator = new RefreshOrchestrator(
       this._container.resolve(TOKENS.UTIL_LOGGER),
       this._container.resolve(TOKENS.UTIL_AGENT_BRIDGE) as AgentBridge,
@@ -266,10 +267,18 @@ export class MainContainer implements Container {
           ])
           return [...w3c, ...w3cV2, ...sdjwt, ...mdoc]
         },
+        isHardwareBackedHolderBindingEnabled: () =>
+          configSource.resolve<Config>(TOKENS.CONFIG).enableHardwareBackedHolderBinding,
       }
     )
 
-    this._container.registerInstance(TOKENS.UTIL_REFRESH_ORCHESTRATOR, orchestrator)
+    this._container.register(TOKENS.UTIL_REFRESH_ORCHESTRATOR, {
+      useFactory: (resolvingContainer) => {
+        // An app's config is registered in its child container, which Bifold's own can't see.
+        if (resolvingContainer !== this._container) configSource = resolvingContainer
+        return orchestrator
+      },
+    })
 
     this._container.registerInstance(TOKENS.FN_PIN_HASH_ALGORITHM, (PIN: string, salt: string) => {
       return hashPIN(PIN, salt)
