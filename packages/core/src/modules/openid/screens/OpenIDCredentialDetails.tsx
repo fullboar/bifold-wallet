@@ -4,13 +4,9 @@ import React, { useCallback, useMemo } from 'react'
 import { DeviceEventEmitter } from 'react-native'
 
 import { EventTypes } from '../../../constants'
-import { TOKENS, useServices } from '../../../container-api'
 import { createOpenIDCredentialDetailsServices } from '../../../features/openid-credential-details/createOpenIDCredentialDetailsServices'
 import OpenIDCredentialDetailsView from '../../../features/openid-credential-details/OpenIDCredentialDetailsView'
-import {
-  OpenIDCredentialDetailsActions,
-  OpenIDCredentialDetailsServices,
-} from '../../../features/openid-credential-details/useOpenIDCredentialDetailsViewModel'
+import { OpenIDCredentialDetailsActions } from '../../../features/openid-credential-details/useOpenIDCredentialDetailsViewModel'
 import ScreenLayout from '../../../layout/ScreenLayout'
 import { RootStackParams, Screens } from '../../../types/navigators'
 
@@ -24,14 +20,8 @@ type OpenIDCredentialDetailsProps = StackScreenProps<RootStackParams, Screens.Op
 const OpenIDCredentialDetails: React.FC<OpenIDCredentialDetailsProps> = ({ navigation, route }) => {
   const { credentialId, type } = route.params
   const { agent } = useAgent()
-  const [bundleResolver] = useServices([TOKENS.UTIL_OCA_RESOLVER])
 
-  const agentServices = useMemo(() => createOpenIDCredentialDetailsServices(agent), [agent])
-  const resolveOcaBundle = useCallback<OpenIDCredentialDetailsServices['resolveOcaBundle']>(
-    (params) => bundleResolver.resolveAllBundles(params),
-    [bundleResolver]
-  )
-  const services = useMemo(() => ({ ...agentServices, resolveOcaBundle }), [agentServices, resolveOcaBundle])
+  const services = useMemo(() => createOpenIDCredentialDetailsServices(agent), [agent])
 
   const onRemoved = useCallback(() => navigation.pop(), [navigation])
 
