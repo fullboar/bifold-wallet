@@ -42,8 +42,9 @@ import { container } from 'tsyringe'
 
 import { name as appName } from './app.json'
 import { AppContainer } from './container-imp'
+import { withTrialStrings } from './src/openid/strings'
 
-initLanguages(translationResources)
+initLanguages(withTrialStrings(translationResources))
 const bifoldContainer = new MainContainer(container.createChildContainer()).init()
 const appContainer = new AppContainer(bifoldContainer).init()
 const App = createApp(appContainer)
