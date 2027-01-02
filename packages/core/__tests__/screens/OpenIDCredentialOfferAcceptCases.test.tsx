@@ -120,6 +120,7 @@ describe('accepting an OpenID credential offer', () => {
         expect(shown(tree, 'CredentialAddedToYourWallet')).toBe(false)
       })
       expect(raised.errors[0]).toMatchObject({ code: 1024, title: 'Error.Title1024' })
+      expect(nav.parentNavigate).not.toHaveBeenCalled()
       hook.expectWentNowhere()
 
       await press(tree, 'AcceptCredentialOffer')

@@ -18,7 +18,7 @@ import {
   screenNavigation,
   takeAgentAway,
 } from '../helpers/openidFlow'
-import { expectNowAndLater, press, settle, shown } from '../helpers/screen'
+import { collectErrors, expectNowAndLater, press, settle, shown } from '../helpers/screen'
 import { testW3cCredentialRecord } from './fixtures/w3c-proof-request'
 
 // The default store replaces every error title with a generic one.
@@ -33,6 +33,7 @@ describe('OpenID loading screen', () => {
   let apis: ReturnType<typeof addOpenIdApis>
   let remote: ReturnType<typeof addIssuerAndVerifier>
   let nav: ReturnType<typeof screenNavigation>
+  let raised: ReturnType<typeof collectErrors>
   let giveAgentBack = () => {}
   const addBackHandler = jest.spyOn(BackHandler, 'addEventListener')
 
@@ -66,10 +67,12 @@ describe('OpenID loading screen', () => {
     apis = addOpenIdApis(useAgent(), [])
     remote = addIssuerAndVerifier(useAgent(), { issues: testW3cCredentialRecord })
     nav = screenNavigation()
+    raised = collectErrors()
   })
 
   afterEach(() => {
     giveAgentBack()
+    raised.stop()
     apis.remove()
     jest.useRealTimers()
   })
@@ -135,6 +138,7 @@ describe('OpenID loading screen', () => {
 
     await expectNowAndLater(() => {
       expect(tree.queryByText(title)).not.toBeNull()
+      expect(raised.errors).toEqual([])
       expect(nav.navigation.replace).not.toHaveBeenCalled()
       expect(nav.parentNavigate).not.toHaveBeenCalled()
     })
