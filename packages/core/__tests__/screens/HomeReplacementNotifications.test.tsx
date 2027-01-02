@@ -166,17 +166,33 @@ describe('replacement notifications on Home', () => {
     const showMyNotReady = jest.fn()
     const useWalletNotifications = walletNotifications({ openMyOffer, showMyNotReady })
 
-    test("hands the wallet the pressed card's replacement and leaves Bifold's navigation alone", async () => {
+    const handleTaps = () =>
       context.container.registerInstance(TOKENS.NOTIFICATIONS, {
         ...context.resolve(TOKENS.NOTIFICATIONS),
         useNotifications: useWalletNotifications,
       })
+
+    test("hands the wallet the pressed card's replacement and leaves Bifold's navigation alone", async () => {
+      handleTaps()
       const tree = await renderHomeWithBoth()
 
       await pressCard(tree, EMPLOYEE)
 
       expect(openMyOffer.mock.calls).toEqual([[employeeReplacement]])
       expect(showMyNotReady).not.toHaveBeenCalled()
+      expect(showToast).not.toHaveBeenCalled()
+      doubles.expectWentNowhere()
+    })
+
+    test('tells the wallet when the pressed replacement is not ready, and shows no toast', async () => {
+      handleTaps()
+      context.container.registerInstance(TOKENS.UTIL_REFRESH_ORCHESTRATOR, { resolveFull: () => undefined } as never)
+      const tree = await renderHomeWithBoth()
+
+      await pressCard(tree, EMPLOYEE)
+
+      expect(showMyNotReady.mock.calls).toEqual([[]])
+      expect(openMyOffer).not.toHaveBeenCalled()
       expect(showToast).not.toHaveBeenCalled()
       doubles.expectWentNowhere()
     })
