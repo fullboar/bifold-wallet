@@ -123,6 +123,29 @@ describe('createOpenIDLoadingServices', () => {
     expect(genericRecords.findById).not.toHaveBeenCalled()
   })
 
+  test('without a reader, openOffer logs nothing more when it reads the stored attestation', async () => {
+    await services({ enableAttestation: true }).openOffer(OFFER)
+    const loggedWithReader = logged()
+    jest.clearAllMocks()
+    genericRecords.findById.mockResolvedValue({ content: { attestationJwt: 'stored-marker' } })
+
+    await createOpenIDLoadingServices(agent, { enableAttestation: true }).openOffer(OFFER)
+
+    expect(genericRecords.findById).toHaveBeenCalled()
+    expect(logged()).toBe(loggedWithReader)
+  })
+
+  test('openOffer asks for no attestation when the offer cannot be resolved', async () => {
+    const error = new Error('refused')
+    holder.resolveCredentialOffer.mockRejectedValue(error)
+
+    await expect(services({ enableAttestation: true }).openOffer(OFFER)).rejects.toBe(error)
+    await expect(createOpenIDLoadingServices(agent, { enableAttestation: true }).openOffer(OFFER)).rejects.toBe(error)
+
+    expect(retrieveAttestationJWT).not.toHaveBeenCalled()
+    expect(genericRecords.findById).not.toHaveBeenCalled()
+  })
+
   test.each([
     ['there is no stored record', () => genericRecords.findById.mockResolvedValue(null)],
     ['the stored token is empty', () => genericRecords.findById.mockResolvedValue({ content: { attestationJwt: '' } })],
