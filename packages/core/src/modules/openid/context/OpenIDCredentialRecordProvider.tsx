@@ -1,14 +1,13 @@
 import React, { createContext, PropsWithChildren, useContext, useEffect, useRef, useState } from 'react'
 
 import { BrandingOverlay } from '@bifold/oca'
-import { BrandingOverlayType, CredentialOverlay, OCABundleResolveAllParams } from '@bifold/oca/build/legacy'
+import { CredentialOverlay } from '@bifold/oca/build/legacy'
 import { Agent, ClaimFormat, MdocRecord, SdJwtVcRecord, W3cCredentialRecord } from '@credo-ts/core'
 import { recordsAddedByType, recordsRemovedByType } from '@bifold/react-hooks/build/recordUtils'
 import { useTranslation } from 'react-i18next'
 import { TOKENS, useServices } from '../../../container-api'
 import { errorName } from '../../../features/failure'
-import { buildFieldsFromW3cCredsCredential } from '../../../utils/oca'
-import { getCredentialForDisplay } from '../display'
+import { createOpenIDBundleLookup } from '../../../features/openid-credential-offer/createOpenIDBundleLookup'
 import { OpenIDCredentialType } from '../types'
 import { useAppAgent } from '../../../utils/agent'
 import {
@@ -227,43 +226,13 @@ export const OpenIDCredentialRecordProvider: React.FC<PropsWithChildren<OpenIDCr
     await deleteOpenIDCredential(agent, cred)
   }
 
-  const resolveBundleForCredential = async (
+  const resolveBundleForCredential = (
     credential: OpenIDCredentialRecord
-  ): Promise<CredentialOverlay<BrandingOverlay>> => {
-    const credentialDisplay = getCredentialForDisplay(credential)
-
-    const params: OCABundleResolveAllParams = {
-      identifiers: {
-        schemaId: '',
-        credentialDefinitionId: credentialDisplay.id,
-      },
-      meta: {
-        alias: credentialDisplay.display.issuer.name,
-        credConnectionId: undefined,
-        credName: credentialDisplay.display.name,
-      },
-      attributes: buildFieldsFromW3cCredsCredential(credentialDisplay, undefined, i18n.language),
+  ): Promise<CredentialOverlay<BrandingOverlay>> =>
+    createOpenIDBundleLookup({
+      resolveOcaBundle: (params) => bundleResolver.resolveAllBundles(params),
       language: i18n.language,
-    }
-
-    const bundle = await bundleResolver.resolveAllBundles(params)
-    const _bundle = bundle as CredentialOverlay<BrandingOverlay>
-
-    const brandingOverlay: BrandingOverlay = new BrandingOverlay('none', {
-      capture_base: 'none',
-      type: BrandingOverlayType.Branding10,
-      primary_background_color: credentialDisplay.display.backgroundColor,
-      background_image: credentialDisplay.display.backgroundImage?.uri,
-      logo: credentialDisplay.display.logo?.uri,
-    })
-    const ocaBundle: CredentialOverlay<BrandingOverlay> = {
-      ..._bundle,
-      presentationFields: bundle.presentationFields,
-      brandingOverlay: brandingOverlay,
-    }
-
-    return ocaBundle
-  }
+    })(credential)
 
   useEffect(() => {
     if (!agent) return

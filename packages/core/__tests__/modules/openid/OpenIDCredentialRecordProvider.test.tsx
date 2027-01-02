@@ -255,4 +255,25 @@ describe('OpenIDCredentialRecordProvider', () => {
     expect(bundle.brandingOverlay?.backgroundImage).toBe('https://example.com/background.png')
     expect(bundle.brandingOverlay?.logo).toBe('https://example.com/logo.png')
   })
+
+  test('resolveBundleForCredential works with a resolver that is a class', async () => {
+    class Resolver {
+      private fields = [{ label: 'Given Name' }]
+      public async resolveAllBundles() {
+        return { presentationFields: this.fields }
+      }
+    }
+    mockUseServices.mockReturnValue([logger, new Resolver()])
+    mockUseAppAgent.mockReturnValue({ agent: createAgentMock() })
+    mockGetCredentialForDisplay.mockReturnValue({ id: 'display-id', display: { issuer: {} } })
+
+    const { result } = renderHook(() => useOpenIDCredentials(), { wrapper })
+    await waitFor(() => {
+      expect(result.current.openIdState.isLoading).toBe(false)
+    })
+
+    await expect(
+      result.current.resolveBundleForCredential(createRecord(W3cCredentialRecord.prototype, { id: 'cred-1' }))
+    ).resolves.toMatchObject({ presentationFields: [{ label: 'Given Name' }] })
+  })
 })
