@@ -33,8 +33,6 @@ import Button, { ButtonType } from '../buttons/Button'
 import { InfoBoxType } from '../misc/InfoBox'
 import CommonRemoveModal from '../modals/CommonRemoveModal'
 import { ThemedText } from '../texts/ThemedText'
-import { useOpenIdReplacementNavigation } from '../../modules/openid/hooks/useOpenIdReplacementNavigation'
-import { useUpgradeExpiredCredential } from '../../modules/openid/hooks/useUpgradeExpiredCredential'
 
 const iconSize = 30
 
@@ -92,8 +90,6 @@ const NotificationListItem: React.FC<NotificationListItemProps> = ({
   customNotification,
 }) => {
   const navigation = useNavigation<StackNavigationProp<HomeStackParams>>()
-  const openReplacementOffer = useOpenIdReplacementNavigation()
-  const { upgrade } = useUpgradeExpiredCredential()
   const [store, dispatch] = useStore()
   const { t } = useTranslation()
   const { ColorPalette } = useTheme()
@@ -421,8 +417,6 @@ const NotificationListItem: React.FC<NotificationListItemProps> = ({
     toggleDeclineModalVisible,
     dismissBasicMessage,
     customNotification,
-    openReplacementOffer,
-    upgrade,
   ])
 
   useEffect(() => {
