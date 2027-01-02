@@ -237,7 +237,8 @@ describe('RefreshOrchestrator', () => {
 
       expect(mockRefreshAndQueueReplacement).not.toHaveBeenCalled()
       expect(onError.mock.calls).toEqual([[stub]])
-      expect(credentialRegistry.getState()).toMatchObject({ replacements: {}, expired: ['cred-1'], refreshing: {} })
+      const { replacements, expired, refreshing } = credentialRegistry.getState()
+      expect({ replacements, expired, refreshing }).toEqual({ replacements: {}, expired: ['cred-1'], refreshing: {} })
     })
   })
 })

@@ -10,6 +10,7 @@ import { credentialRegistry } from '../../../src/modules/openid/refresh/registry
 import { IRefreshOrchestrator, RefreshStatus } from '../../../src/modules/openid/refresh/types'
 import { verifyCredentialStatus } from '../../../src/modules/openid/refresh/verifyCredentialStatus'
 import { AgentBridge } from '../../../src/services/AgentBridge'
+import { registryNow } from '../../helpers/openidFlow'
 
 jest.mock('../../../src/modules/openid/refresh/verifyCredentialStatus', () => ({ verifyCredentialStatus: jest.fn() }))
 jest.mock('../../../src/modules/openid/refresh/refreshToken', () => ({ refreshAccessToken: jest.fn() }))
@@ -159,11 +160,12 @@ describe('the hardware-backed key setting for a replacement OpenID credential', 
     await refreshWith(true, agent)
 
     expect(agent.createKey).not.toHaveBeenCalled()
-    expect(credentialRegistry.getState()).toMatchObject({
+    const { replacements, expired, checked, blocked } = registryNow()
+    expect({ replacements, expired, checked, blocked }).toEqual({
       replacements: {},
       expired: ['first'],
       checked: ['first'],
-      blocked: {},
+      blocked: [],
     })
     expect(markOpenIDCredentialStatus).toHaveBeenCalledWith({
       credential: first,
@@ -183,7 +185,8 @@ describe('the hardware-backed key setting for a replacement OpenID credential', 
     await refreshWith(true, agent)
 
     expect(agent.createKey.mock.calls).toEqual([[hardwareKey]])
-    expect(credentialRegistry.getState()).toMatchObject({ replacements: {}, expired: ['first'], refreshing: {} })
+    const { replacements, expired, refreshing } = registryNow()
+    expect({ replacements, expired, refreshing }).toEqual({ replacements: {}, expired: ['first'], refreshing: {} })
     expect(jest.mocked(verifyCredentialStatus).mock.calls.map(([record]) => record.id)).toEqual(['first', 'second'])
   })
 
