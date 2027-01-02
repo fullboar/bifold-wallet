@@ -841,13 +841,18 @@ describe('useOpenIDProofRequestViewModel', () => {
       expect(reports).toEqual([])
     })
 
-    test('of two questions, only the newer one’s reply counts, also when the older is answered last', async () => {
+    test.each([
+      { rule: 'first', order: [0, 1] },
+      { rule: 'last', order: [1, 0] },
+    ])('of two questions, only the newer one’s reply counts, with the older answered $rule', async ({ order }) => {
+      const chosen = [testW3cCredentialRecord2.id, contractorCard.id]
       const hook = await renderAsking()
       await ask(hook)
       await ask(hook)
 
-      await reply(contractorCard.id, 1)
-      await reply(testW3cCredentialRecord2.id, 0)
+      for (const question of order) {
+        await reply(chosen[question], question)
+      }
 
       expect(model(hook).selection).toEqual(selected(contractorCard.id))
     })
