@@ -1,5 +1,6 @@
 import { refreshCredentialMetadataKey } from '../../../modules/openid/metadata'
 import * as offerResolve from '../../../modules/openid/offerResolve'
+import { RefreshStatus } from '../../../modules/openid/refresh/types'
 import { MockLogger } from '../../../testing/MockLogger'
 import { BifoldAgent } from '../../../utils/agent'
 import { createOpenIDLoadingServices } from '../createOpenIDLoadingServices'
@@ -15,6 +16,7 @@ const resolvedOffer = {
       credential_issuer: 'https://issuer.example',
       credential_endpoint: 'https://issuer.example/credential',
       authorization_servers: ['https://issuer.example'],
+      credential_configurations_supported: { card: { format: 'jwt_vc_json' } },
     },
     authorizationServers: [{ issuer: 'https://issuer.example', token_endpoint: 'https://issuer.example/token' }],
   },
@@ -83,13 +85,49 @@ describe('createOpenIDLoadingServices', () => {
     })
   })
 
-  test('a refresh token is kept on the credential', async () => {
-    holder.requestToken.mockResolvedValue({ accessToken: 'token', refreshToken: 'refresh' })
+  const jwk = { kty: 'EC', crv: 'P-256', x: 'fake-x', y: 'fake-y' }
+
+  test.each([
+    ['Bearer', undefined, undefined],
+    [
+      'DPoP',
+      { alg: 'ES256', jwk: { toJson: () => jwk }, nonce: 'fake-nonce' },
+      { alg: 'ES256', jwk, nonce: 'fake-nonce' },
+    ],
+  ])('a refresh token is kept on the credential, with %s binding', async (tokenBinding, dpop, keptDpop) => {
+    holder.requestToken.mockResolvedValue({
+      accessToken: 'fake-access-token',
+      refreshToken: 'fake-refresh-token',
+      authorizationServer: 'https://auth.example',
+      dpop,
+    })
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1000)
+
     await services().openOffer(OFFER)
-    expect(record.metadata.set).toHaveBeenCalledWith(
-      refreshCredentialMetadataKey,
-      expect.objectContaining({ refreshToken: 'refresh', credentialConfigurationId: 'card', tokenBinding: 'Bearer' })
-    )
+    now.mockRestore()
+
+    const kept = record.metadata.set.mock.calls.filter(([key]) => key === refreshCredentialMetadataKey)
+    expect(kept).toHaveLength(1)
+    expect(kept[0][1]).toEqual({
+      tokenEndpoint: 'https://issuer.example/token',
+      refreshToken: 'fake-refresh-token',
+      authorizationServer: 'https://auth.example',
+      issuerMetadataCache: {
+        credential_issuer: 'https://issuer.example',
+        credential_endpoint: 'https://issuer.example/credential',
+        token_endpoint: 'https://issuer.example/token',
+        authorization_servers: ['https://issuer.example'],
+        credential_configurations_supported: { card: { format: 'jwt_vc_json' } },
+      },
+      credentialIssuer: 'https://issuer.example',
+      credentialConfigurationId: 'card',
+      tokenBinding,
+      dpop: keptDpop,
+      lastCheckedAt: 1000,
+      lastCheckResult: RefreshStatus.Valid,
+      attemptCount: 0,
+      resolvedCredentialOffer: resolvedOffer,
+    })
   })
 
   test.each([
