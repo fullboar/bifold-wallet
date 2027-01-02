@@ -1,6 +1,7 @@
 // modules/openid/refresh/verifyCredentialStatus.ts
 import type { MdocRecord, SdJwtVcRecord, W3cCredentialRecord, W3cV2CredentialRecord } from '@credo-ts/core'
 import { getListFromStatusListJWT, getStatusListFromJWT } from '@sd-jwt/jwt-status-list'
+import { errorName } from '../../../features/failure'
 import type { BifoldLogger } from '../../../services/logger'
 import { RefreshStatus } from './types'
 
@@ -28,7 +29,7 @@ export async function verifyCredentialStatus(rec: AnyCred, logger?: BifoldLogger
     logger?.info(`${status === RefreshStatus.Valid ? '✅' : '❌'} [Verifier] ${rec.id} → ${status}`)
     return status
   } catch (e) {
-    logger?.error?.(`💥 [Verifier] ${'id' in rec ? rec.id : 'unknown'} verify failed: ${String(e)}`)
+    logger?.error?.(`💥 [Verifier] ${'id' in rec ? rec.id : 'unknown'} verify failed: ${errorName(e)}`)
     return RefreshStatus.Error
   }
 }

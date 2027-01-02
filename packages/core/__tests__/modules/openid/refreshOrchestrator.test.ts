@@ -1,5 +1,6 @@
 import { RefreshOrchestrator } from '../../../src/modules/openid/refresh/refreshOrchestrator'
 import { AgentBridge } from '../../../src/services/AgentBridge'
+import { BifoldLogger } from '../../../src/services/logger'
 import { credentialRegistry } from '../../../src/modules/openid/refresh/registry'
 import { verifyCredentialStatus } from '../../../src/modules/openid/refresh/verifyCredentialStatus'
 import { refreshAndQueueReplacement } from '../../../src/modules/openid/refresh/operations'
@@ -239,6 +240,108 @@ describe('RefreshOrchestrator', () => {
       expect(onError.mock.calls).toEqual([[stub]])
       const { replacements, expired, refreshing } = credentialRegistry.getState()
       expect({ replacements, expired, refreshing }).toEqual({ replacements: {}, expired: ['cred-1'], refreshing: {} })
+    })
+  })
+
+  describe('a failed run', () => {
+    class MarkerError extends Error {}
+    const agent = { isInitialized: true, context: { id: 'agent-context' } }
+
+    const run = async (opts: Partial<RefreshOrchestratorOpts>, log: any = logger) => {
+      const bridge = new AgentBridge()
+      const orchestrator = new RefreshOrchestrator(log, bridge, {
+        autoStart: false,
+        listRecords: async () => [{ id: 'cred-1' }],
+        toLite: (record) => ({ id: record.id, format: 'jwt_vc' as any }),
+        ...opts,
+      })
+      bridge.setAgent(agent as any)
+      await orchestrator.runOnce('manual')
+    }
+
+    beforeEach(() => {
+      mockVerifyCredentialStatus.mockResolvedValue(RefreshStatus.Invalid)
+      mockRefreshAndQueueReplacement.mockResolvedValue(undefined)
+    })
+
+    describe.each([
+      { kind: 'an error', thrown: new MarkerError('marker'), type: 'MarkerError' },
+      { kind: 'null', thrown: null, type: 'object' },
+    ])('that throws $kind', ({ thrown, type }) => {
+      test.each([
+        {
+          place: 'for a record',
+          arrange: (): Partial<RefreshOrchestratorOpts> => ({
+            toLite: () => {
+              throw thrown
+            },
+          }),
+          message: '💥 [Refresh] record cred-1 failed',
+        },
+        {
+          place: 'for the whole run',
+          arrange: (): Partial<RefreshOrchestratorOpts> => ({
+            listRecords: async () => {
+              throw thrown
+            },
+          }),
+          message: '💥 [Refresh] global error',
+        },
+        {
+          place: 'while checking a status',
+          arrange: (): Partial<RefreshOrchestratorOpts> => {
+            mockVerifyCredentialStatus.mockRejectedValue(thrown)
+            return { flowType: OpenIDCredentialRefreshFlowType.InvalidThenOnDemand }
+          },
+          message: '💥 [Refresh] error checking cred-1',
+        },
+        {
+          place: 'while replacing',
+          arrange: (): Partial<RefreshOrchestratorOpts> => {
+            mockRefreshAndQueueReplacement.mockRejectedValue(thrown)
+            return {}
+          },
+          message: '💥 [Refresh] error on cred-1',
+        },
+      ])('logs a failed refresh by type $place', async ({ arrange, message }) => {
+        const onError = jest.fn()
+
+        await run({ ...arrange(), onError })
+
+        expect(logger.error.mock.calls).toEqual([[`${message}: ${type}`]])
+        expect(onError).toHaveBeenCalledTimes(1)
+        expect(onError.mock.calls[0][0]).toBe(thrown)
+      })
+
+      test('logs by type without an onError', async () => {
+        mockRefreshAndQueueReplacement.mockRejectedValue(thrown)
+
+        await run({})
+
+        expect(logger.error.mock.calls).toEqual([
+          [`💥 [Refresh] error on cred-1: ${type}`],
+          [`💥 [Refresh] error: ${type}`],
+        ])
+      })
+    })
+
+    test("logs something thrown that isn't an error by its type", async () => {
+      mockRefreshAndQueueReplacement.mockRejectedValue('marker')
+
+      await run({ onError: jest.fn() })
+
+      expect(logger.error.mock.calls).toEqual([['💥 [Refresh] error on cred-1: string']])
+    })
+
+    test('prints a failed refresh by type', async () => {
+      const print = jest.spyOn(console, 'log').mockImplementation()
+      mockRefreshAndQueueReplacement.mockRejectedValue(new MarkerError('marker'))
+
+      await run({ onError: jest.fn() }, new BifoldLogger())
+      await new Promise((resolve) => setTimeout(resolve))
+
+      expect(print).toHaveBeenCalledWith(expect.stringContaining('[Refresh] error on cred-1: MarkerError'))
+      print.mockRestore()
     })
   })
 })

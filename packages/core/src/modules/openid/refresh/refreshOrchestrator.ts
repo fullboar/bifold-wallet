@@ -1,5 +1,6 @@
 // modules/openid/refresh/RefreshOrchestrator.ts
 import { Agent } from '@credo-ts/core'
+import { errorName } from '../../../features/failure'
 import { BifoldLogger } from '../../../services/logger'
 import {
   IRefreshOrchestrator,
@@ -40,7 +41,7 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
       autoStart: true,
       runOnStart: false,
       flowType: OpenIDCredentialRefreshFlowType.FullReplacement,
-      onError: (e) => this.logger.error(String(e)),
+      onError: (e) => this.logger.error(`💥 [Refresh] error: ${errorName(e)}`),
       listRecords: async () => [],
       toLite: toOpenIDCredentialLite,
       ...(opts ?? {}),
@@ -177,13 +178,13 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
             await this.checkRecordStatus(rec)
           }
         } catch (e) {
-          this.logger.error(`💥 [Refresh] record ${rec.id} failed: ${String(e)}`)
+          this.logger.error(`💥 [Refresh] record ${rec.id} failed: ${errorName(e)}`)
           this.opts.onError?.(e)
         }
       }
       this.logger.info('✅ [Refresh] run completed')
     } catch (e) {
-      this.logger.error(`💥 [Refresh] global error: ${String(e)}`)
+      this.logger.error(`💥 [Refresh] global error: ${errorName(e)}`)
       this.opts.onError?.(e)
     } finally {
       this.runningOnce = false
@@ -251,7 +252,7 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
       }
       setLastSweep(new Date(now).toISOString())
     } catch (error) {
-      this.logger.error(`💥 [Refresh] error checking ${id}: ${String(error)}`)
+      this.logger.error(`💥 [Refresh] error checking ${id}: ${errorName(error)}`)
       this.opts.onError?.(error)
     } finally {
       clearRefreshing(id)
@@ -332,8 +333,7 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
       blockAsSucceeded(id)
       this.recentlyIssued.set(newRecord.id, newRecord)
     } catch (e) {
-      const err = String(e)
-      this.logger.error(`💥 [Refresh] error on ${id}: ${err}`)
+      this.logger.error(`💥 [Refresh] error on ${id}: ${errorName(e)}`)
       this.opts.onError?.(e)
       markInvalid(id)
     } finally {
