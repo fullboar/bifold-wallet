@@ -1,6 +1,6 @@
 import { useAgent } from '@bifold/react-hooks'
 import { useNavigation } from '@react-navigation/native'
-import { render } from '@testing-library/react-native'
+import { fireEvent, render } from '@testing-library/react-native'
 import React from 'react'
 import { Linking } from 'react-native'
 import { inspect } from 'util'
@@ -22,8 +22,8 @@ import {
   shown,
 } from '../helpers/screen'
 import { contractorCard, employeeCard } from './fixtures/openid-credentials'
-import { pexRequest } from './fixtures/openid-proof-requests'
-import { testW3cCredentialRecord } from './fixtures/w3c-proof-request'
+import { identityMatch, pexRequest } from './fixtures/openid-proof-requests'
+import { testW3cCredentialRecord, testW3cCredentialRecord2 } from './fixtures/w3c-proof-request'
 
 const address = 'https://verifier.example/complete'
 const marker = 'marker-7f3a'
@@ -42,13 +42,13 @@ describe('OpenIDProofPresentation: the verifier’s address and a request that c
     return null
   }
 
-  const renderRequest = async () => {
+  const renderRequest = async (request: object = pexRequest()) => {
     const tree = render(
       <BasicAppContext>
         <LoggerProbe />
         <OpenIDProofPresentation
           navigation={moves.navigation as never}
-          route={{ params: { credential: pexRequest() } } as never}
+          route={{ params: { credential: request } } as never}
         />
       </BasicAppContext>
     )
@@ -154,6 +154,25 @@ describe('OpenIDProofPresentation: the verifier’s address and a request that c
         ['Failed to open the address from a verifier', { errorName: 'TypeError' }],
       ])
     })
+  })
+
+  test('opens the picker with the loaded alternatives only', async () => {
+    apis.remove()
+    apis = addOpenIdApis(useAgent(), [employeeCard, testW3cCredentialRecord, testW3cCredentialRecord2])
+    const request = pexRequest()
+    const [employment] = request.presentationExchange.credentialsForRequest.requirements
+    employment.submissionEntry[0].verifiableCredentials.push({
+      ...identityMatch(),
+      credentialRecord: testW3cCredentialRecord2,
+    })
+    const tree = await renderRequest(request)
+
+    fireEvent.press(tree.getByText('ProofRequest.UseDifferentCard'))
+    await settle()
+
+    const [[route, { altCredIDs }]] = moves.navigate.mock.calls
+    expect(route).toBe(Screens.OpenIDProofCredentialSelect)
+    expect(altCredIDs.map(({ id }: { id: string }) => id)).toEqual([employeeCard.id, testW3cCredentialRecord2.id])
   })
 
   test('a selected credential that can’t be loaded raises 1043 once; Dismiss goes Home', async () => {

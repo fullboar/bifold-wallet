@@ -19,6 +19,7 @@ import {
 } from '../../../../__tests__/screens/fixtures/w3c-proof-request'
 import { useServices } from '../../../container-api'
 import { OpenIDCredentialRecord } from '../../../modules/openid/credentialRecord'
+import { setOpenId4VcCredentialMetadata } from '../../../modules/openid/metadata'
 import { OpenIDShareAnswer, OpenIDShareError } from '../../../modules/openid/resolverProof'
 import { OpenId4VPRequestRecord } from '../../../modules/openid/types'
 import { MockLogger } from '../../../testing/MockLogger'
@@ -60,6 +61,13 @@ const copyOf = (id: string, credentialSubject: unknown) =>
 
 const twoSubjects = copyOf('two-subjects', [{ name: 'one' }, { name: 'two' }])
 const idOnly = copyOf('id-only', { id: 'did:example:holder' })
+
+// Its display can be built, but a label in its metadata isn't a list.
+const unlistable = copyOf('unlistable', { name: 'one' })
+setOpenId4VcCredentialMetadata(unlistable, {
+  credential: { display: [], credential_subject: { name: { display: { length: 1 } } } },
+  issuer: { id: 'https://issuer.example' },
+} as unknown as Parameters<typeof setOpenId4VcCredentialMetadata>[1])
 
 type Match = { claimFormat: ClaimFormat; credentialRecord: OpenIDCredentialRecord; disclosedPayload?: object }
 
@@ -192,7 +200,7 @@ describe('useOpenIDProofRequestViewModel', () => {
 
   const missing = async () => undefined
   const rejecting = async (): Promise<OpenIDCredentialRecord> => {
-    throw new TypeError('private detail')
+    throw new TypeError('thrown text')
   }
 
   const expectFailure = (operation: 'load' | 'share', message: unknown, call = 0) => {
@@ -525,6 +533,9 @@ describe('useOpenIDProofRequestViewModel', () => {
       expectDismissOnly(hook)
       expect(model(hook).submission).toBeUndefined()
       expect(services.getCredentialById).not.toHaveBeenCalled()
+      expect(logger.error.mock.calls).toEqual([
+        ['Failed to prepare an OpenID proof request', { errorName: expect.stringMatching(/./) }],
+      ])
     })
 
     test('does the same for entries that share an id and list different credentials', async () => {
@@ -585,7 +596,13 @@ describe('useOpenIDProofRequestViewModel', () => {
     })
 
     test.each([
-      { rule: 'for an earlier request', replace: (hook: Hook) => rerender(hook, { request: requestFor() }) },
+      {
+        rule: 'for an earlier request',
+        replace: (hook: Hook) => {
+          request = requestFor(['employment', [sdJwt(employeeCard)]])
+          return lookUpWith(hook, find)
+        },
+      },
       { rule: 'from a lookup that a newer one replaced', replace: (hook: Hook) => lookUpWith(hook, find) },
       { rule: 'after removal', replace: async (hook: Hook) => hook.unmount() },
     ])('ignores a result that ends $rule, and only logs its failure', async ({ replace }) => {
@@ -595,7 +612,7 @@ describe('useOpenIDProofRequestViewModel', () => {
       await replace(hook)
       const before = model(hook).selection
 
-      await act(async () => first.reject(new TypeError('private detail')))
+      await act(async () => first.reject(new TypeError('thrown text')))
 
       expect(model(hook).selection).toEqual(before)
       expect(reports).toEqual([])
@@ -603,7 +620,7 @@ describe('useOpenIDProofRequestViewModel', () => {
         'Failed to load a credential for an OpenID proof request',
         { errorName: 'TypeError' },
       ])
-      expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('private')
+      expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('thrown text')
     })
 
     test('keeps the cards and Send while a newer lookup for the same request runs', async () => {
@@ -622,6 +639,11 @@ describe('useOpenIDProofRequestViewModel', () => {
         rule: "whose details can't be built",
         getCredentialById: async (id: string) => (id === employeeCard.id ? undisplayable : find(id)),
         message: expect.stringMatching(/./),
+      },
+      {
+        rule: "whose field list can't be built",
+        getCredentialById: async (id: string) => (id === employeeCard.id ? unlistable : find(id)),
+        message: 'TypeError',
       },
       {
         rule: 'that fails with a nameless error',
