@@ -344,6 +344,36 @@ describe('formatDcqlCredentialsForRequest', () => {
       ],
     })
   })
+
+  test('lists the details of a W3C credential that will be shared', () => {
+    mockGetCredentialForDisplay.mockReturnValue({
+      display: { name: 'Resident Card', issuer: { name: 'Issuer Inc.' } },
+      attributes: { given_name: 'Ada', family_name: 'Lovelace', birth_date: '1990-02-03' },
+      metadata: { type: 'ResidentCard' },
+    })
+
+    const result = formatDcqlCredentialsForRequest({
+      can_be_satisfied: true,
+      credentials: [{ id: 'query-ldp', format: 'ldp_vc', claims: [{ path: ['credentialSubject', 'given_name'] }] }],
+      credential_matches: {
+        'query-ldp': {
+          success: true,
+          valid_credentials: [
+            {
+              record: {
+                id: 'cred-ldp',
+                type: 'W3cCredentialRecord',
+                firstCredential: { claimFormat: ClaimFormat.LdpVc },
+              },
+              claims: { valid_claim_sets: [{ output: { credentialSubject: { given_name: 'Ada' } } }] },
+            },
+          ],
+        },
+      },
+    } as any)
+
+    expect(result.entries[0]?.credentials[0]?.requestedAttributes).toEqual(['given_name', 'family_name', 'birth_date'])
+  })
 })
 
 describe('formatOpenIdProofRequest', () => {

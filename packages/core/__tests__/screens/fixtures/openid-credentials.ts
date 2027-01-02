@@ -67,6 +67,26 @@ export const portraitCard = JsonTransformer.fromJSON(
   W3cCredentialRecord
 )
 
+export const residentCredential = {
+  '@context': ['https://www.w3.org/2018/credentials/v1'],
+  type: ['VerifiableCredential', 'ResidentCard'],
+  issuer: 'did:example:issuer',
+  issuanceDate: '2024-01-01T00:00:00Z',
+  credentialSubject: { given_name: 'Ada', family_name: 'Lovelace', birth_date: '1990-02-03' },
+  proof: {
+    type: 'Ed25519Signature2018',
+    proofPurpose: 'assertionMethod',
+    verificationMethod: 'did:example:issuer#key',
+    created: '2024-01-01T00:00:00Z',
+    jws: 'c2ln',
+  },
+}
+
+export const residentCard = JsonTransformer.fromJSON(
+  { id: 'resident-card', createdAt: createdAt.toISOString(), credential: residentCredential },
+  W3cCredentialRecord
+)
+
 export const undisplayable = sdJwtRecord('undisplayable', 'not-an-sd-jwt')
 
 export const drivingLicence = new MdocRecord({
