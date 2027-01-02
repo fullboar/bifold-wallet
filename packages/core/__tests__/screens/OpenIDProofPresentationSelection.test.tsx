@@ -115,11 +115,16 @@ describe('OpenIDProofPresentation: the selection over time', () => {
   })
 
   test('keeps the chosen credential', async () => {
-    const tree = await renderRequest(pexRequest())
+    const request = pexRequest()
+    const tree = await renderRequest(request)
     const choose = await openPicker(tree)
-
     await choose(contractorCard.id)
+    const lookups = apis.getById.mock.calls.length
 
+    tree.rerender(screen(request))
+    await settle()
+
+    expect(apis.getById.mock.calls.length).toBeGreaterThan(lookups)
     expect(cardNames(tree)).toEqual(['Contractor card', 'Credential'])
     await expectSends(tree, pexPayload({ employment: contractorMatch(), identity: identityMatch() }))
   })
