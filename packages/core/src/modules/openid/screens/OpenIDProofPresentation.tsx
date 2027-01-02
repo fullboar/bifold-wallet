@@ -1,181 +1,98 @@
 import { useAgent } from '@bifold/react-hooks'
 import { StackScreenProps } from '@react-navigation/stack'
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { DeviceEventEmitter, View, StyleSheet, Text } from 'react-native'
+import React, { useCallback, useMemo } from 'react'
+import { DeviceEventEmitter, Linking } from 'react-native'
 
-import CommonRemoveModal from '../../../components/modals/CommonRemoveModal'
 import { EventTypes } from '../../../constants'
-import ScreenLayout from '../../../layout/ScreenLayout'
-import ProofRequestAccept from '../../../screens/ProofRequestAccept'
-import { BifoldError } from '../../../types/error'
-import { DeliveryStackParams, Screens, TabStacks } from '../../../types/navigators'
-import { ModalUsage } from '../../../types/remove'
-import { useOpenIDCredentials } from '../context/OpenIDCredentialRecordProvider'
-import OpenIdProofRequestDisplay from '../features/OpenIDProofPresentation/OpenIDProofRequestDisplay'
-import { useTheme } from '../../../contexts/theme'
+import { TOKENS, useServices } from '../../../container-api'
+import { useAnimatedComponents } from '../../../contexts/animated-components'
+import { errorName } from '../../../features/failure'
+import { createOpenIDProofRequestServices } from '../../../features/openid-proof-request/createOpenIDProofRequestServices'
+import OpenIDProofRequestView from '../../../features/openid-proof-request/OpenIDProofRequestView'
+import { getOpenIDEntryCredentials } from '../../../features/openid-proof-request/rules'
 import {
-  getOpenIDEntryCredentials,
-  getOpenIDSelection,
-  OpenIDCredentialChoiceFact,
-} from '../../../features/openid-proof-request/rules'
+  OpenIDChooseCredentialReply,
+  OpenIDChooseCredentialRequest,
+  OpenIDProofRequestOutcomeActions,
+} from '../../../features/openid-proof-request/useOpenIDProofRequestViewModel'
+import ScreenLayout from '../../../layout/ScreenLayout'
+import { useProofRequestAcceptNavigation } from '../../../screens/ProofRequestAccept'
+import { DeliveryStackParams, Screens, TabStacks } from '../../../types/navigators'
+import { useOpenIDCredentials } from '../context/OpenIDCredentialRecordProvider'
 import { formatOpenIdProofRequest } from '../displayProof'
-import { shareProof } from '../resolverProof'
-import { OpenIDCredentialRecord } from '../credentialRecord'
+import { OpenId4VPRequestRecord } from '../types'
 
 type OpenIDProofPresentationProps = StackScreenProps<DeliveryStackParams, Screens.OpenIDProofPresentation>
 
-const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
-  navigation,
-  route: {
-    params: { credential },
-  },
-}: OpenIDProofPresentationProps) => {
-  const { TextTheme } = useTheme()
-  const [declineModalVisible, setDeclineModalVisible] = useState(false)
-  const [buttonsVisible, setButtonsVisible] = useState(true)
-  const [acceptModalVisible, setAcceptModalVisible] = useState(false)
-  const [credentialsRequested, setCredentialsRequested] = useState<Array<OpenIDCredentialRecord>>([])
-  const [choices, setChoices] = useState<OpenIDCredentialChoiceFact[]>([])
+// Nothing to do: the view shows the result.
+const onShared = () => {}
 
-  const { getCredentialById } = useOpenIDCredentials()
+const onFailed: OpenIDProofRequestOutcomeActions['onFailed'] = ({ error }) => {
+  DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
+}
 
-  const { t } = useTranslation()
+// The picker's route takes each alternative with its claim format.
+const alternativesFor = (
+  request: OpenId4VPRequestRecord,
+  { entryId, alternativeCredentialIds }: OpenIDChooseCredentialRequest
+) => {
+  const submission = formatOpenIdProofRequest(request)
+  const matches = submission ? getOpenIDEntryCredentials(submission)[entryId] : []
+  return matches.filter(({ id }) => alternativeCredentialIds.includes(id))
+}
+
+const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({ navigation, route }) => {
+  const { credential } = route.params
+  const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const { agent } = useAgent()
+  const { getCredentialById } = useOpenIDCredentials()
+  const animations = useAnimatedComponents()
+  const { onDone } = useProofRequestAcceptNavigation()
 
-  const toggleDeclineModalVisible = () => setDeclineModalVisible(!declineModalVisible)
+  const agentServices = useMemo(() => createOpenIDProofRequestServices(agent), [agent])
+  const services = useMemo(() => ({ ...agentServices, getCredentialById }), [agentServices, getCredentialById])
 
-  const submission = useMemo(() => (credential ? formatOpenIdProofRequest(credential) : undefined), [credential])
-
-  const entryCredentials = useMemo(() => (submission ? getOpenIDEntryCredentials(submission) : undefined), [submission])
-
-  //Fetch all credentials satisfying the proof
-  useEffect(() => {
-    async function fetchCreds() {
-      // #74: a descriptor named "entries" loads nothing.
-      if (!entryCredentials || entryCredentials.entries) return
-      const creds: Array<OpenIDCredentialRecord> = []
-
-      for (const [inputDescriptorID, credIDs] of Object.entries(entryCredentials)) {
-        for (const { id } of credIDs) {
-          const credential = await getCredentialById(id)
-
-          if (credential && inputDescriptorID) {
-            creds.push(credential)
-          }
-        }
-      }
-      setCredentialsRequested(creds)
-    }
-    fetchCreds()
-  }, [entryCredentials, getCredentialById])
-
-  const hasFoundRecord = credentialsRequested.length > 0
-  const selectedCredentialsSubmission = useMemo(
-    () => getOpenIDSelection({ request: credential, entryCredentials, choices, hasFoundRecord }),
-    [credential, entryCredentials, choices, hasFoundRecord]
-  )
-
-  const { verifierName } = useMemo(() => {
-    return { verifierName: credential?.verifierHostName }
-  }, [credential])
-
-  const handleAcceptTouched = async () => {
-    try {
-      if (!agent || !selectedCredentialsSubmission) {
-        return
-      }
-      if (declineModalVisible) return
-      // Also turns Decline off: on iOS an open confirmation can keep the result view from appearing.
-      setButtonsVisible(false)
-      await shareProof({
-        agent,
-        requestRecord: credential,
-        selectedProofCredentials: selectedCredentialsSubmission,
-      })
-      setAcceptModalVisible(true)
-    } catch (err: unknown) {
-      setButtonsVisible(true)
-      const error = new BifoldError(t('Error.Title1027'), t('Error.Message1027'), (err as Error)?.message ?? err, 1027)
-      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
-    }
-  }
-
-  const handleDeclineTouched = async () => {
-    toggleDeclineModalVisible()
-  }
-
-  const handleDismiss = async () => {
-    toggleDeclineModalVisible()
+  const onLeave = useCallback(() => {
     navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })
-  }
+  }, [navigation])
 
-  // The picker keeps the callback it was opened with, so a choice names that request and no later one.
-  const onCredChange = useCallback(
-    ({ inputDescriptorID, id }: { inputDescriptorID: string; id: string }) => {
-      setChoices((prev) => [...prev, { request: credential, entryId: inputDescriptorID, credentialId: id }])
+  const onRedirect = useCallback(
+    async ({ url }: { url: string }) => {
+      try {
+        await Linking.openURL(url)
+      } catch (error) {
+        logger.error('Failed to open the address from a verifier', { errorName: errorName(error) })
+      }
     },
-    [credential]
+    [logger]
   )
 
-  const handleAltCredChange = useCallback(
-    (inputDescriptorID: string, selectedCredID: string) => {
-      const submissionEntries = submission?.entries.find((entry) => {
-        return entry.inputDescriptorId === inputDescriptorID
-      })
-      const credsForEntry = submissionEntries?.credentials
-
-      if (!credsForEntry) return
-
-      navigation.navigate(Screens.OpenIDProofCredentialSelect, {
-        inputDescriptorID: inputDescriptorID,
-        selectedCredID: selectedCredID,
-        altCredIDs: credsForEntry.map((cred) => {
-          return {
-            id: cred.id,
-            claimFormat: cred.claimFormat,
-          }
-        }),
-        onCredChange: onCredChange,
-      })
-    },
-    [submission, navigation, onCredChange]
+  const onChooseCredential = useCallback(
+    (question: OpenIDChooseCredentialRequest) =>
+      new Promise<OpenIDChooseCredentialReply>((resolve) => {
+        navigation.navigate(Screens.OpenIDProofCredentialSelect, {
+          inputDescriptorID: question.entryId,
+          selectedCredID: question.selectedCredentialId,
+          altCredIDs: alternativesFor(credential, question),
+          onCredChange: ({ id }) => resolve({ status: 'chosen', credentialId: id }),
+        })
+      }),
+    [credential, navigation]
   )
-
-  const styles = StyleSheet.create({
-    headerContainer: {
-      paddingVertical: 20,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-  })
 
   return (
     <ScreenLayout screen={Screens.OpenIDProofPresentation}>
-      <View style={styles.headerContainer}>
-        <Text style={TextTheme.headerTitle}>{t('ProofRequest.OID4VCTitle')}</Text>
-      </View>
-      <OpenIdProofRequestDisplay
-        // Removes an open image, which on iOS would keep the result view from appearing.
-        key={String(acceptModalVisible)}
-        buttonsVisible={buttonsVisible}
-        credential={credential}
-        credentialsRequested={credentialsRequested}
-        onPressAltCredChange={handleAltCredChange}
-        onPressAccept={handleAcceptTouched}
-        onPressDecline={handleDeclineTouched}
-        onPressDismiss={handleDismiss}
-        selectedCredentialsSubmission={selectedCredentialsSubmission}
-        submission={submission}
-        verifierName={verifierName}
-      />
-      <ProofRequestAccept visible={acceptModalVisible} proofId={''} confirmationOnly={true} />
-      <CommonRemoveModal
-        usage={ModalUsage.ProofRequestDecline}
-        visible={declineModalVisible}
-        // iOS keeps a closing modal's buttons pressable, so a late press must find nothing to call.
-        onSubmit={declineModalVisible ? handleDismiss : undefined}
-        onCancel={declineModalVisible ? toggleDeclineModalVisible : undefined}
+      <OpenIDProofRequestView
+        request={credential}
+        services={services}
+        animations={animations}
+        onShared={onShared}
+        onRedirect={onRedirect}
+        onDeclined={onLeave}
+        onCancelled={onLeave}
+        onDone={onDone}
+        onFailed={onFailed}
+        onChooseCredential={onChooseCredential}
       />
     </ScreenLayout>
   )

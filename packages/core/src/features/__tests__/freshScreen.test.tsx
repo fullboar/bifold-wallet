@@ -11,11 +11,13 @@ import CredentialPickerScreen from '../credential-picker/CredentialPickerScreen'
 import { useCredentialPickerViewModel } from '../credential-picker/useCredentialPickerViewModel'
 import OpenIDCredentialDetailsView from '../openid-credential-details/OpenIDCredentialDetailsView'
 import { useOpenIDCredentialDetailsViewModel } from '../openid-credential-details/useOpenIDCredentialDetailsViewModel'
+import OpenIDProofRequestView from '../openid-proof-request/OpenIDProofRequestView'
+import { useOpenIDProofRequestViewModel } from '../openid-proof-request/useOpenIDProofRequestViewModel'
 import ProofRequestAcceptView from '../proof-request-accept/ProofRequestAcceptView'
 import { useProofRequestAcceptViewModel } from '../proof-request-accept/useProofRequestAcceptViewModel'
 import ProofRequestScreen from '../proof-request/ProofRequestScreen'
 import { useProofRequestViewModel } from '../proof-request/useProofRequestViewModel'
-import { OpenIDCredentialType } from '../../modules/openid/types'
+import { OpenId4VPRequestRecord, OpenIDCredentialType } from '../../modules/openid/types'
 
 jest.mock('../connection/useConnectionViewModel', () => ({ useConnectionViewModel: jest.fn() }))
 jest.mock('../credential-offer/useCredentialOfferViewModel', () => ({ useCredentialOfferViewModel: jest.fn() }))
@@ -25,6 +27,9 @@ jest.mock('../credential-offer-accept/useCredentialOfferAcceptViewModel', () => 
 jest.mock('../credential-picker/useCredentialPickerViewModel', () => ({ useCredentialPickerViewModel: jest.fn() }))
 jest.mock('../openid-credential-details/useOpenIDCredentialDetailsViewModel', () => ({
   useOpenIDCredentialDetailsViewModel: jest.fn(),
+}))
+jest.mock('../openid-proof-request/useOpenIDProofRequestViewModel', () => ({
+  useOpenIDProofRequestViewModel: jest.fn(),
 }))
 // The details view draws it without a credential, and it reads the container.
 jest.mock('../../components/record/Record', () => ({ __esModule: true, default: () => null }))
@@ -108,6 +113,26 @@ describe('every proof request, offer, picker and new invitation starts with a fr
     tree.rerender(draw(OpenIDCredentialDetailsView, { credentialId: 'same', type: OpenIDCredentialType.Mdoc }))
 
     expect(idsMountedFor('credential details')).toEqual(['same', 'same'])
+  })
+
+  test('the OpenID proof request view mounts its ViewModel again for another request object, and not for the same one', () => {
+    countMountings(
+      'openid proof request',
+      useOpenIDProofRequestViewModel,
+      ({ request }) => request.verifierHostName,
+      {}
+    )
+    const first = { verifierHostName: 'first' } as OpenId4VPRequestRecord
+    // Equal in content, so only its identity tells it from `first`.
+    const second = { ...first }
+    const view = (request: OpenId4VPRequestRecord) => draw(OpenIDProofRequestView, { request, animations })
+
+    const tree = render(view(first))
+    tree.rerender(view(first))
+    expect(idsMountedFor('openid proof request')).toHaveLength(1)
+    tree.rerender(view(second))
+
+    expect(idsMountedFor('openid proof request')).toHaveLength(2)
   })
 
   test('the invitation view keeps its ViewModel while it has no invitation', () => {

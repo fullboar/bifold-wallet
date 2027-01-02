@@ -239,9 +239,11 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
     await choose(inputDescriptorID, testW3cCredentialRecord2.id, ClaimFormat.LdpVc)
     await expectRows(tree, [one, two, one])
 
+    await pressDifferentCard(tree, 1)
     await choose(inputDescriptorID, testW3cCredentialRecord.id, ClaimFormat.LdpVc)
     await expectRows(tree, [one, one, one])
 
+    await pressDifferentCard(tree, 1)
     await choose(inputDescriptorID, testW3cCredentialRecord2.id, ClaimFormat.LdpVc)
     await expectRows(tree, [one, two, one])
     expect(apis.acceptPresentation).not.toHaveBeenCalled()

@@ -150,7 +150,7 @@ describe('OpenIDProofPresentation Screen', () => {
       code: 1027,
       title: 'Error.Title1027',
       description: 'Error.Message1027',
-      message: 'Error accepting proof request. share failed',
+      message: "The answer couldn't be built or sent: Error.",
     })
     doubles.expectWentNowhere()
 

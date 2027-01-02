@@ -109,7 +109,7 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
     })
   })
 
-  test('#213: Dismiss on a request the wallet can’t answer goes Home and also opens the decline confirmation', async () => {
+  test('Dismiss on a request the wallet can’t answer goes Home and opens no confirmation', async () => {
     const tree = await renderRequest(unsatisfiedPexRequest())
     expect(headerText(tree)).toHaveTextContent('UnsatisfiedProofRequest.InfoBox.Title')
     expect(shown(tree, 'AcceptCredentialOffer')).toBe(false)
@@ -120,7 +120,7 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
 
     await expectNowAndLater(() => {
       expect(moves.parentNavigate.mock.calls).toEqual([home])
-      expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
+      expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
       expect(apis.acceptPresentation).not.toHaveBeenCalled()
       expectNothingElse(moves.parentNavigate)
     })

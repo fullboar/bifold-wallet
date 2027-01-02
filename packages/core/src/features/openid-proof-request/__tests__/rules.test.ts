@@ -1,7 +1,12 @@
 import { ClaimFormat } from '@credo-ts/core'
 
-import { FormattedSubmission, OpenId4VPRequestRecord } from '../../../modules/openid/types'
-import { getOpenIDEntryCredentials, getOpenIDSelection, OpenIDCredentialChoiceFact } from '../rules'
+import { FormattedSubmission, OpenId4VPRequestRecord, W3cCredentialDisplay } from '../../../modules/openid/types'
+import {
+  getOpenIDEntryCredentials,
+  getOpenIDSelection,
+  hasMoreThanOneSubject,
+  OpenIDCredentialChoiceFact,
+} from '../rules'
 
 const entry = (inputDescriptorId: string, ids: string[]) => ({
   inputDescriptorId,
@@ -116,5 +121,16 @@ describe('getOpenIDSelection', () => {
     expect(
       getOpenIDSelection({ request, entryCredentials, choices: [], hasFoundRecord: true, ...facts })
     ).toStrictEqual(expected)
+  })
+})
+
+describe('hasMoreThanOneSubject', () => {
+  test.each([
+    { rule: 'two subjects', credential: { credentialSubject: [{}, {}] }, expected: true },
+    { rule: 'a list of one subject', credential: { credentialSubject: [{}] }, expected: false },
+    { rule: 'one subject', credential: { credentialSubject: {} }, expected: false },
+    { rule: 'no W3C credential', credential: undefined, expected: false },
+  ])('$rule: $expected', ({ credential, expected }) => {
+    expect(hasMoreThanOneSubject({ credential } as unknown as W3cCredentialDisplay)).toBe(expected)
   })
 })

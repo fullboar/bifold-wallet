@@ -23,6 +23,25 @@ type SelectedProofCredentials = Record<
   }
 >
 
+export type OpenIDShareAnswer = { redirectUri?: string }
+
+export type OpenIDShareFailure =
+  | { reason: 'selection-mismatch' }
+  | { reason: 'not-sent'; className: string }
+  | { reason: 'refused'; status: number }
+
+export class OpenIDShareError extends Error {
+  readonly failure: OpenIDShareFailure
+  /** Set when the verifier answered with an error and an address. */
+  readonly redirectUri?: string
+
+  public constructor(failure: OpenIDShareFailure, redirectUri?: string) {
+    super(failure.reason)
+    this.failure = failure
+    this.redirectUri = redirectUri
+  }
+}
+
 /**
  * Entry point for the OpenID4VP flow after QR scanning / deeplink / paste handling
  * has identified an OpenID authorization request.
@@ -166,6 +185,62 @@ const getDcqlCredentialsForRequest = (
   )
 }
 
+type ShareProofArgs = {
+  agent: Agent
+  requestRecord: OpenId4VPRequestRecord
+  selectedProofCredentials: SelectedProofCredentials
+}
+
+const readServerResponse = (serverResponse?: { status: number; body: unknown }) => {
+  if (!serverResponse) {
+    return {}
+  }
+
+  const { status, body } = serverResponse
+  const address = typeof body === 'object' ? (body as { redirect_uri?: unknown } | null)?.redirect_uri : undefined
+  const redirectUri = typeof address === 'string' ? address : undefined
+
+  return { redirectUri, refusal: status < 200 || status > 299 ? { status, body } : undefined }
+}
+
+const selectCredentials = ({ agent, requestRecord, selectedProofCredentials }: ShareProofArgs) => {
+  const presentationExchange = requestRecord.presentationExchange
+    ? {
+        credentials: getPexCredentialsForRequest(
+          requestRecord.presentationExchange.credentialsForRequest,
+          selectedProofCredentials
+        ),
+      }
+    : undefined
+
+  const dcql =
+    !presentationExchange && requestRecord.dcql
+      ? {
+          credentials: getDcqlCredentialsForRequest(agent, requestRecord.dcql.queryResult, selectedProofCredentials),
+        }
+      : undefined
+
+  return { presentationExchange, dcql }
+}
+
+const submitProof = async (
+  { agent, requestRecord }: ShareProofArgs,
+  { presentationExchange, dcql }: ReturnType<typeof selectCredentials>
+) => {
+  if (!presentationExchange && !dcql) {
+    throw new Error('Unsupported authorization request: missing presentation exchange or dcql parameters.')
+  }
+
+  const result = await agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
+    authorizationRequestPayload: requestRecord.authorizationRequestPayload,
+    presentationExchange,
+    dcql,
+    origin: requestRecord.origin,
+  })
+
+  return { result, ...readServerResponse(result.serverResponse) }
+}
+
 /**
  * Submit phase for OpenID4VP after the user has reviewed the request and chosen
  * which credentials to share.
@@ -177,55 +252,18 @@ const getDcqlCredentialsForRequest = (
  * It then maps those selections into the Credo input expected for either
  * presentation exchange or DCQL and submits the authorization response.
  */
-export const shareProof = async ({
-  agent,
-  requestRecord,
-  selectedProofCredentials,
-}: {
-  agent: Agent
-  requestRecord: OpenId4VPRequestRecord
-  selectedProofCredentials: SelectedProofCredentials
-}) => {
+export const shareProof = async (args: ShareProofArgs) => {
   try {
-    const presentationExchange = requestRecord.presentationExchange
-      ? {
-          credentials: getPexCredentialsForRequest(
-            requestRecord.presentationExchange.credentialsForRequest,
-            selectedProofCredentials
-          ),
-        }
-      : undefined
-
-    const dcql =
-      !presentationExchange && requestRecord.dcql
-        ? {
-            credentials: getDcqlCredentialsForRequest(agent, requestRecord.dcql.queryResult, selectedProofCredentials),
-          }
-        : undefined
-
-    if (!presentationExchange && !dcql) {
-      throw new Error('Unsupported authorization request: missing presentation exchange or dcql parameters.')
-    }
-
-    const result = await agent.openid4vc.holder.acceptOpenId4VpAuthorizationRequest({
-      authorizationRequestPayload: requestRecord.authorizationRequestPayload,
-      presentationExchange,
-      dcql,
-      origin: requestRecord.origin,
-    })
+    const { result, redirectUri, refusal } = await submitProof(args, selectCredentials(args))
 
     // if redirect_uri is provided, open it in the browser
     // Even if the response returned an error, we must open this uri
-    if (
-      result.serverResponse &&
-      typeof result.serverResponse.body === 'object' &&
-      typeof result.serverResponse.body?.redirect_uri === 'string'
-    ) {
-      await Linking.openURL(result.serverResponse.body.redirect_uri)
+    if (redirectUri !== undefined) {
+      await Linking.openURL(redirectUri)
     }
 
-    if (result.serverResponse && (result.serverResponse.status < 200 || result.serverResponse.status > 299)) {
-      throw new Error(`Error while accepting authorization request. ${result.serverResponse.body as string}`)
+    if (refusal) {
+      throw new Error(`Error while accepting authorization request. ${refusal.body as string}`)
     }
 
     return result
@@ -233,4 +271,24 @@ export const shareProof = async ({
     // Handle biometric authentication errors
     throw new Error(`Error accepting proof request. ${(error as Error)?.message ?? error}`)
   }
+}
+
+/** {@link shareProof}, but opens nothing. Rejects with an {@link OpenIDShareError}. */
+export const sendProof = async (args: ShareProofArgs): Promise<OpenIDShareAnswer> => {
+  let credentials: ReturnType<typeof selectCredentials>
+  try {
+    credentials = selectCredentials(args)
+  } catch {
+    throw new OpenIDShareError({ reason: 'selection-mismatch' })
+  }
+
+  const { redirectUri, refusal } = await submitProof(args, credentials).catch((error: unknown) => {
+    throw new OpenIDShareError({ reason: 'not-sent', className: errorName(error) })
+  })
+
+  if (refusal) {
+    throw new OpenIDShareError({ reason: 'refused', status: refusal.status }, redirectUri)
+  }
+
+  return { redirectUri }
 }
