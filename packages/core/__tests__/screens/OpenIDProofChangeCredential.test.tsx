@@ -1,6 +1,6 @@
 import { useAgent } from '@bifold/react-hooks'
 import { useNavigation } from '@react-navigation/native'
-import { render } from '@testing-library/react-native'
+import { render, within } from '@testing-library/react-native'
 import React from 'react'
 
 import OpenIDProofChangeCredential from '../../src/modules/openid/screens/OpenIDProofChangeCredential'
@@ -71,6 +71,11 @@ describe('OpenIDProofChangeCredential', () => {
 
     const rows = tree.getAllByTestId(new RegExp(testIdWithKey('select:')))
     expect(rows.map((row) => row.props.testID)).toEqual(altCredIDs.map(({ id }) => testIdWithKey(`select:${id}`)))
+    expect(rows.map((row) => within(row).getByTestId(testIdWithKey('CredentialName')).props.children)).toEqual([
+      'Credential',
+      'Employee Card',
+      'Credential',
+    ])
     expect(tree.getByText('ProofRequest.AvailableCards')).toBeTruthy()
 
     const [licenceRow, employeeRow, identityRow] = rows

@@ -31,6 +31,9 @@ import { testW3cCredentialRecord, testW3cCredentialRecord2 } from './fixtures/w3
 const attributeNames = (tree: RenderAPI) =>
   tree.queryAllByTestId(testIdWithKey('AttributeName')).map((name) => name.props.children)
 
+const cardNames = (tree: RenderAPI) =>
+  tree.queryAllByTestId(testIdWithKey('CredentialName')).map((name) => name.props.children)
+
 describe('OpenIDProofPresentation: what is selected and sent', () => {
   let moves: ReturnType<typeof routeNavigation>
   let hook: ReturnType<typeof navigationDoubles>
@@ -120,7 +123,9 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
     test('at first the first match of each entry is shown, and Send sends those', async () => {
       const tree = await renderRequest(request())
 
+      expect(cardNames(tree)).toEqual(['Employee Card', 'Credential'])
       expect(attributeNames(tree)).toEqual(['Employee Number', otherName])
+      expect(tree.queryByText('E-1001')).toBeNull()
       await press(tree, 'AcceptCredentialOffer')
 
       await expectNowAndLater(() => {
@@ -151,7 +156,9 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
       expect(moves.navigate.mock.calls).toEqual([picker(employeeCard.id)])
       await choose('employment', contractorCard.id, claimFormat)
 
+      expect(cardNames(tree)).toEqual(['Contractor card', 'Credential'])
       expect(attributeNames(tree)).toEqual(['Contract Number', otherName])
+      expect(tree.queryByText('C-2002')).toBeNull()
       await pressDifferentCard(tree)
       expect(moves.navigate.mock.calls).toEqual([picker(employeeCard.id), picker(contractorCard.id)])
 

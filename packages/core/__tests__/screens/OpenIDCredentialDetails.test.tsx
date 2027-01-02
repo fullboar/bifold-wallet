@@ -181,6 +181,8 @@ describe('OpenIDCredentialDetails', () => {
   test('confirming removal deletes the credential from its store, clears its registry entry and pops the screen', async () => {
     credentialRegistry.getState().markInvalid(employeeCard.id)
     const tree = await renderEmployeeCard()
+    // Another lookup during the removal would report the credential as missing.
+    apis.lookups.sdJwt.mockRejectedValue(new Error('no record'))
 
     await confirmRemoval(tree)
 

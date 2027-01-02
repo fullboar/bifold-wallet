@@ -78,6 +78,7 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
 
     await press(tree, 'DeclineCredentialOffer')
     expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
+    expect(tree.getByText('ProofRequest.DeclineTitle')).toBeTruthy()
     expectNothingElse()
 
     await press(tree, 'CancelDeclineButton')
