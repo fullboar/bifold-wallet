@@ -6,6 +6,7 @@ import { container } from 'tsyringe'
 import { ContainerProvider, TOKENS } from '../../src/container-api'
 import { MainContainer } from '../../src/container-impl'
 import { NetworkContext } from '../../src/contexts/network'
+import { DispatchAction } from '../../src/contexts/reducers/store'
 import { StoreContext } from '../../src/contexts/store'
 import TabStack from '../../src/navigators/TabStack'
 import { MockLogger } from '../../src/testing/MockLogger'
@@ -21,21 +22,22 @@ jest.mock('@react-navigation/bottom-tabs', () => ({
 }))
 
 describe('TabStack, a deep link', () => {
-  beforeEach(() => jest.useFakeTimers())
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.useFakeTimers()
+  })
   afterEach(() => jest.useRealTimers())
 
-  test('writes no OpenID link to the log', async () => {
+  const handle = async (deepLink: string) => {
     const logger = new MockLogger()
     const services = new MainContainer(container.createChildContainer()).init()
     services.container.registerInstance(TOKENS.UTIL_LOGGER, logger)
     services.container.registerInstance(TOKENS.NOTIFICATIONS, { useNotifications: () => [] })
     const dispatch = jest.fn()
-    // The extra parameter gets the link past TabStack's check.
-    const link = `${OFFER_URI}&url=1`
     const state = {
       ...testDefaultState,
       authentication: { ...testDefaultState.authentication, didAuthenticate: true },
-      deepLink: link,
+      deepLink,
     }
 
     render(
@@ -49,14 +51,31 @@ describe('TabStack, a deep link', () => {
     )
     await settle()
 
-    expect(useNavigation().navigate).toHaveBeenCalledWith(Stacks.ConnectionStack, {
-      screen: Screens.OpenIDConnection,
-      params: { openIDUri: link },
-    })
+    return { logger, dispatch }
+  }
+
+  const expectClearedAndNotLogged = ({ logger, dispatch }: Awaited<ReturnType<typeof handle>>) => {
+    expect(dispatch).toHaveBeenCalledWith({ type: DispatchAction.ACTIVE_DEEP_LINK, payload: [undefined] })
     const lines = JSON.stringify(
       Object.values(logger).flatMap((method) => (jest.isMockFunction(method) ? method.mock.calls : []))
     )
     expect(lines).not.toContain(OFFER_URI)
     expect(lines).not.toContain('issuer.example')
+  }
+
+  test('writes no OpenID link to the log, and clears it', async () => {
+    expectClearedAndNotLogged(await handle(OFFER_URI))
+  })
+
+  test('writes no OpenID link to the log when it opens one, and clears it', async () => {
+    // The extra parameter gets the link past TabStack's check.
+    const link = `${OFFER_URI}&url=1`
+    const handled = await handle(link)
+
+    expect(useNavigation().navigate).toHaveBeenCalledWith(Stacks.ConnectionStack, {
+      screen: Screens.OpenIDConnection,
+      params: { openIDUri: link },
+    })
+    expectClearedAndNotLogged(handled)
   })
 })

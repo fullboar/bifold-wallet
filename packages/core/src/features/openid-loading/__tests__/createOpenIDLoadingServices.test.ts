@@ -15,10 +15,10 @@ const resolvedOffer = {
     credentialIssuer: {
       credential_issuer: 'https://issuer.example',
       credential_endpoint: 'https://issuer.example/credential',
-      authorization_servers: ['https://issuer.example'],
+      authorization_servers: ['https://listed.example'],
       credential_configurations_supported: { card: { format: 'jwt_vc_json' } },
     },
-    authorizationServers: [{ issuer: 'https://issuer.example', token_endpoint: 'https://issuer.example/token' }],
+    authorizationServers: [{ issuer: 'https://auth-server.example', token_endpoint: 'https://issuer.example/token' }],
   },
 }
 const resolvedRequest = {
@@ -113,13 +113,13 @@ describe('createOpenIDLoadingServices', () => {
       refreshToken: 'fake-refresh-token',
       authorizationServer: 'https://auth.example',
       issuerMetadataCache: {
-        credential_issuer: 'https://issuer.example',
+        credential_issuer: 'https://auth-server.example',
         credential_endpoint: 'https://issuer.example/credential',
         token_endpoint: 'https://issuer.example/token',
-        authorization_servers: ['https://issuer.example'],
+        authorization_servers: ['https://listed.example'],
         credential_configurations_supported: { card: { format: 'jwt_vc_json' } },
       },
-      credentialIssuer: 'https://issuer.example',
+      credentialIssuer: 'https://auth-server.example',
       credentialConfigurationId: 'card',
       tokenBinding,
       dpop: keptDpop,

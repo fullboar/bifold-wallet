@@ -132,9 +132,12 @@ describe('useOpenIDLoadingViewModel', () => {
     }
   )
 
-  test('an error thrown by a callback is not reported as a failed load', async () => {
+  test.each([
+    ['onOfferReady', offerArgs, () => onOfferReady],
+    ['onProofRequestReady', requestArgs, () => onProofRequestReady],
+  ])('an error thrown by %s is not reported as a failed load', async (_, args, callback) => {
     const thrown = new Error('app')
-    onOfferReady.mockImplementation(() => {
+    callback().mockImplementation(() => {
       throw thrown
     })
     // Nothing awaits the load, so the test takes its rejection as the load is started.
@@ -147,7 +150,7 @@ describe('useOpenIDLoadingViewModel', () => {
         return promise
       },
     })
-    const mounted = mount(offerArgs())
+    const mounted = mount(args())
     global.Promise = RealPromise
     await mounted
 
