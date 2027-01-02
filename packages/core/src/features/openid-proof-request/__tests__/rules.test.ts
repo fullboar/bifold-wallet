@@ -89,13 +89,18 @@ describe('getOpenIDSelection', () => {
     },
     {
       rule: 'leaves the other entries alone',
-      facts: { choices: [choice('identity', 'e')] },
-      expected: { ...first, identity: match('e') },
+      facts: { choices: [choice('employment', 'b'), choice('identity', 'e')] },
+      expected: { employment: match('b', ClaimFormat.LdpVc), identity: match('e') },
     },
     {
       rule: 'ignores a choice made for another request',
       facts: { choices: [choice('employment', 'b', otherRequest)] },
       expected: first,
+    },
+    {
+      rule: 'keeps a choice when a later one is for another request',
+      facts: { choices: [choice('employment', 'b'), choice('employment', 'c', otherRequest)] },
+      expected: { ...first, employment: match('b', ClaimFormat.LdpVc) },
     },
     {
       rule: "ignores a choice that isn't one of the entry's matches",
