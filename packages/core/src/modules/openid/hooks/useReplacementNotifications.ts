@@ -31,7 +31,7 @@ export const useReplacementNotifications = (): OpenIDNotificationData[] => {
         out.push({
           type: OpenIDCustomNotificationType.CredentialReplacementAvailable,
           createdAt: new Date(firstSeenRef.current[key]),
-          metadata: { oldId },
+          metadata: { oldId, replacementId: repl.id },
           onPressAction: () => { openReplacementOffer(repl.id) },
         })
       }

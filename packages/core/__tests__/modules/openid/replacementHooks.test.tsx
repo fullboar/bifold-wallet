@@ -66,7 +66,7 @@ describe('opening a replacement OpenID credential', () => {
         {
           type: OpenIDCustomNotificationType.CredentialReplacementAvailable,
           createdAt: expect.any(Date),
-          metadata: { oldId: held.id },
+          metadata: { oldId: held.id, replacementId: replacement.id },
           onPressAction: expect.any(Function),
         },
       ])
@@ -92,5 +92,15 @@ describe('opening a replacement OpenID credential', () => {
       doubles.expectWentNowhere()
     })
 
+    // The notification list is rebuilt whenever this function changes.
+    test('returns the same function on a second render', async () => {
+      const { result, rerender } = renderHook(() => useOpenIdReplacementNavigation(), { wrapper })
+      await settle()
+      const first = result.current
+
+      rerender({})
+
+      expect(result.current).toBe(first)
+    })
   })
 })
