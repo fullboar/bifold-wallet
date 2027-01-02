@@ -9,10 +9,13 @@ import CredentialOfferScreen from '../credential-offer/CredentialOfferScreen'
 import { useCredentialOfferViewModel } from '../credential-offer/useCredentialOfferViewModel'
 import CredentialPickerScreen from '../credential-picker/CredentialPickerScreen'
 import { useCredentialPickerViewModel } from '../credential-picker/useCredentialPickerViewModel'
+import OpenIDCredentialDetailsView from '../openid-credential-details/OpenIDCredentialDetailsView'
+import { useOpenIDCredentialDetailsViewModel } from '../openid-credential-details/useOpenIDCredentialDetailsViewModel'
 import ProofRequestAcceptView from '../proof-request-accept/ProofRequestAcceptView'
 import { useProofRequestAcceptViewModel } from '../proof-request-accept/useProofRequestAcceptViewModel'
 import ProofRequestScreen from '../proof-request/ProofRequestScreen'
 import { useProofRequestViewModel } from '../proof-request/useProofRequestViewModel'
+import { OpenIDCredentialType } from '../../modules/openid/types'
 
 jest.mock('../connection/useConnectionViewModel', () => ({ useConnectionViewModel: jest.fn() }))
 jest.mock('../credential-offer/useCredentialOfferViewModel', () => ({ useCredentialOfferViewModel: jest.fn() }))
@@ -20,6 +23,11 @@ jest.mock('../credential-offer-accept/useCredentialOfferAcceptViewModel', () => 
   useCredentialOfferAcceptViewModel: jest.fn(),
 }))
 jest.mock('../credential-picker/useCredentialPickerViewModel', () => ({ useCredentialPickerViewModel: jest.fn() }))
+jest.mock('../openid-credential-details/useOpenIDCredentialDetailsViewModel', () => ({
+  useOpenIDCredentialDetailsViewModel: jest.fn(),
+}))
+// The details view draws it without a credential, and it reads the container.
+jest.mock('../../components/record/Record', () => ({ __esModule: true, default: () => null }))
 jest.mock('../proof-request/useProofRequestViewModel', () => ({ useProofRequestViewModel: jest.fn() }))
 jest.mock('../proof-request-accept/useProofRequestAcceptViewModel', () => ({
   useProofRequestAcceptViewModel: jest.fn(),
@@ -60,6 +68,10 @@ const views: Array<[string, (id: string) => React.ReactElement]> = [
   ['offer', (credentialId) => draw(CredentialOfferScreen, { credentialId, animations, ConnectionAlert: Nothing })],
   ['accept view', (credentialId) => draw(CredentialOfferAcceptView, { credentialId, visible: false, animations })],
   ['picker', (proofId) => draw(CredentialPickerScreen, { proofId })],
+  [
+    'credential details',
+    (credentialId) => draw(OpenIDCredentialDetailsView, { credentialId, type: OpenIDCredentialType.SdJwtVc }),
+  ],
   ['invitation', (oobRecordId) => draw(ConnectionView, { oobRecordId })],
 ]
 
@@ -78,6 +90,9 @@ describe('every proof request, offer, picker and new invitation starts with a fr
       isLoading: false,
       isBlank: true,
     })
+    countMountings('credential details', useOpenIDCredentialDetailsViewModel, ({ credentialId }) => credentialId, {
+      fields: [],
+    })
   })
 
   test.each(views)('%s: the view mounts its ViewModel again for another id, and not for the same one', (name, view) => {
@@ -86,6 +101,13 @@ describe('every proof request, offer, picker and new invitation starts with a fr
     tree.rerender(view('second'))
 
     expect(idsMountedFor(name)).toEqual(['first', 'second'])
+  })
+
+  test('the details view mounts its ViewModel again for another type of the same id', () => {
+    const tree = render(draw(OpenIDCredentialDetailsView, { credentialId: 'same', type: OpenIDCredentialType.SdJwtVc }))
+    tree.rerender(draw(OpenIDCredentialDetailsView, { credentialId: 'same', type: OpenIDCredentialType.Mdoc }))
+
+    expect(idsMountedFor('credential details')).toEqual(['same', 'same'])
   })
 
   test('the invitation view keeps its ViewModel while it has no invitation', () => {

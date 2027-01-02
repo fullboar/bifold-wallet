@@ -4,7 +4,7 @@ Read before reworking a pilot screen, or passing a feature state it used to read
 
 A reworked feature is given the app's state. It doesn't read it from Bifold's store. This lists the saved and shared state the pilot screens use, who reads and writes each piece, and who owns it.
 
-**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `a4bca648`, plus the changes that reworked the connection screen ([#95](https://github.com/fullboar/bifold-wallet/issues/95)), the proof request ([#97](https://github.com/fullboar/bifold-wallet/issues/97)) and the credential picker ([#98](https://github.com/fullboar/bifold-wallet/issues/98)).
+**Status: agreed by the maintainer.** A later change to an owner or a decision is made in review, in the same pull request as the change. Lists last checked against `a4bca648`, plus the changes that reworked the connection screen ([#95](https://github.com/fullboar/bifold-wallet/issues/95)), the proof request ([#97](https://github.com/fullboar/bifold-wallet/issues/97)), the credential picker ([#98](https://github.com/fullboar/bifold-wallet/issues/98)) and OpenID credential details ([#245](https://github.com/fullboar/bifold-wallet/issues/245)).
 
 To rework a screen, find it under [By screen](#by-screen), then read the entries it names and the [owner decisions](#owner-decisions).
 
@@ -42,7 +42,7 @@ The pilot screens are `Connection`, `CredentialOffer`, `ProofRequest`, `Credenti
 
 The six screens are in `packages/core/src/screens`. `Connection` renders `CredentialOffer` and `ProofRequest`, and those render the two accept screens. The logic and views of `Connection`, `CredentialOffer`, `ProofRequest` and the accept screens are in `packages/core/src/features/`, and the screens are their wrappers.
 
-The five screens in `modules/openid/screens` are left out. They are separate flows with their own state. The pilot screens don't write it directly, but when `openIDUri` is passed, `Connection`'s default notification hook runs the OpenID module's offer flow. [Entry 11](#11-openid-touch-points) records where the two meet. Add the rest when those screens are reworked.
+Four of the screens in `modules/openid/screens` are left out. They are separate flows with their own state. The pilot screens don't write it directly, but when `openIDUri` is passed, `Connection`'s default notification hook runs the OpenID module's offer flow. [Entry 11](#11-openid-touch-points) records where the two meet. Add the rest when those screens are reworked.
 
 A full entry is state that changes while the app runs, or is saved, and that more than one place reads or writes. These are not entries:
 
@@ -204,8 +204,8 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 - **Fact or conclusion:** conclusion, the stored result of a check.
 - **Read by (pilot):** the credential card on `CredentialOffer`, `ProofRequest` and `ProofChangeCredential`, through `useCredentialErrorsFromRegistry`. That hook also reads refresh metadata, but only for W3C, SD-JWT and mdoc records, and these screens pass DIDComm exchange records. `Connection` reads the registry indirectly: its default notification hook ([entry 6](#6-the-notification-list)) subscribes to it. `CredentialOfferAccept` and `ProofRequestAccept` read `confirmationOnly`.
 - **Written by (pilot):** none.
-- **Read and written elsewhere:** written by the module's refresh and replacement code and by `OpenIDCredentialDetails`. Read by the module's notification hooks and `OpenIDCredentialCard`, and by the credential card on other screens. `OpenIDCredentialOffer` and `OpenIDProofPresentation` also render the accept screens, with `confirmationOnly`.
-- **Owner and reason:** the package's OpenID module, which is the only writer of the registry. No change in the pilot.
+- **Read and written elsewhere:** written by the module's refresh and replacement code and by the credential details feature's removal service. Read by the module's notification hooks and `OpenIDCredentialCard`, and by the credential card on other screens. `OpenIDCredentialOffer` and `OpenIDProofPresentation` also render the accept screens, with `confirmationOnly`.
+- **Owner and reason:** the package's OpenID module. Only it and that removal service write the registry. No change in the pilot.
 - **A reworked screen receives:** the accept screens keep taking `confirmationOnly`.
 - **A reworked screen reports:** nothing.
 
@@ -213,14 +213,15 @@ Paths are relative to `packages/core/src/` unless they start with another top-le
 
 What each reworked screen takes in and reports. Numbers are entries. Names, types and timing are in [`feature-actions.md`](feature-actions.md).
 
-| Reworked screen         | State it takes in                                                                                                                                                                | What it reports                                                                                                                |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `Connection`            | Its ids (10), records (7), workflow in progress (5), the app's notification list (6)                                                                                             | The outcome, and the timeout. The wrapper writes history (4).                                                                  |
-| `CredentialOffer`       | Credential id (7). The metadata service (8). A service that writes the offer's attributes to the record (9), until [#124](https://github.com/fullboar/bifold-wallet/issues/124). | Accepted or declined. The wrapper writes history (4) and handles the tour (3).                                                 |
-| `CredentialOfferAccept` | Credential id (7), the metadata service (8), the delay setting, `confirmationOnly` (11)                                                                                          | Done, or the user left before the credential arrived                                                                           |
-| `ProofRequest`          | Proof id (7), contact names (1), workflow in progress (5), optional view-JSON callback (2)                                                                                       | Shared, declined, cancelled, or ended elsewhere. A request to choose a credential, which waits (10). The wrapper does 3 and 4. |
-| `ProofRequestAccept`    | Proof id (7), `confirmationOnly` (11)                                                                                                                                            | Done, or the user left while sending                                                                                           |
-| `ProofChangeCredential` | Proof id (7), the current choice and the alternatives (10)                                                                                                                       | The chosen stored credential id. "Cancelled" is the app's answer.                                                              |
+| Reworked screen           | State it takes in                                                                                                                                                                | What it reports                                                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `Connection`              | Its ids (10), records (7), workflow in progress (5), the app's notification list (6)                                                                                             | The outcome, and the timeout. The wrapper writes history (4).                                                                  |
+| `CredentialOffer`         | Credential id (7). The metadata service (8). A service that writes the offer's attributes to the record (9), until [#124](https://github.com/fullboar/bifold-wallet/issues/124). | Accepted or declined. The wrapper writes history (4) and handles the tour (3).                                                 |
+| `CredentialOfferAccept`   | Credential id (7), the metadata service (8), the delay setting, `confirmationOnly` (11)                                                                                          | Done, or the user left before the credential arrived                                                                           |
+| `ProofRequest`            | Proof id (7), contact names (1), workflow in progress (5), optional view-JSON callback (2)                                                                                       | Shared, declined, cancelled, or ended elsewhere. A request to choose a credential, which waits (10). The wrapper does 3 and 4. |
+| `ProofRequestAccept`      | Proof id (7), `confirmationOnly` (11)                                                                                                                                            | Done, or the user left while sending                                                                                           |
+| `ProofChangeCredential`   | Proof id (7), the current choice and the alternatives (10)                                                                                                                       | The chosen stored credential id. "Cancelled" is the app's answer.                                                              |
+| `OpenIDCredentialDetails` | Credential id and type. Its removal service clears the credential's refresh notifications (11).                                                                                  | Removed.                                                                                                                       |
 
 ## Settings and services
 
