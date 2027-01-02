@@ -1,0 +1,85 @@
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { TOKENS, useServices } from '../../container-api'
+import { OpenIDCredentialRecord } from '../../modules/openid/credentialRecord'
+import { OpenId4VPRequestRecord } from '../../modules/openid/types'
+import { errorName, Failure, toBifoldError } from '../failure'
+
+export type OpenIDLoadingActions = {
+  onOfferReady: (result: { credential: OpenIDCredentialRecord }) => void
+  onProofRequestReady: (result: { request: OpenId4VPRequestRecord }) => void
+  onFailed: (failure: Failure<'load'>) => void
+}
+
+export type OpenIDLoadingServices = {
+  /** Rejects when the link can't be opened, which includes an offer that needs a transaction code. */
+  openOffer: (openIDUri: string) => Promise<OpenIDCredentialRecord>
+  openPresentationRequest: (openIDPresentationUri: string) => Promise<OpenId4VPRequestRecord>
+}
+
+type OpenIDLink =
+  | { openIDUri: string; openIDPresentationUri?: undefined }
+  | { openIDUri?: undefined; openIDPresentationUri: string }
+
+/** One mounting loads one link, once. For another link, mount again: the default view does this with a key. */
+export type OpenIDLoadingViewModelArgs = OpenIDLink & { services: OpenIDLoadingServices } & OpenIDLoadingActions
+
+export const useOpenIDLoadingViewModel = (args: OpenIDLoadingViewModelArgs): void => {
+  const { t } = useTranslation()
+  const [logger] = useServices([TOKENS.UTIL_LOGGER])
+  const latest = useRef({ ...args, t, logger })
+  // Layout effects, so nothing can settle between the commit and the update.
+  useLayoutEffect(() => {
+    latest.current = { ...args, t, logger }
+  })
+  const hasStarted = useRef(false)
+  const isMounted = useRef(false)
+  useLayoutEffect(() => {
+    isMounted.current = true
+    return () => {
+      isMounted.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    const load = async () => {
+      const { services, openIDUri, openIDPresentationUri } = latest.current
+      let report: () => void
+
+      try {
+        if (openIDUri !== undefined) {
+          const credential = await services.openOffer(openIDUri)
+          report = () => latest.current.onOfferReady({ credential })
+        } else {
+          const request = await services.openPresentationRequest(openIDPresentationUri)
+          report = () => latest.current.onProofRequestReady({ request })
+        }
+      } catch (thrown) {
+        if (!isMounted.current) {
+          latest.current.logger.warn('[OpenIDLoading] Ignored a failed load that ended after the feature was removed', {
+            errorName: errorName(thrown),
+          })
+          return
+        }
+        const { t, onFailed } = latest.current
+        // An offer carries the accept failure's text until #254 chooses its own.
+        const text = openIDUri !== undefined ? '1024' : '1043'
+        const error = toBifoldError(thrown, t(`Error.Title${text}`), t(`Error.Message${text}`), 1043)
+        onFailed({ operation: 'load', error })
+        return
+      }
+
+      // Outside the `try`: an error thrown by the app's callback is not a failed load.
+      if (isMounted.current) {
+        report()
+      }
+    }
+
+    // A ref, not the effect's lifetime: React runs an effect twice in strict mode.
+    if (!hasStarted.current) {
+      hasStarted.current = true
+      load()
+    }
+  }, [])
+}

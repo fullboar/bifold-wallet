@@ -40,7 +40,7 @@ export const getCredentialsForProofRequest = async ({
 }: {
   agent: BifoldAgent
   request: string
-}): Promise<OpenId4VPRequestRecord | undefined> => {
+}): Promise<OpenId4VPRequestRecord> => {
   try {
     agent.config.logger.info(`$$Receiving openid authorization request ${request}`)
 
