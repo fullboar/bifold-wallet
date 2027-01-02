@@ -2,11 +2,12 @@ import { useAgent } from '@bifold/react-hooks'
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { createNavigationContainerRef, NavigationContainer, ParamListBase } from '@react-navigation/native'
 import { CardStyleInterpolators, createStackNavigator } from '@react-navigation/stack'
-import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
+import { act, fireEvent, render, RenderAPI, within } from '@testing-library/react-native'
 import React from 'react'
 import { View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
+import HeaderWithBanner from '../../src/components/views/HeaderWithBanner'
 import { deferred } from '../../src/features/proof-request/__fixtures__/proofRequest'
 import ScreenLayout from '../../src/layout/ScreenLayout'
 import DeliveryStack from '../../src/navigators/DeliveryStack'
@@ -62,6 +63,9 @@ type ShareResult = { serverResponse: { status: number; body: object } }
 // A screen with another on top of it is hidden from queries.
 const hidden = { includeHiddenElements: true }
 
+// The whole action, because another target can leave the same routes behind.
+const goHome = { type: 'NAVIGATE', payload: { name: TabStacks.HomeStack, params: { screen: Screens.Home } } }
+
 describe('an OpenID proof request in the delivery stack', () => {
   let navigation: ReturnType<typeof createNavigationContainerRef<ParamListBase>>
   let apis: ReturnType<typeof addOpenIdApis>
@@ -94,14 +98,20 @@ describe('an OpenID proof request in the delivery stack', () => {
 
   const codes = () => errors.errors.map(({ code }) => code)
 
+  // Without the route that asked.
   const navigations = () => {
-    const actions: string[] = []
+    const actions: object[] = []
     navigation.addListener(
       '__unsafe_action__' as never,
-      (({ data }: { data: { action: { type: string } } }) => actions.push(data.action.type)) as never
+      (({ data }: { data: { action: { type: string; payload?: object } } }) => {
+        const { type, payload } = data.action
+        actions.push({ type, payload })
+      }) as never
     )
     return actions
   }
+
+  const header = (tree: RenderAPI) => within(tree.UNSAFE_getByType(HeaderWithBanner))
 
   const expectHome = (tree: RenderAPI) => {
     expect(navigation.getRootState().routes.map((route) => route.name)).toEqual([Stacks.TabStack])
@@ -126,14 +136,15 @@ describe('an OpenID proof request in the delivery stack', () => {
   test('its header has the Home button and no back button', async () => {
     const tree = await mount()
 
-    expect(tree.queryAllByTestId(testIdWithKey('HomeButton'), hidden)).toHaveLength(1)
-    expect(tree.queryByTestId(testIdWithKey('BackButton'), hidden)).toBeNull()
+    const buttons = header(tree).getAllByRole('button')
+
+    expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual(['Global.Home'])
   })
 
   test('its header has no title, and the request’s own title shows once', async () => {
     const tree = await mount()
 
-    expect(tree.queryByText('Screens.ProofRequest', hidden)).toBeNull()
+    expect(header(tree).getByRole('header').props.children).toBe('')
     expect(tree.queryAllByText('ProofRequest.OID4VCTitle', hidden)).toHaveLength(1)
   })
 
@@ -153,7 +164,7 @@ describe('an OpenID proof request in the delivery stack', () => {
     await waitForLateCalls()
 
     expectHome(tree)
-    expect(actions).toEqual(['NAVIGATE'])
+    expect(actions).toEqual([goHome])
     expect(apis.acceptPresentation).not.toHaveBeenCalled()
     expect(codes()).toEqual([])
   })
@@ -183,13 +194,13 @@ describe('an OpenID proof request in the delivery stack', () => {
       await press(tree, 'HomeButton')
 
       expectHome(tree)
-      expect(actions).toEqual(['NAVIGATE'])
+      expect(actions).toEqual([goHome])
 
       await act(async () => finish(share))
       await waitForLateCalls()
 
       expectHome(tree)
-      expect(actions).toEqual(['NAVIGATE'])
+      expect(actions).toEqual([goHome])
       expect(unhandled).not.toHaveBeenCalled()
       expect(apis.acceptPresentation.mock.calls).toStrictEqual([
         [pexPayload({ employment: employeeMatch(), identity: identityMatch() })],
