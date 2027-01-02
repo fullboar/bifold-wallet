@@ -70,9 +70,9 @@ Name it `use<Feature>ViewModel`.
 - A view that draws another feature's view passes that feature's actions through under the same names.
 - Where it needs an answer back, it asks and waits. See [answering a question](#answering-a-question).
 
-[`feature-actions.md`](feature-actions.md) lists every pilot feature's actions and arguments.
+[`feature-actions.md`](feature-actions.md) lists every pilot and OpenID feature's actions and arguments.
 
-**One mounting handles one record.** To show another record, mount the feature again. Each default View does this with a `key` of its id (the connection view's is the invitation's), so every proof request, offer, picker and new invitation starts with a fresh screen. Give a component of your own that calls a ViewModel a `key` of the id too.
+**One mounting handles one record.** To show another record, mount the feature again. Each default View does this with a `key` of its id (the connection view's is the invitation's), so every proof request, offer, picker and new invitation starts with a fresh screen. Give a component of your own that calls a ViewModel a `key` of the id too. A feature that takes an object that isn't saved is keyed by the object's id, or by a number assigned once to the object when it has none ([`feature-actions.md`](feature-actions.md#openid-features)).
 
 ## Replacing the view
 
@@ -148,19 +148,11 @@ Review has to catch:
 - **Wrapper:** the tests that pinned the old behaviour still pass unchanged.
 - **A question that crosses two screens:** one test with both real screens in real navigators, for what happens while the answering screen is open: the user backs out, the screens are removed, the exchange ends. See [`ProofRequestPickerOpen.test.tsx`](../../packages/core/__tests__/screens/ProofRequestPickerOpen.test.tsx).
 
-## Open recommendations
-
-_Proposed._ The pattern has only been built for DIDComm. A [comparison with the OpenID screens](https://github.com/fullboar/bifold-wallet/issues/102#issuecomment-8290387859) recommends these points. The maintainers have not decided them:
-
-- **What "final" means.** Allow it to differ by protocol. Accepting a DIDComm offer is final when Credo's send has completed; accepting an OpenID offer would be final when the credential is saved in the wallet.
-- **Saved records.** Limit three behaviours to features backed by a saved exchange record: reporting a missing record, reporting "ended elsewhere", and checking a record's state before a retry.
-- **Questions.** Write their rules once, for any question, when a second one is added.
-
 ## Checklist
 
 - [ ] The ViewModel has no JSX, styles or theme values, and the View has no agent or service calls.
 - [ ] The ViewModel imports nothing from a navigation library and no route names.
-- [ ] The View keys its content by the record id, or the connection view by its invitation: one mounting handles one record.
+- [ ] The View keys its content by the record id, or the connection view by its invitation, or as `feature-actions.md` says for an object that isn't saved: one mounting handles one record.
 - [ ] Everything the ViewModel depends on is in its arguments, apart from the logger, translations and records read through `@bifold/react-hooks`. No new registry entry was added. `yarn lint` rejects an unlisted lookup and CI rejects an added exception line; check by eye for a new token.
 - [ ] Each callback that reports an outcome fires once, when its result is final. One that can fire again, such as a question or a failed attempt, says so in its comment or in [`feature-actions.md`](feature-actions.md).
 - [ ] Writes to app-owned state go through a callback, and a failure is shown to the user once.
