@@ -43,7 +43,7 @@ state and settings  ↗        ↘  actions reported to the app
 | **ViewModel** | Take state, services and callbacks as arguments; expose display values and handlers; report actions to the app. May translate and log through the ambient hooks. | Contain JSX, components, styles or theme values. Navigate. Look up a dependency from a registry, other than the ambient services below. |
 | **View**      | Call its ViewModel once and render: layout, theme, styles, `testID`s, accessibility props.                                                                       | Call the agent or a service, or decide business rules.                                                                                  |
 
-Conclusions computed from state (`isExpired`, a phase, whether a request can be shared) do not belong in the ViewModel. They are rules; the ViewModel calls the rule, directly or through its hook, and passes the result through. A flag that only shows or hides part of one view, such as `showsConnectionAlert`, can stay in the ViewModel. Anything that decides what the user may do, or that two features need, is still a rule. Read [`derived-state.md`](derived-state.md) before adding one.
+Conclusions computed from state (`isExpired`, a phase, whether a request can be shared) do not belong in the ViewModel. They are rules; the ViewModel calls the rule, directly or through its hook, and passes the result through. A flag that only shows or hides part of one view, such as `showsConnectionAlert`, can stay in the ViewModel. Anything that decides what the user may do, or an answer that two features share, is still a rule. Read [`derived-state.md`](derived-state.md) before adding one.
 
 ## ViewModel shape
 
