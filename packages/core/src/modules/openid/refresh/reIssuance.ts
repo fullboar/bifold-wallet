@@ -7,7 +7,7 @@ import {
   OpenId4VciDpopRequestOptions,
   OpenId4VciResolvedCredentialOffer,
 } from '@credo-ts/openid4vc'
-import { customCredentialBindingResolver } from '../offerResolve'
+import { customCredentialBindingResolver, getAllowedProofOfPossessionAlgorithms } from '../offerResolve'
 import { BifoldLogger } from '../../../services/logger'
 import {
   extractOpenId4VcCredentialMetadata,
@@ -72,7 +72,9 @@ export async function reissueCredentialWithAccessToken({
     clientId,
     credentialConfigurationIds: [credentialConfigurationId],
     verifyCredentialStatus: false, // you’ll check after storing
-    allowedProofOfPossessionSignatureAlgorithms: enableHardwareBackedHolderBinding ? ['ES256'] : ['EdDSA', 'ES256'],
+    allowedProofOfPossessionSignatureAlgorithms: getAllowedProofOfPossessionAlgorithms(
+      enableHardwareBackedHolderBinding
+    ),
     credentialBindingResolver: async (opts: OpenId4VciCredentialBindingOptions) =>
       customCredentialBindingResolver({
         agent,

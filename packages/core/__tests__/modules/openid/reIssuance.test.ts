@@ -15,6 +15,7 @@ jest.mock('../../../src/modules/openid/metadata', () => ({
 }))
 
 jest.mock('../../../src/modules/openid/offerResolve', () => ({
+  ...jest.requireActual('../../../src/modules/openid/offerResolve'),
   customCredentialBindingResolver: jest.fn(),
 }))
 
