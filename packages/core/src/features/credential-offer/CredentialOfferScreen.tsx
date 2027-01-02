@@ -138,7 +138,8 @@ const CredentialOfferContent: React.FC<CredentialOfferScreenProps> = ({
         usage={ModalUsage.CredentialOfferDecline}
         visible={isDeclineConfirmationVisible}
         onSubmit={handleConfirmDecline}
-        onCancel={handleToggleDeclineConfirmation}
+        // iOS keeps a closing modal's buttons pressable, and this toggle would open it again.
+        onCancel={isDeclineConfirmationVisible ? handleToggleDeclineConfirmation : undefined}
       />
     </SafeAreaView>
   )
