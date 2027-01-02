@@ -3,7 +3,14 @@ import { act } from '@testing-library/react-native'
 import { useServices } from '../../../container-api'
 import { MockLogger } from '../../../testing/MockLogger'
 import { CredentialErrors } from '../../../types/credentials'
-import { anoncredsLookup, exchangeLookup, Holdings, mountRequest, Request } from '../__fixtures__/requestHarness'
+import {
+  anoncredsLookup,
+  exchangeLookup,
+  Holdings,
+  mountRequest,
+  Request,
+  settle,
+} from '../__fixtures__/requestHarness'
 
 jest.mock('../../../container-api', () => ({
   ...jest.requireActual('../../../container-api'),
@@ -295,8 +302,14 @@ describe("a presentation exchange descriptor's items are sent from one credentia
     const request = await mountDescriptor(['B', 'A'], neitherAnswersBoth)
 
     await act(async () => request.model()[respond]())
+    await settle()
 
-    expect(request.callbacks[report]).toHaveBeenCalledTimes(1)
+    expect(request.services.declineRequest.mock.calls).toEqual([['proof-id']])
+    expect(request.services.sendProblemReport.mock.calls).toEqual([['proof-id', 'ProofRequest.Declined']])
+    expect(request.callbacks[report].mock.calls).toEqual([
+      [{ proofId: 'proof-id', connectionId: 'connection-id', contactName: 'Library Desk' }],
+    ])
+    expect(request.services.acceptRequest).not.toHaveBeenCalled()
   })
 
   test('and a card with no requested item is not shown', async () => {

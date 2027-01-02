@@ -7,7 +7,7 @@ import { useFindCredentialsForProof } from '../../../hooks/proofs'
 import { MockLogger } from '../../../testing/MockLogger'
 import { ProofCredentialItems } from '../../../types/proof-items'
 import { proofRecord } from '../__fixtures__/proofRequest'
-import { anoncredsLookup, credentialRecord, mountRequest, Request } from '../__fixtures__/requestHarness'
+import { anoncredsLookup, credentialRecord, mountRequest, Request, settle } from '../__fixtures__/requestHarness'
 import type { KeyedCredentialData, ProofRequestServices } from '../useProofRequestViewModel'
 
 jest.mock('../../../container-api', () => ({
@@ -248,6 +248,8 @@ describe("Share isn't offered without the keys", () => {
     },
   ]
 
+  const response = { proofId: 'proof-id', connectionId: 'connection-id', contactName: 'Library Desk' }
+
   test('the same request is offered when every key is there', async () => {
     const harness = await mountWith(() => undefined, 'A')
 
@@ -265,16 +267,24 @@ describe("Share isn't offered without the keys", () => {
     const harness = await mountWith(change, cardId)
 
     await act(async () => harness.model().handleConfirmDecline())
+    await settle()
 
-    expect(harness.callbacks.onDeclined).toHaveBeenCalledTimes(1)
+    expect(harness.services.declineRequest.mock.calls).toEqual([['proof-id']])
+    expect(harness.services.sendProblemReport.mock.calls).toEqual([['proof-id', 'ProofRequest.Declined']])
+    expect(harness.callbacks.onDeclined.mock.calls).toEqual([[response]])
+    expect(harness.services.acceptRequest).not.toHaveBeenCalled()
   })
 
   test.each(changes)('and the request can be cancelled when $name', async ({ cardId, change }) => {
     const harness = await mountWith(change, cardId)
 
     await act(async () => harness.model().handleCancel())
+    await settle()
 
-    expect(harness.callbacks.onCancelled).toHaveBeenCalledTimes(1)
+    expect(harness.services.declineRequest.mock.calls).toEqual([['proof-id']])
+    expect(harness.services.sendProblemReport.mock.calls).toEqual([['proof-id', 'ProofRequest.Declined']])
+    expect(harness.callbacks.onCancelled.mock.calls).toEqual([[response]])
+    expect(harness.services.acceptRequest).not.toHaveBeenCalled()
   })
 })
 
