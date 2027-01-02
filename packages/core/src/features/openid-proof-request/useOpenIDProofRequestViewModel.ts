@@ -226,7 +226,6 @@ const usePreparedRequest = (request: OpenId4VPRequestRecord, logger: BifoldLogge
   return prepared
 }
 
-// Every selected credential has to be loaded. Otherwise there is nothing to send.
 const useCheckedSelection = (
   prepared: PreparedRequest,
   lookup: Lookup | undefined,

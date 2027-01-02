@@ -91,7 +91,6 @@ const keyFor = (request: OpenId4VPRequestRecord) => {
   return key
 }
 
-// One mounting handles one request, so another request object starts with a fresh screen.
 const OpenIDProofRequestView: React.FC<OpenIDProofRequestViewProps> = (props) => (
   <OpenIDProofRequestContent key={keyFor(props.request)} {...props} />
 )
