@@ -1,6 +1,8 @@
 import { useConnectionById, useCredentials, useProofById, useProofs } from '@bifold/react-hooks'
 import { DidCommProofState } from '@credo-ts/didcomm'
-import { act, renderHook } from '@testing-library/react-native'
+import { act, fireEvent, render, renderHook } from '@testing-library/react-native'
+import { createElement, Fragment, startTransition, Suspense, use, useLayoutEffect, useState } from 'react'
+import { Button } from 'react-native'
 import { inspect } from 'util'
 
 import { useServices } from '../../../container-api'
@@ -1077,6 +1079,61 @@ describe('useProofRequestViewModel', () => {
 
       expectNothingDone(hook)
     })
+
+    test('during the update that draws it', async () => {
+      const earlier: Partial<Pick<ProofRequestViewModel, 'handleShare'>> = {}
+      // Rendered after the hook, so this runs in the same commit, after the hook's own layout effects.
+      const Presser = (): null => {
+        useLayoutEffect(() => {
+          if (workflowInProgress) {
+            earlier.handleShare?.()
+          }
+        })
+        return null
+      }
+      const hook = renderHook(useHook, {
+        wrapper: ({ children }) => createElement(Fragment, null, children, createElement(Presser)),
+      })
+      await settle()
+      earlier.handleShare = hook.result.current.handleShare
+
+      workflowInProgress = true
+      await rerender(hook)
+
+      expectNothingDone(hook)
+    })
+  })
+
+  test('Share follows what is drawn, not a render that was never committed', async () => {
+    const never = new Promise<never>(() => {})
+    const Suspends = (): null => use(never)
+    let startWorkflow!: () => void
+    let hasRenderedLoading = false
+    const Screen = () => {
+      const [isWorking, setWorking] = useState(false)
+      startWorkflow = () => startTransition(() => setWorking(true))
+      workflowInProgress = isWorking
+      const { isLoadingViewVisible, handleShare } = useHook()
+      hasRenderedLoading ||= isLoadingViewVisible
+
+      return createElement(
+        Fragment,
+        null,
+        !isLoadingViewVisible && createElement(Button, { testID: 'share', title: 'share', onPress: handleShare }),
+        // React keeps the screen before a transition that suspends.
+        isWorking && createElement(Suspends)
+      )
+    }
+    const tree = render(createElement(Suspense, { fallback: null }, createElement(Screen)))
+    await settle()
+    hasRenderedLoading = false
+
+    await act(async () => startWorkflow())
+    expect(hasRenderedLoading).toBe(true)
+    await act(async () => fireEvent.press(tree.getByTestId('share')))
+    await settle()
+
+    expectCallsFor('share', ['getRequestFormatData', 'acceptRequest'])
   })
 
   describe('decline', () => {
