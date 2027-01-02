@@ -1,6 +1,8 @@
 import { useConnectionById, useCredentials, useProofById, useProofs } from '@bifold/react-hooks'
 import { DidCommProofState } from '@credo-ts/didcomm'
-import { act, renderHook } from '@testing-library/react-native'
+import { act, fireEvent, render, renderHook } from '@testing-library/react-native'
+import { createElement, Fragment, startTransition, Suspense, use, useLayoutEffect, useState } from 'react'
+import { Button } from 'react-native'
 import { inspect } from 'util'
 
 import { useServices } from '../../../container-api'
@@ -1093,6 +1095,143 @@ describe('useProofRequestViewModel', () => {
       await run(hook, press.share)
       expect(failure().error).toMatchObject({ code: 1027, message: 'no route' })
     })
+  })
+
+  describe('Share does nothing while the proof request is loading', () => {
+    const expectNothingDone = (hook: Hook) => {
+      expect(callbacks.checkNetwork).not.toHaveBeenCalled()
+      expectCallsFor('share', [])
+      expect(hook.result.current.isSendingViewVisible).toBe(false)
+      expect(callbacks.onShared).not.toHaveBeenCalled()
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+    }
+
+    const expectShares = async (hook: Hook) => {
+      await run(hook, press.share)
+
+      expectCallsFor('share', ['getRequestFormatData', 'acceptRequest'])
+      expect(callbacks.onShared.mock.calls).toEqual([[reportOf.share]])
+    }
+
+    test('while the credentials are being read', async () => {
+      const lookup = deferred<CredentialDataForProof>()
+      services.getCredentialsForRequest.mockReturnValue(lookup.promise)
+      const hook = await mount()
+      expect(hook.result.current.isLoadingViewVisible).toBe(true)
+
+      await run(hook, press.share)
+      expectNothingDone(hook)
+
+      await act(async () => lookup.resolve(requestData()))
+      await settle()
+      await expectShares(hook)
+    })
+
+    test('while the credentials are being read again', async () => {
+      const hook = await mount()
+      const { handleShare } = hook.result.current
+      const lookup = deferred<CredentialDataForProof>()
+      services.getCredentialsForRequest.mockReturnValue(lookup.promise)
+      wallet = { records: [walletCredential('paint-old')] }
+      await rerender(hook)
+      expect(services.getCredentialsForRequest).toHaveBeenCalledTimes(2)
+
+      await run(hook, () => handleShare())
+      expectNothingDone(hook)
+
+      const { groupedProof, retrievedCredentials } = requestData()
+      const { attributes, predicates } = retrievedCredentials!
+      await act(async () =>
+        lookup.resolve(
+          requestData({
+            groupedProof: groupedProof.filter(({ credId }) => credId !== 'paint-new'),
+            retrievedCredentials: { attributes: { colour: attributes.colour.slice(1) }, predicates },
+          })
+        )
+      )
+      await settle()
+      await expectShares(hook)
+      expect(services.acceptRequest.mock.calls).toEqual([['proof-id', anoncredsShare('paint-old')]])
+    })
+
+    test('while a workflow is in progress', async () => {
+      workflowInProgress = true
+      const hook = await mount()
+      expect(hook.result.current).toMatchObject({ isLoading: false, isLoadingViewVisible: true })
+
+      await run(hook, press.share)
+      expectNothingDone(hook)
+
+      workflowInProgress = false
+      await rerender(hook)
+      await expectShares(hook)
+    })
+
+    test('with a handler from an earlier render', async () => {
+      const hook = await mount()
+      const { handleShare } = hook.result.current
+      workflowInProgress = true
+      await rerender(hook)
+
+      await run(hook, () => handleShare())
+
+      expectNothingDone(hook)
+    })
+
+    test('during the update that draws it', async () => {
+      const earlier: Partial<Pick<ProofRequestViewModel, 'handleShare'>> = {}
+      // Rendered after the hook, so this runs in the same commit, after the hook's own layout effects.
+      const Presser = (): null => {
+        useLayoutEffect(() => {
+          if (workflowInProgress) {
+            earlier.handleShare?.()
+          }
+        })
+        return null
+      }
+      const hook = renderHook(useHook, {
+        wrapper: ({ children }) => createElement(Fragment, null, children, createElement(Presser)),
+      })
+      await settle()
+      earlier.handleShare = hook.result.current.handleShare
+
+      workflowInProgress = true
+      await rerender(hook)
+
+      expectNothingDone(hook)
+    })
+  })
+
+  test('Share follows what is drawn, not a render that was never committed', async () => {
+    const never = new Promise<never>(() => {})
+    const Suspends = (): null => use(never)
+    let startWorkflow!: () => void
+    let hasRenderedLoading = false
+    const Screen = () => {
+      const [isWorking, setWorking] = useState(false)
+      startWorkflow = () => startTransition(() => setWorking(true))
+      workflowInProgress = isWorking
+      const { isLoadingViewVisible, handleShare } = useHook()
+      hasRenderedLoading ||= isLoadingViewVisible
+
+      return createElement(
+        Fragment,
+        null,
+        !isLoadingViewVisible && createElement(Button, { testID: 'share', title: 'share', onPress: handleShare }),
+        // React keeps the screen before a transition that suspends.
+        isWorking && createElement(Suspends)
+      )
+    }
+    const tree = render(createElement(Suspense, { fallback: null }, createElement(Screen)))
+    await settle()
+    hasRenderedLoading = false
+
+    await act(async () => startWorkflow())
+    expect(hasRenderedLoading).toBe(true)
+    await act(async () => fireEvent.press(tree.getByTestId('share')))
+    await settle()
+
+    expectCallsFor('share', ['getRequestFormatData', 'acceptRequest'])
   })
 
   describe('decline', () => {

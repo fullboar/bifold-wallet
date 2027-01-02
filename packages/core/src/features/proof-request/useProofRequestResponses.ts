@@ -5,7 +5,7 @@ import {
 } from '@credo-ts/anoncreds'
 import { ClaimFormat, DifPexInputDescriptorToCredentials, SubmissionEntryCredential } from '@credo-ts/core'
 import { DidCommProofExchangeRecord } from '@credo-ts/didcomm'
-import { MutableRefObject, useCallback, useRef, useState } from 'react'
+import { MutableRefObject, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { TOKENS, useServices } from '../../container-api'
@@ -116,6 +116,7 @@ type ResponseArgs = Pick<
   'proofId' | 'services' | 'checkNetwork' | 'onShared' | 'onDeclined' | 'onCancelled' | 'onFailed'
 > & {
   proof: DidCommProofExchangeRecord | undefined
+  isLoadingViewVisible: boolean
   contactName: string
   goalCode: string | undefined
   retrievedCredentials: AnonCredsCredentialsForProofRequest | undefined
@@ -147,15 +148,21 @@ const useShare = ({
   onShared,
   onFailed,
   abandonQuestion,
+  isLoadingViewVisible,
   isResponding,
 }: GuardedArgs) => {
   const { t } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
   const [isSendingViewVisible, setSendingViewVisible] = useState(false)
   const { getRequestFormatData, acceptRequest, deleteConnection } = services
+  // A ref, so that a handler from an earlier render sees it too.
+  const isLoadingNow = useRef(isLoadingViewVisible)
+  useLayoutEffect(() => {
+    isLoadingNow.current = isLoadingViewVisible
+  }, [isLoadingViewVisible])
 
   const handleShare = useCallback(async () => {
-    if (!proof || isResponding.current) {
+    if (!proof || isResponding.current || isLoadingNow.current) {
       return
     }
     isResponding.current = true

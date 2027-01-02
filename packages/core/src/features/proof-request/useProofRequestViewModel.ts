@@ -24,6 +24,7 @@ import {
 import { CredentialErrors } from '../../types/credentials'
 import { CredentialDataForProof, ProofCredentialItems } from '../../types/proof-items'
 import { Failure } from '../failure'
+import type { ProofRequestAcceptActions } from '../proof-request-accept/useProofRequestAcceptViewModel'
 import { FindGoalCode } from '../useGoalCode'
 import { ResolveOcaBundle, useSensitiveAttributeWarning } from './useSensitiveAttributeWarning'
 
@@ -65,6 +66,8 @@ export type ProofRequestOutcomeActions = {
   /** The text holds credential values. Never log it. */
   onViewJson?: (json: string) => void
 }
+
+export type ProofRequestActions = ProofRequestOutcomeActions & ProofRequestAcceptActions
 
 export type ShareFormats = NonNullable<AcceptProofRequestOptions['proofFormats']>
 
@@ -150,6 +153,7 @@ export type ProofRequestViewModel = {
   /**
    * Each of these four settles when its outcome has been reported. Give them to the buttons as they are. While Share,
    * Decline or Cancel is running, or has succeeded, a call of any of the three does nothing and settles at once.
+   * Share does nothing while the proof request is loading.
    */
   handleShare: () => Promise<void>
   handleConfirmDecline: () => Promise<void>
@@ -294,6 +298,7 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
   const { retrievedCredentials, activeCredentials } = credentials
   const { isListLoading, isLoading } = useRecordLoading(proof, credentials.isLoading)
   const hasSensitiveAttributes = useSensitiveAttributeWarning(activeCredentials, services.resolveOcaBundle)
+  const isLoadingViewVisible = isLoading || workflowInProgress
 
   const responses = useProofRequestResponses({
     ...args,
@@ -306,6 +311,7 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
     abandonQuestion,
     isLocalExit,
     ...reportHold,
+    isLoadingViewVisible,
   })
   const { handleCancel } = responses
   const isHeld = responses.isSendingViewVisible || reportHold.isReportHeld
@@ -322,7 +328,7 @@ export const useProofRequestViewModel = (args: ProofRequestViewModelArgs): Proof
   return {
     connectionId: proof?.connectionId,
     isLoading,
-    isLoadingViewVisible: isLoading || workflowInProgress,
+    isLoadingViewVisible,
     headerContactName,
     contactName,
     credentialCount: activeCredentials.length,

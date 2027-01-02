@@ -2,7 +2,7 @@
 
 Read before reworking a pilot screen, or wiring a pilot feature into a wallet. It lists what each feature reports, what it takes as arguments, and what happens to a question with no answer. The sections below replace `Connection`, `CredentialOffer`, `CredentialOfferAccept`, `ProofRequest`, `ProofRequestAccept` and `ProofChangeCredential`, in that order.
 
-**Status: agreed in [#92](https://github.com/fullboar/bifold-wallet/issues/92).** The type names are working names: [#99](https://github.com/fullboar/bifold-wallet/issues/99) settles the names and what is exported.
+**Status: agreed in [#92](https://github.com/fullboar/bifold-wallet/issues/92).**
 
 ## Common rules
 
@@ -10,6 +10,8 @@ Read before reworking a pilot screen, or wiring a pilot feature into a wallet. I
 /** `operation` tells the app which step failed, for example a decline or a share. */
 type Failure<Operation extends string> = { error: BifoldError; operation: Operation }
 ```
+
+The package root exports `Failure` as `FeatureFailure`, and the default views as `ConnectionView`, `CredentialOfferView`, `CredentialOfferAcceptView`, `ProofRequestView`, `ProofRequestAcceptView` and `CredentialPickerView`. It also exports `CredentialErrors`, the values in a card's `errors`.
 
 - **An outcome action fires once, when its Credo call has resolved**, not when the button is pressed. These are the offer's `onAccepted` and `onDeclined`, and the proof request's `onShared`, `onDeclined` and `onCancelled`. The tables say when every other action fires, and which can repeat.
 - **The resolved call is the only signal that a message was sent.** It means Credo's send call completed, not that the other side received the message, which may only be queued for pickup. A rejected call doesn't prove that nothing arrived. Credo saves the record's new state before it sends. A view that follows the record can move on, and `onDone` can fire, before `onAccepted` or `onShared`, or before `onFailed`.
@@ -56,6 +58,10 @@ Both `ConnectionInfo` fields are absent when the feature was opened with `creden
 There is no `onFailed`: an invitation that leads nowhere keeps loading until the user cancels.
 
 **Replacing the offer or proof screen.** The connection feature never draws an offer or a proof request. A wallet renders Bifold's connection view with its own callbacks and maps `onOfferReady` or `onProofRequestReady` to its own screen, drawn in place or as its own route. The view draws what it is given as `children` once it is no longer loading, except while the feature is finished and a workflow runs. Today's `Connection` export maps them to today's `CredentialOffer` and `ProofRequest`.
+
+An app that draws its own offer or proof request screen gives it a `key` of the record id, and clears the ready id when a new invitation opens.
+
+An app that shows Bifold's `ProofRequest` inside its own connection screen leaves raising attestation failures to `ProofRequest` while that is showing, and raises them itself the rest of the time. `toAttestationFailure` turns what the monitor sent into an error the error box can show.
 
 ## Credential offer
 
@@ -210,6 +216,29 @@ Numbers are entries in [`state-ownership.md`](state-ownership.md#entries). Servi
 - **A credential lookup** gives the request's key for each item on a card, in `attributeKeys` and `predicateKeys`, in the same order as the items. Share isn't offered without them.
 
 No pilot feature changes an app-owned value, so none is reported through a callback. The wrapper writes history from the actions, and starts a tour and marks it seen when its screen has focus ([owner decisions](state-ownership.md#owner-decisions) 3 and 4). The credential choice is the package's (10).
+
+**Building the services.** Each builder is a plain function of the agent. Its type leaves out what the app adds:
+
+| Builder                                                      | The app adds                                      |
+| ------------------------------------------------------------ | ------------------------------------------------- |
+| `createConnectionServices(agent)`                            | nothing                                           |
+| `createCredentialOfferServices(agent, logger)`               | `resolveOcaBundle`                                |
+| `createProofRequestServices(agent)`                          | `resolveOcaBundle`, `getCredentialsForRequest`    |
+| `createProofCredentialLookup({ agent, t, groupByReferent })` | nothing; its result is `getCredentialsForRequest` |
+
+Call each one in its own `useMemo` and join the rest in a second, so that a new lookup or resolver changes no other function:
+
+```ts
+const agentServices = useMemo(() => createProofRequestServices(agent), [agent])
+const services = useMemo(
+  () => ({ ...agentServices, resolveOcaBundle, getCredentialsForRequest }),
+  [agentServices, resolveOcaBundle, getCredentialsForRequest]
+)
+```
+
+To replace one function, put your own in the second `useMemo`. To replace them all, write an object of the services type and skip the builder. Give the proof request and the picker the same lookup.
+
+The ViewModels read the logger from the container, so they need a `ContainerProvider`. The default views also read `UTIL_OCA_RESOLVER` and `CONFIG` from it.
 
 ## A question with no answer
 

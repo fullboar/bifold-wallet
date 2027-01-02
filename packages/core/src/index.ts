@@ -299,3 +299,40 @@ export type { NotificationItemType, NotificationReturnType, NotificationsInputPr
 // OpenID / mediator URIs before parsing them as DIDComm OOB invitations.
 export { isMediatorInvitation } from './utils/mediatorhelpers'
 export { isDidCommInvitation, isOpenIdCredentialOffer, isOpenIdPresentationRequest } from './utils/parsers'
+
+// Features an app can use with its own screens and navigation.
+export { default as CredentialCardGen } from './components/misc/CredentialCardGen'
+export type { CredentialCardProps } from './components/misc/CredentialCardGen'
+export { default as ConnectionView } from './features/connection/ConnectionView'
+export { createConnectionServices } from './features/connection/createConnectionServices'
+export { useConnectionViewModel } from './features/connection/useConnectionViewModel'
+export type { ConnectionActions, ConnectionServices } from './features/connection/useConnectionViewModel'
+export { createCredentialOfferServices } from './features/credential-offer/createCredentialOfferServices'
+export { default as CredentialOfferView } from './features/credential-offer/CredentialOfferScreen'
+export { useCredentialOfferViewModel } from './features/credential-offer/useCredentialOfferViewModel'
+export type {
+  CredentialOfferActions,
+  CredentialOfferResult,
+  CredentialOfferServices,
+} from './features/credential-offer/useCredentialOfferViewModel'
+export { default as CredentialOfferAcceptView } from './features/credential-offer-accept/CredentialOfferAcceptView'
+export { useCredentialOfferAcceptViewModel } from './features/credential-offer-accept/useCredentialOfferAcceptViewModel'
+export { default as CredentialPickerView } from './features/credential-picker/CredentialPickerScreen'
+export { useCredentialPickerViewModel } from './features/credential-picker/useCredentialPickerViewModel'
+export type { CredentialPickerActions } from './features/credential-picker/useCredentialPickerViewModel'
+export type { Failure as FeatureFailure } from './features/failure'
+export { createProofCredentialLookup } from './features/proof-request/createProofCredentialLookup'
+export { createProofRequestServices } from './features/proof-request/createProofRequestServices'
+export { default as ProofRequestView } from './features/proof-request/ProofRequestScreen'
+export { useProofRequestViewModel } from './features/proof-request/useProofRequestViewModel'
+export type {
+  ChooseCredentialReply,
+  ChooseCredentialRequest,
+  ProofRequestActions,
+  ProofRequestResult,
+  ProofRequestServices,
+} from './features/proof-request/useProofRequestViewModel'
+export { default as ProofRequestAcceptView } from './features/proof-request-accept/ProofRequestAcceptView'
+export { useProofRequestAcceptViewModel } from './features/proof-request-accept/useProofRequestAcceptViewModel'
+export { toAttestationFailure } from './hooks/attestation-failure'
+export { CredentialErrors } from './types/credentials'
