@@ -6,7 +6,7 @@ import { TOKENS, useServices } from '../../container-api'
 import { OpenIDCredentialRecord } from '../../modules/openid/credentialRecord'
 import { getCredentialForDisplay } from '../../modules/openid/display'
 import { formatOpenIdProofRequest } from '../../modules/openid/displayProof'
-import { OpenIDShareAnswer, OpenIDShareError } from '../../modules/openid/resolverProof'
+import { OpenIDShareAnswer } from '../../modules/openid/resolverProof'
 import { FormattedSubmission, OpenId4VPRequestRecord, SelectedCredentialsFormat } from '../../modules/openid/types'
 import { BifoldLogger } from '../../services/logger'
 import { BifoldError } from '../../types/error'
@@ -337,6 +337,11 @@ const useLeaveRequest = (
   return { isDeclineConfirmationVisible, handleToggleDeclineConfirmation, handleConfirmDecline, handleDismiss }
 }
 
+const addressOf = (thrown: unknown) => {
+  const redirectUri = (thrown as { redirectUri?: unknown } | null | undefined)?.redirectUri
+  return typeof redirectUri === 'string' ? redirectUri : undefined
+}
+
 const reportRedirect = (
   url: string | undefined,
   onRedirect: OpenIDProofRequestOutcomeActions['onRedirect'],
@@ -372,7 +377,7 @@ const useSendProof = (
       // The app's error window holds one error, so a later 1043 would replace this send's 1027.
       isLoadReportSettled.current = true
       setSendHeld(false)
-      reportRedirect((thrown as OpenIDShareError | undefined)?.redirectUri, onRedirect, logger)
+      reportRedirect(addressOf(thrown), onRedirect, logger)
       onFailed({ operation: 'share', error: toShareError(t, thrown) })
     },
     [operation, isLoadReportSettled, onRedirect, onFailed, logger, t]

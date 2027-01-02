@@ -308,13 +308,32 @@ describe('useOpenIDProofRequestViewModel', () => {
     })
 
     test.each([
-      { rule: 'an answer', given: () => services.sharePresentation.mockResolvedValueOnce({}), outcome: 'onShared' },
       {
-        rule: 'a rejection',
+        rule: 'an answer that carries none',
+        given: () => services.sharePresentation.mockResolvedValueOnce({}),
+        outcome: 'onShared',
+      },
+      {
+        rule: 'a rejection that carries none',
         given: () => services.sharePresentation.mockRejectedValueOnce(new OpenIDShareError('no network')),
         outcome: 'onFailed',
       },
-    ])('reports none for $rule that carries none', async ({ given, outcome }) => {
+      {
+        rule: 'a rejection whose redirectUri is not a string',
+        given: () => services.sharePresentation.mockRejectedValueOnce({ redirectUri: { href: url } }),
+        outcome: 'onFailed',
+      },
+      {
+        rule: 'a rejection that is not an object',
+        given: () => services.sharePresentation.mockRejectedValueOnce('no network'),
+        outcome: 'onFailed',
+      },
+      {
+        rule: 'a rejection with no value',
+        given: () => services.sharePresentation.mockRejectedValueOnce(null),
+        outcome: 'onFailed',
+      },
+    ])('reports no address for $rule', async ({ given, outcome }) => {
       given()
       const hook = await render()
 
