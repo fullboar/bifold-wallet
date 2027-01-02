@@ -81,6 +81,10 @@ export const expectAdded = (tree: RenderAPI) => {
   expect(shown(tree, 'TakingTooLong')).toBe(false)
 }
 
+// `Dismiss` is the enlarged image's close button. Hidden counts as open, because the dialog is still mounted.
+export const imageIsOpen = (tree: RenderAPI) =>
+  tree.queryByTestId(testIdWithKey('Dismiss'), { includeHiddenElements: true }) !== null
+
 // Every commit, because an image that an effect removes is already gone once `settle` returns.
 export const imageAndResultCommits = (result: 'CredentialAddedToYourWallet' | 'SentProofRequest') => {
   const commits: { image: boolean; result: boolean }[] = []
@@ -89,8 +93,7 @@ export const imageAndResultCommits = (result: 'CredentialAddedToYourWallet' | 'S
   const onRender = () => {
     const { tree } = screen
     if (!tree) return
-    // `Dismiss` is the enlarged image's close button.
-    commits.push({ image: tree.queryByTestId(testIdWithKey('Dismiss')) !== null, result: shown(tree, result) })
+    commits.push({ image: imageIsOpen(tree), result: shown(tree, result) })
   }
 
   return {

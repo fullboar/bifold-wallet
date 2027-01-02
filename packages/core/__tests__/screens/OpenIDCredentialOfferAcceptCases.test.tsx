@@ -14,6 +14,7 @@ import {
   expectAdded,
   expectNowAndLater,
   imageAndResultCommits,
+  imageIsOpen,
   navigationDoubles,
   press,
   settle,
@@ -263,14 +264,14 @@ describe('accepting an OpenID credential offer', () => {
     await settle()
     fireEvent.press(tree.getByTestId(testIdWithKey('zoom')))
     await settle()
-    expect(tree.getByTestId(testIdWithKey('Dismiss'))).toBeTruthy()
+    expect(imageIsOpen(tree)).toBe(true)
     expect(shown(tree, 'CredentialAddedToYourWallet')).toBe(false)
 
     finishStoring()
     await settle()
 
     await expectNowAndLater(() => {
-      expect(tree.queryByTestId(testIdWithKey('Dismiss'))).toBeNull()
+      expect(imageIsOpen(tree)).toBe(false)
       expectAdded(tree)
       expect(apis.store.mock.calls).toEqual([[{ record: portraitCard }]])
       expect(raised.errors).toEqual([])

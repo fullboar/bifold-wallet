@@ -14,6 +14,7 @@ import {
   expectNowAndLater,
   expectSent,
   imageAndResultCommits,
+  imageIsOpen,
   navigationDoubles,
   press,
   settle,
@@ -225,14 +226,14 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
     await settle()
     fireEvent.press(tree.getByTestId(testIdWithKey('zoom')))
     await settle()
-    expect(tree.getByTestId(testIdWithKey('Dismiss'))).toBeTruthy()
+    expect(imageIsOpen(tree)).toBe(true)
     expect(shown(tree, 'SentProofRequest')).toBe(false)
 
     finishSharing()
     await settle()
 
     await expectNowAndLater(() => {
-      expect(tree.queryByTestId(testIdWithKey('Dismiss'))).toBeNull()
+      expect(imageIsOpen(tree)).toBe(false)
       expectSent(tree)
       expect(apis.acceptPresentation.mock.calls).toStrictEqual([[pexPayload({ identity: portraitMatch() })]])
       expectNothingElse()
