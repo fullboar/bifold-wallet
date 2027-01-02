@@ -216,9 +216,16 @@ describe('useOpenIDProofRequestViewModel', () => {
     expectFailure('load', message)
   }
 
-  const expectDismissOnly = (hook: Hook) => {
+  const expectDismissOnly = async (hook: Hook) => {
+    const { areButtonsEnabled } = model(hook)
+    const reported = [...reports]
     expect(model(hook).selection).toBeUndefined()
+
+    await share(hook)
+
     expect(services.sharePresentation).not.toHaveBeenCalled()
+    expect(model(hook).areButtonsEnabled).toBe(areButtonsEnabled)
+    expect(reports).toEqual(reported)
   }
 
   describe('sending', () => {
@@ -401,6 +408,34 @@ describe('useOpenIDProofRequestViewModel', () => {
         rule: 'shared',
         given: () => services.sharePresentation.mockResolvedValueOnce({ redirectUri: url }),
         outcome: 'onShared',
+        isSentViewVisible: true,
+      },
+      {
+        rule: 'failed',
+        given: () =>
+          services.sharePresentation.mockRejectedValueOnce(
+            new OpenIDShareError({ reason: 'refused', status: 400 }, url)
+          ),
+        outcome: 'onFailed',
+        isSentViewVisible: false,
+      },
+    ])('does not wait for the app to open the address: $rule', async ({ given, outcome, isSentViewVisible }) => {
+      given()
+      callbacks.onRedirect.mockReturnValue(new Promise(() => undefined))
+      const hook = await render()
+
+      await share(hook)
+
+      expect(callbacks.onRedirect.mock.calls).toEqual([[{ url }]])
+      expect(names()).toEqual([outcome])
+      expect(model(hook).isSentViewVisible).toBe(isSentViewVisible)
+    })
+
+    test.each([
+      {
+        rule: 'shared',
+        given: () => services.sharePresentation.mockResolvedValueOnce({ redirectUri: url }),
+        outcome: 'onShared',
       },
       {
         rule: 'failed',
@@ -488,9 +523,10 @@ describe('useOpenIDProofRequestViewModel', () => {
     })
 
     test.each([
-      { rule: 'Confirm', leave: declineAndConfirm, outcome: 'onDeclined' },
-      { rule: 'Dismiss', leave: dismiss, outcome: 'onCancelled' },
-    ])('nothing sends, opens or dismisses after $rule', async ({ leave, outcome }) => {
+      { rule: 'Confirm', leave: declineAndConfirm, outcome: 'onDeclined', sends: 0 },
+      { rule: 'Dismiss', leave: dismiss, outcome: 'onCancelled', sends: 0 },
+      { rule: 'a send that worked', leave: share, outcome: 'onShared', sends: 1 },
+    ])('nothing sends, opens or dismisses after $rule', async ({ leave, outcome, sends }) => {
       const hook = await render()
       await leave(hook)
 
@@ -500,7 +536,7 @@ describe('useOpenIDProofRequestViewModel', () => {
 
       expect(names()).toEqual([outcome])
       expect(model(hook).isDeclineConfirmationVisible).toBe(false)
-      expect(services.sharePresentation).not.toHaveBeenCalled()
+      expect(services.sharePresentation).toHaveBeenCalledTimes(sends)
     })
   })
 
@@ -530,7 +566,7 @@ describe('useOpenIDProofRequestViewModel', () => {
       await rerender(hook, { onFailed: jest.fn(callbacks.onFailed) })
 
       expectLoadFailure(expect.stringMatching(/./))
-      expectDismissOnly(hook)
+      await expectDismissOnly(hook)
       expect(model(hook).submission).toBeUndefined()
       expect(services.getCredentialById).not.toHaveBeenCalled()
       expect(logger.error.mock.calls).toEqual([
@@ -544,7 +580,7 @@ describe('useOpenIDProofRequestViewModel', () => {
       const hook = await render()
 
       expectLoadFailure('Error')
-      expectDismissOnly(hook)
+      await expectDismissOnly(hook)
       expect(services.getCredentialById).not.toHaveBeenCalled()
     })
 
@@ -569,7 +605,7 @@ describe('useOpenIDProofRequestViewModel', () => {
 
       expect(services.getCredentialById).not.toHaveBeenCalled()
       expect(reports).toEqual([])
-      expectDismissOnly(hook)
+      await expectDismissOnly(hook)
     })
   })
 
@@ -579,7 +615,7 @@ describe('useOpenIDProofRequestViewModel', () => {
       services.getCredentialById = lookup.getCredentialById
       const hook = await render()
 
-      expectDismissOnly(hook)
+      await expectDismissOnly(hook)
       expect(model(hook).credentials).toEqual([])
       expect(reports).toEqual([])
     })
@@ -659,7 +695,7 @@ describe('useOpenIDProofRequestViewModel', () => {
       await rerender(hook, { onFailed: jest.fn(callbacks.onFailed) })
 
       expectLoadFailure(message)
-      expectDismissOnly(hook)
+      await expectDismissOnly(hook)
     })
 
     test('reports again only after a lookup has worked in between', async () => {
@@ -728,6 +764,18 @@ describe('useOpenIDProofRequestViewModel', () => {
       })
     })
 
+    test('only logs a failure after a send that worked', async () => {
+      const hook = await render()
+      await share(hook)
+
+      await lookUpWith(hook, missing)
+
+      expect(names()).toEqual(['onShared'])
+      expect(logger.warn).toHaveBeenCalledWith('Failed to load a credential for an OpenID proof request', {
+        errorName: 'CredentialNotFoundError',
+      })
+    })
+
     test('a failed send settles the load report until a later lookup has worked', async () => {
       services.sharePresentation.mockRejectedValueOnce(new Error('share failed'))
       const hook = await render()
@@ -778,7 +826,7 @@ describe('useOpenIDProofRequestViewModel', () => {
         const hook = await render()
 
         expectLoadFailure('MultipleSubjectsError')
-        expectDismissOnly(hook)
+        await expectDismissOnly(hook)
         expect(model(hook).submission?.entries.flatMap(({ credentials }) => credentials)).not.toContainEqual(
           expect.objectContaining({ id: twoSubjects.id })
         )
@@ -861,6 +909,7 @@ describe('useOpenIDProofRequestViewModel', () => {
 
       expect(model(hook).selection).toEqual(selected())
       expect(reports).toEqual([])
+      expect(logger.warn).not.toHaveBeenCalled()
     })
 
     test.each([
