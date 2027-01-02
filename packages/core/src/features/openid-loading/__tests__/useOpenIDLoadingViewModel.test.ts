@@ -133,6 +133,8 @@ describe('useOpenIDLoadingViewModel', () => {
     await mount(offerArgs())
 
     expect(onFailed.mock.calls).toEqual([[{ operation: 'load', error }]])
+    // `toEqual` compares errors by their message alone.
+    expect(onFailed.mock.calls[0][0].error).toBe(error)
   })
 
   test('in strict mode one mounting still loads one link, once', async () => {

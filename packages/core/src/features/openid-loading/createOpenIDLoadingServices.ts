@@ -1,5 +1,7 @@
 import { Agent } from '@credo-ts/core'
+import { OpenId4VciRequestTokenResponse, OpenId4VciResolvedCredentialOffer } from '@credo-ts/openid4vc'
 
+import { OpenIDCredentialRecord } from '../../modules/openid/credentialRecord'
 import { setRefreshCredentialMetadata, temporaryMetaVanillaObject } from '../../modules/openid/metadata'
 import {
   acquirePreAuthorizedAccessToken,
@@ -20,19 +22,7 @@ export type OpenIDOfferSettings = {
   retrieveAttestationJWT: (agent: Agent) => Promise<string>
 }
 
-const openOffer = async (
-  agent: BifoldAgent,
-  uri: string,
-  { enableAttestation, enableHardwareBackedHolderBinding, retrieveAttestationJWT }: OpenIDOfferSettings
-) => {
-  const resolvedCredentialOffer = await resolveOpenId4VciOffer({
-    agent: agent,
-    uri: uri,
-  })
-
-  let walletAttestationJwt: string | undefined
-  if (enableAttestation) walletAttestationJwt = await retrieveAttestationJWT(agent)
-
+const readOfferDetails = (resolvedCredentialOffer: OpenId4VciResolvedCredentialOffer) => {
   const authServers = resolvedCredentialOffer.metadata.credentialIssuer.authorization_servers
   const authServer = resolvedCredentialOffer.metadata.authorizationServers[0]
   const credentialIssuer = authServer.issuer
@@ -48,21 +38,17 @@ const openOffer = async (
     throw new Error('No credential issuer found in the credential offer metadata')
   }
 
-  const tokenResponse = await acquirePreAuthorizedAccessToken({
-    agent,
-    resolvedCredentialOffer,
-    ...(enableAttestation ? { walletAttestationJwt: walletAttestationJwt } : {}),
-  })
+  return { authServers, credentialIssuer, issuerMetadata, configID, tokenEndpoint, credentialEndpoint }
+}
+
+const keepRefreshMetadata = (
+  credential: OpenIDCredentialRecord,
+  resolvedCredentialOffer: OpenId4VciResolvedCredentialOffer,
+  tokenResponse: OpenId4VciRequestTokenResponse,
+  details: ReturnType<typeof readOfferDetails>
+) => {
+  const { authServers, credentialIssuer, issuerMetadata, configID, tokenEndpoint, credentialEndpoint } = details
   const refreshToken = tokenResponse.refreshToken
-
-  temporaryMetaVanillaObject.tokenResponse = tokenResponse
-
-  const credential = await receiveCredentialFromOpenId4VciOffer({
-    agent,
-    resolvedCredentialOffer,
-    tokenResponse: tokenResponse,
-    enableHardwareBackedHolderBinding,
-  })
 
   if (refreshToken) {
     setRefreshCredentialMetadata(credential, {
@@ -92,6 +78,39 @@ const openOffer = async (
       resolvedCredentialOffer: resolvedCredentialOffer,
     })
   }
+}
+
+const openOffer = async (
+  agent: BifoldAgent,
+  uri: string,
+  { enableAttestation, enableHardwareBackedHolderBinding, retrieveAttestationJWT }: OpenIDOfferSettings
+) => {
+  const resolvedCredentialOffer = await resolveOpenId4VciOffer({
+    agent: agent,
+    uri: uri,
+  })
+
+  let walletAttestationJwt: string | undefined
+  if (enableAttestation) walletAttestationJwt = await retrieveAttestationJWT(agent)
+
+  const details = readOfferDetails(resolvedCredentialOffer)
+
+  const tokenResponse = await acquirePreAuthorizedAccessToken({
+    agent,
+    resolvedCredentialOffer,
+    ...(enableAttestation ? { walletAttestationJwt: walletAttestationJwt } : {}),
+  })
+
+  temporaryMetaVanillaObject.tokenResponse = tokenResponse
+
+  const credential = await receiveCredentialFromOpenId4VciOffer({
+    agent,
+    resolvedCredentialOffer,
+    tokenResponse: tokenResponse,
+    enableHardwareBackedHolderBinding,
+  })
+
+  keepRefreshMetadata(credential, resolvedCredentialOffer, tokenResponse, details)
 
   return credential
 }
