@@ -21,12 +21,12 @@ Reference implementation: [`features/credential-offer/`](../../packages/core/src
 
 1. **Report a `BifoldError`.** It carries a translated title and description, a technical message and a code. If the caught error already is one, pass it through. Give a new failure its own code, with its text in every language under `localization/`.
 2. **A failure never looks like success.** After a failure, don't call the success callback and don't carry on to the next step as if it had worked. A best-effort step, such as a problem report, is different: see rule 7.
-3. **Say what a failure leaves behind.** Document on the callback whether the user can try again or the exchange is over. `onFailed` carries the operation that failed.
+3. **Say what a failure leaves behind.** Document on the callback whether the user can try again or the exchange is over. `onFailed` carries the operation that failed, as `Failure` in [`features/failure.ts`](../../packages/core/src/features/failure.ts).
 4. **Watch for the second path.** An operation can fail by throwing and also by moving its record to a failed state. Both reach the feature. Treat them as one failure and report it once.
 5. **A user cancelling is not an error.** Backing out of a picker or a biometric prompt is a normal result. Handle it before the error path, and show no alert.
 6. **Prefer idempotency to an error.** Deleting something that is already gone succeeds.
 7. **Decide whether a failure matters.** If it stops what the user asked for, report it. If it doesn't, such as failing to save a history entry, log it and carry on. Don't leave a `catch` empty.
-8. **Keep private data out.** An error message is shown and may be sent to a remote log. Never put credential attributes, PINs, tokens or whole messages in one. A feature logs a fixed message and `errorName(thrown)`, from `packages/core/src/features/failure.ts`, never the caught error or its message. Older code, including the old-screen wrappers, doesn't follow this yet.
+8. **Keep private data out.** An error message is shown and may be sent to a remote log. Never put credential attributes, PINs, tokens or whole messages in one. A feature logs a fixed message and `errorName(thrown)`, from `features/failure.ts`, never the caught error or its message. Older code, including the old-screen wrappers, doesn't follow this yet.
 
 ## Existing code
 
