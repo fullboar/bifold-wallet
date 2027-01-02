@@ -13,6 +13,7 @@ import {
   collectErrors,
   expectNowAndLater,
   expectSent,
+  imageAndResultCommits,
   navigationDoubles,
   press,
   settle,
@@ -38,8 +39,8 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
   let apis: ReturnType<typeof addOpenIdApis>
   let raised: ReturnType<typeof collectErrors>
 
-  const renderRequest = async (request: object = pexRequest()) => {
-    const tree = render(
+  const renderRequest = async (request: object = pexRequest(), renderScreen: typeof render = render) => {
+    const tree = renderScreen(
       <BasicAppContext>
         <OpenIDProofPresentation
           navigation={moves.navigation as never}
@@ -216,7 +217,8 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
         finishSharing = () => resolve({ serverResponse: { status: 200, body: {} } })
       })
     )
-    const tree = await renderRequest(portraitPexRequest())
+    const commits = imageAndResultCommits('SentProofRequest')
+    const tree = await renderRequest(portraitPexRequest(), commits.render)
     await press(tree, 'AcceptCredentialOffer')
 
     fireEvent.press(tree.getByTestId(testIdWithKey('ShowHide')))
@@ -235,6 +237,7 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
       expect(apis.acceptPresentation.mock.calls).toStrictEqual([[pexPayload({ identity: portraitMatch() })]])
       expectNothingElse()
     })
+    commits.expectNeverTogether()
   })
 
   test('Send and Decline are off while the decline confirmation is open, and on after Cancel', async () => {

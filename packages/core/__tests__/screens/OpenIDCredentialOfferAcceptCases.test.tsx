@@ -13,6 +13,7 @@ import {
   collectErrors,
   expectAdded,
   expectNowAndLater,
+  imageAndResultCommits,
   navigationDoubles,
   press,
   settle,
@@ -38,9 +39,9 @@ describe('accepting an OpenID credential offer', () => {
     </BasicAppContext>
   )
 
-  const openOffer = async (stored = [held], credential = offered) => {
+  const openOffer = async (stored = [held], credential = offered, renderScreen: typeof render = render) => {
     apis = addOpenIdApis(jest.mocked(useAgent)(), stored)
-    const tree = render(offer(credential))
+    const tree = renderScreen(offer(credential))
     await settle()
     return tree
   }
@@ -248,7 +249,8 @@ describe('accepting an OpenID credential offer', () => {
   })
 
   test('an image enlarged while Accept is held is removed when the added view is shown', async () => {
-    const tree = await openOffer([], portraitCard)
+    const commits = imageAndResultCommits('CredentialAddedToYourWallet')
+    const tree = await openOffer([], portraitCard, commits.render)
     let finishStoring = () => {}
     apis.store.mockReturnValueOnce(
       new Promise<undefined>((resolve) => {
@@ -273,6 +275,7 @@ describe('accepting an OpenID credential offer', () => {
       expect(apis.store.mock.calls).toEqual([[{ record: portraitCard }]])
       expect(raised.errors).toEqual([])
     })
+    commits.expectNeverTogether()
   })
 
   test('Accept and Decline are off while the decline confirmation is open, and on after Cancel', async () => {
