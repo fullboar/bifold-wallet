@@ -83,10 +83,11 @@ An app's own view draws everything its ViewModel reports. These are easy to miss
 - **`isPrepared` (credential offer):** until it is true, draw no card and keep Accept disabled.
 - **`hasRecord` (proof request):** while it is false, draw none of the request's controls.
 - **`isLoadingViewVisible` (proof request):** while it is true, hide the buttons. Share does nothing while the proof request is loading.
+- **`isDeclineConfirmationVisible` (credential offer and proof request):** pass the decline confirmation its `onCancel` only while it is visible.
 
 `CredentialCardGen` is the card Bifold's own views draw.
 
-**What stays during 3.x.** No field a ViewModel returns is removed in a 3.x release, and neither is a field of its cards. New ones may be added. These are provisional and may be removed: `isStateErrorVisible`, `stateErrorMessage` and `handleRetryAfterStateError` on the proof request ([#41](https://github.com/fullboar/bifold-wallet/issues/41), [#108](https://github.com/fullboar/bifold-wallet/issues/108)), and the service function `setOfferAttributes` on the credential offer ([#124](https://github.com/fullboar/bifold-wallet/issues/124)).
+**What stays during 3.x.** No field a ViewModel returns is removed in a 3.x release, and neither is a field of its cards. New ones may be added. These are provisional and may be removed: `isStateErrorVisible`, `stateErrorMessage` and `handleRetryAfterStateError` on the proof request ([#108](https://github.com/fullboar/bifold-wallet/issues/108)), and the service function `setOfferAttributes` on the credential offer ([#124](https://github.com/fullboar/bifold-wallet/issues/124)).
 
 ## Answering a question
 
@@ -97,7 +98,7 @@ const onChooseCredential = (request: ChooseCredentialRequest) =>
   new Promise<ChooseCredentialReply>((resolve) => {
     sheet.open({
       content: (
-        <CredentialPickerScreen
+        <CredentialPickerView
           {...request}
           services={services}
           onChosen={(credentialId) => {
