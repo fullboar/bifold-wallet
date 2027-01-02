@@ -1,6 +1,6 @@
 import { ClaimFormat, CredentialMultiInstanceUseMode, SdJwtVcRecord } from '@credo-ts/core'
 
-import { contractorCard, drivingLicence, employeeCard, sdJwtPayload } from './openid-credentials'
+import { contractorCard, drivingLicence, employeeCard, portraitCard, sdJwtPayload } from './openid-credentials'
 import { difPexCredentialsForRequest2, testW3cCredentialRecord } from './w3c-proof-request'
 
 const requestPayload = () => ({ response_uri: 'https://verifier.example/response', nonce: 'request-nonce' })
@@ -58,6 +58,9 @@ export const pexPayload = (selected: Record<string, object>) =>
       credentials: Object.fromEntries(Object.entries(selected).map(([id, match]) => [id, [match]])),
     },
   })
+
+export const portraitMatch = () => ({ claimFormat: ClaimFormat.LdpVc, credentialRecord: portraitCard })
+export const portraitPexRequest = () => pexRecord([descriptor('identity', [portraitMatch()])])
 
 export const unsatisfiedPexRequest = () => pexRecord([descriptor('employment', [])])
 
