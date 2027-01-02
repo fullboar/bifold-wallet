@@ -7,7 +7,7 @@ import {
 
 import { filterAndMapSdJwtKeys, getCredentialForDisplay } from './display'
 import { OpenIDCredentialRecord } from './credentialRecord'
-import { FormattedSubmission, FormattedSubmissionEntry, OpenId4VPRequestRecord } from './types'
+import { FormattedSubmission, FormattedSubmissionEntry, OpenId4VPRequestRecord, W3cCredentialDisplay } from './types'
 
 const asRecord = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
@@ -30,7 +30,10 @@ const getDcqlClaimFormat = (record: OpenIDCredentialRecord): ClaimFormat => {
   }
 }
 
-const getDcqlDisclosedPayload = (validCredential: DcqlValidCredential): Record<string, unknown> => {
+const getDcqlDisclosedPayload = (
+  validCredential: DcqlValidCredential,
+  attributes: W3cCredentialDisplay['attributes']
+): Record<string, unknown> => {
   const output = validCredential.claims.valid_claim_sets[0].output
 
   if (validCredential.record.type === 'MdocRecord') {
@@ -39,6 +42,10 @@ const getDcqlDisclosedPayload = (validCredential: DcqlValidCredential): Record<s
 
   if (validCredential.record.type === 'SdJwtVcRecord') {
     return filterAndMapSdJwtKeys(asRecord(output)).visibleProperties
+  }
+
+  if (validCredential.record.type === 'W3cCredentialRecord') {
+    return attributes
   }
 
   return asRecord(output)
@@ -125,8 +132,8 @@ export function formatDcqlCredentialsForRequest(queryResult: DcqlQueryResult): F
         description: undefined,
         isSatisfied: validCredentials.length >= 1,
         credentials: validCredentials.map((validCredential) => {
-          const { display, metadata } = getCredentialForDisplay(validCredential.record)
-          const disclosedPayload = getDcqlDisclosedPayload(validCredential)
+          const { display, attributes, metadata } = getCredentialForDisplay(validCredential.record)
+          const disclosedPayload = getDcqlDisclosedPayload(validCredential, attributes)
 
           return {
             id: validCredential.record.id,
