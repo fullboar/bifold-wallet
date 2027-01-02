@@ -64,7 +64,10 @@ describe('TabStack, a deep link', () => {
   }
 
   test('writes no OpenID link to the log, and clears it', async () => {
-    expectClearedAndNotLogged(await handle(OFFER_URI))
+    const handled = await handle(OFFER_URI)
+
+    expect(useNavigation().navigate).not.toHaveBeenCalled()
+    expectClearedAndNotLogged(handled)
   })
 
   test('writes no OpenID link to the log when it opens one, and clears it', async () => {

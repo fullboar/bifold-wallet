@@ -1,5 +1,6 @@
 import { act, render, renderHook } from '@testing-library/react-native'
 import React, { useState } from 'react'
+import { inspect } from 'util'
 
 import { useServices } from '../../../container-api'
 import { OpenIDCredentialRecord } from '../../../modules/openid/credentialRecord'
@@ -116,6 +117,8 @@ describe('useOpenIDLoadingViewModel', () => {
     })
     expect(error).not.toHaveProperty('cause')
     expect([JSON.stringify(failure), error.message, error.stack].join()).not.toContain('marker text')
+    const logged = Object.values(logger).flatMap((method) => (jest.isMockFunction(method) ? method.mock.calls : []))
+    expect(inspect(logged, { depth: null })).not.toContain('marker text')
   }
 
   test.each([
@@ -165,6 +168,15 @@ describe('useOpenIDLoadingViewModel', () => {
     await mount(offerArgs())
 
     expect(reports()).toEqual([[{ operation: 'load', error: expect.objectContaining({ code: 1043 }) }]])
+  })
+
+  test("an error whose class has no name is reported with the message 'Error'", async () => {
+    class Nameless extends Error {}
+    Object.defineProperty(Nameless, 'name', { value: '' })
+    openOffer.mockRejectedValue(new Nameless('marker text'))
+    await mount(offerArgs())
+
+    expectFixedError('1024', 'Error')
   })
 
   test('a thrown BifoldError is reported with the fixed error too', async () => {
@@ -287,7 +299,9 @@ describe('useOpenIDLoadingViewModel', () => {
 
   describe('a load that ends while the screen is hidden', () => {
     const never = new Promise<never>(() => {})
-    const Suspends = (): null => React.use(never)
+    const Suspends = (): null => {
+      throw never
+    }
     const Feature = ({ args }: { args: OpenIDLoadingViewModelArgs }) => {
       useOpenIDLoadingViewModel(args)
       return null
