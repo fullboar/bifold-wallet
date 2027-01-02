@@ -1,7 +1,6 @@
 import { useAgent } from '@bifold/react-hooks'
 import { StackScreenProps } from '@react-navigation/stack'
 import React, { useCallback, useMemo } from 'react'
-import { useTranslation } from 'react-i18next'
 import { DeviceEventEmitter } from 'react-native'
 
 import { EventTypes } from '../../../constants'
@@ -13,7 +12,6 @@ import {
   OpenIDCredentialDetailsServices,
 } from '../../../features/openid-credential-details/useOpenIDCredentialDetailsViewModel'
 import ScreenLayout from '../../../layout/ScreenLayout'
-import { BifoldError } from '../../../types/error'
 import { RootStackParams, Screens } from '../../../types/navigators'
 
 export enum OpenIDCredScreenMode {
@@ -25,7 +23,6 @@ type OpenIDCredentialDetailsProps = StackScreenProps<RootStackParams, Screens.Op
 
 const OpenIDCredentialDetails: React.FC<OpenIDCredentialDetailsProps> = ({ navigation, route }) => {
   const { credentialId, type } = route.params
-  const { t } = useTranslation()
   const { agent } = useAgent()
   const [bundleResolver] = useServices([TOKENS.UTIL_OCA_RESOLVER])
 
@@ -38,17 +35,9 @@ const OpenIDCredentialDetails: React.FC<OpenIDCredentialDetailsProps> = ({ navig
 
   const onRemoved = useCallback(() => navigation.pop(), [navigation])
 
-  const onFailed = useCallback<OpenIDCredentialDetailsActions['onFailed']>(
-    ({ operation, error }) => {
-      // #196: a failed removal is still shown as the decline error.
-      const shown =
-        operation === 'remove'
-          ? new BifoldError(t('Error.Title1025'), t('Error.Message1025'), error.message, 1025)
-          : error
-      DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, shown)
-    },
-    [t]
-  )
+  const onFailed = useCallback<OpenIDCredentialDetailsActions['onFailed']>(({ error }) => {
+    DeviceEventEmitter.emit(EventTypes.ERROR_ADDED, error)
+  }, [])
 
   return (
     <ScreenLayout screen={Screens.OpenIDCredentialDetails}>
