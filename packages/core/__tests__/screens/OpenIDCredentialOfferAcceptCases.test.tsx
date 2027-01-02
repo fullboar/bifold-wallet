@@ -1,6 +1,6 @@
 import { useAgent } from '@bifold/react-hooks'
 import { useNavigation } from '@react-navigation/native'
-import { render } from '@testing-library/react-native'
+import { render, RenderAPI } from '@testing-library/react-native'
 import React from 'react'
 
 import { toOpenIDCredentialLite } from '../../src/modules/openid/credentialRecord'
@@ -18,7 +18,11 @@ import {
   settle,
   shown,
 } from '../helpers/screen'
+import { testIdWithKey } from '../../src/utils/testable'
 import { testW3cCredentialRecord as offered, testW3cCredentialRecord2 as held } from './fixtures/w3c-proof-request'
+
+const button = (tree: RenderAPI, key: 'AcceptCredentialOffer' | 'DeclineCredentialOffer') =>
+  tree.getByTestId(testIdWithKey(key))
 
 describe('accepting an OpenID credential offer', () => {
   let apis: ReturnType<typeof addOpenIdApis>
@@ -170,7 +174,7 @@ describe('accepting an OpenID credential offer', () => {
   })
 
   // https://github.com/fullboar/bifold-wallet/issues/73
-  test('a double tap stores once, but Accept after opening and cancelling Decline stores again (#73)', async () => {
+  test('Accept stores once, and Accept and Decline are off while it does (#73)', async () => {
     const tree = await openOffer([])
     let finishStoring = () => {}
     apis.store.mockReturnValueOnce(
@@ -178,24 +182,71 @@ describe('accepting an OpenID credential offer', () => {
         finishStoring = () => resolve(undefined)
       })
     )
+    const expectHeld = () => {
+      expect(button(tree, 'AcceptCredentialOffer')).toBeDisabled()
+      expect(button(tree, 'DeclineCredentialOffer')).toBeDisabled()
+      expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
+      expect(apis.store.mock.calls).toEqual([[{ record: offered }]])
+    }
 
     await press(tree, 'AcceptCredentialOffer')
     await press(tree, 'AcceptCredentialOffer')
-
-    expect(apis.store).toHaveBeenCalledTimes(1)
-
     await press(tree, 'DeclineCredentialOffer')
-    await press(tree, 'CancelDeclineButton')
-    await press(tree, 'AcceptCredentialOffer')
 
-    expect(apis.store.mock.calls).toEqual([[{ record: offered }], [{ record: offered }]])
+    await expectNowAndLater(expectHeld)
 
     finishStoring()
     await settle()
 
-    await expectNowAndLater(() => expectAdded(tree))
-    expect(apis.store).toHaveBeenCalledTimes(2)
+    await expectNowAndLater(() => {
+      expectAdded(tree)
+      expect(apis.store.mock.calls).toEqual([[{ record: offered }]])
+    })
     expect(raised.errors).toEqual([])
+  })
+
+  test('a failed store turns Accept and Decline on again, and each works', async () => {
+    const tree = await openOffer([])
+    apis.store.mockRejectedValueOnce(new Error('stub'))
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expect(raised.errors).toHaveLength(1)
+      expect(button(tree, 'AcceptCredentialOffer')).toBeEnabled()
+      expect(button(tree, 'DeclineCredentialOffer')).toBeEnabled()
+    })
+    expect(raised.errors[0]).toMatchObject({ code: 1024, title: 'Error.Title1024' })
+
+    await press(tree, 'DeclineCredentialOffer')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
+    await press(tree, 'CancelDeclineButton')
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => expectAdded(tree))
+    expect(apis.store.mock.calls).toEqual([[{ record: offered }], [{ record: offered }]])
+    expect(raised.errors).toHaveLength(1)
+  })
+
+  test('after Cancel, Decline asks again and Accept stores once', async () => {
+    const tree = await openOffer([])
+    await press(tree, 'DeclineCredentialOffer')
+    await press(tree, 'CancelDeclineButton')
+
+    await press(tree, 'DeclineCredentialOffer')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
+    await press(tree, 'CancelDeclineButton')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expectAdded(tree)
+      expect(apis.store.mock.calls).toEqual([[{ record: offered }]])
+    })
+    expect(raised.errors).toEqual([])
+    expect(nav.parentNavigate).not.toHaveBeenCalled()
+    hook.expectWentNowhere()
   })
 
   test('does nothing while there is no agent', async () => {

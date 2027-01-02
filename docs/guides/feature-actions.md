@@ -261,7 +261,7 @@ type OpenIDCredentialOfferActions = {
 
 **Order.**
 
-- After each press of Accept that starts a save: `onAccepted`, or `onFailed` for `accept`, once. While a save is running, Accept and Decline do nothing (new, #73).
+- After each press of Accept that starts a save: `onAccepted`, or `onFailed` for `accept`, once. While a save is running, Accept and Decline do nothing.
 - `onDone` follows `onAccepted` only.
 - After Decline: `onDeclined`, and nothing follows. It never follows `onAccepted`, and `onAccepted` never follows it.
 
@@ -296,7 +296,7 @@ type OpenIDProofRequestActions = {
 
 **Order.**
 
-- After each press of Send that starts a share: `onShared`, or `onFailed` for `share`, once. While a share is running, Send, Decline and Dismiss do nothing (new, #73).
+- After each press of Send that starts a share: `onShared`, or `onFailed` for `share`, once. While a share is running, Send, Decline and Dismiss do nothing.
 - The order of `onRedirect` is settled in #242.
 - `onDone` follows `onShared` only.
 - After Decline or Dismiss: `onDeclined` or `onCancelled`, and nothing follows. Neither follows `onShared`.
@@ -470,7 +470,6 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **A failed first read of a record list** (what [#116](https://github.com/fullboar/bifold-wallet/issues/116) left): the provider logs it, and its list stays empty and loading until the agent changes again or the provider remounts. With an empty list, the hooks that read by id find nothing. The offer shows its loading animation and the proof request its loading view without Cancel, and neither reports anything: `onFailed` for `load` never fires, because the list never finishes loading. The credential accept view keeps waiting, and the proof request accept view keeps sending. With the connection list stuck, the offer's contact name falls back to the bundle's issuer name or the connection id, and its connection alert never shows. The proof view's header then names the invitation's label or "a contact", and its connection alert never shows either.
 - **The offer's goal code lookup** isn't cancelled when a newer one starts, so an older one that finishes last overwrites it.
 - **[#124](https://github.com/fullboar/bifold-wallet/issues/124):** the offer still writes its values to the shared record, through a service its wrapper supplies.
-- **[#73](https://github.com/fullboar/bifold-wallet/issues/73):** on the OpenID offer and proof request, Accept or Send can run a second time while the first is in progress.
 - **[#196](https://github.com/fullboar/bifold-wallet/issues/196):** a failed OpenID credential removal reports 1025 in place of 1032, and Remove then does nothing.
 - **[#181](https://github.com/fullboar/bifold-wallet/issues/181):** OpenID credential details reports a missing credential as 1035 and one that can't be shown as 1034, both with 1033's text.
 - **[#216](https://github.com/fullboar/bifold-wallet/issues/216):** accepting a replacement OpenID credential can fail after the new one is saved. Accepting again then fails, and declining doesn't remove the saved credential.

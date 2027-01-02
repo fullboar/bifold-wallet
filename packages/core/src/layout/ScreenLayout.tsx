@@ -33,21 +33,20 @@ const ScreenLayout: React.FC<PropsWithChildren<Props>> = ({ children, screen }) 
     Header: undefined,
   }
 
-  const Container: React.FC<PropsWithChildren> = ({ children }) => {
-    return safeArea ? (
-      <SafeAreaView style={[defaultStyles.container, style]} edges={customEdges || ['top', 'left', 'right', 'bottom']}>
-        {children}
-      </SafeAreaView>
-    ) : (
-      <View style={[defaultStyles.container, style]}>{children}</View>
-    )
-  }
-
-  return (
-    <Container>
+  const containerStyle = [defaultStyles.container, style]
+  const content = (
+    <>
       {Header && <Header />}
       {children}
-    </Container>
+    </>
+  )
+
+  return safeArea ? (
+    <SafeAreaView style={containerStyle} edges={customEdges || ['top', 'left', 'right', 'bottom']}>
+      {content}
+    </SafeAreaView>
+  ) : (
+    <View style={containerStyle}>{content}</View>
   )
 }
 export default ScreenLayout

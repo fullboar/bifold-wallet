@@ -116,6 +116,8 @@ const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
       if (!agent || !selectedCredentialsSubmission) {
         return
       }
+      // Also turns Decline off: on iOS an open confirmation can keep the result view from appearing.
+      setButtonsVisible(false)
       await shareProof({
         agent,
         requestRecord: credential,
@@ -210,8 +212,9 @@ const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
       <CommonRemoveModal
         usage={ModalUsage.ProofRequestDecline}
         visible={declineModalVisible}
-        onSubmit={handleDismiss}
-        onCancel={toggleDeclineModalVisible}
+        // iOS keeps a closing modal's buttons pressable, so a late press must find nothing to call.
+        onSubmit={declineModalVisible ? handleDismiss : undefined}
+        onCancel={declineModalVisible ? toggleDeclineModalVisible : undefined}
       />
     </ScreenLayout>
   )

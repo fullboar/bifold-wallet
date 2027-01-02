@@ -4,9 +4,12 @@ import { useNavigation } from '@react-navigation/native'
 import { act, fireEvent, render, RenderAPI } from '@testing-library/react-native'
 import React from 'react'
 
+import { openID4VcCredentialMetadataKey, setOpenId4VcCredentialMetadata } from '../../src/modules/openid/metadata'
 import OpenIDProofPresentation from '../../src/modules/openid/screens/OpenIDProofPresentation'
+import { CredentialDisplay } from '../../src/modules/openid/types'
 import { Screens } from '../../src/types/navigators'
 import { testIdWithKey } from '../../src/utils/testable'
+import * as mapToCard from '../../src/wallet/map-to-card'
 import { BasicAppContext } from '../helpers/app'
 import { addOpenIdApis } from '../helpers/openid'
 import { routeNavigation } from '../helpers/routeNavigation'
@@ -33,6 +36,35 @@ const attributeNames = (tree: RenderAPI) =>
 
 const cardNames = (tree: RenderAPI) =>
   tree.queryAllByTestId(testIdWithKey('CredentialName')).map((name) => name.props.children)
+
+const nameCard = (record: typeof testW3cCredentialRecord, name: string) =>
+  setOpenId4VcCredentialMetadata(record, {
+    credential: { display: [{ name } as CredentialDisplay] },
+    issuer: { id: 'https://issuer.example' },
+  })
+
+const textOf = (node: any): string => (typeof node === 'string' ? node : (node.children ?? []).map(textOf).join(''))
+
+// Reads the drawn tree, not only what a query reaches.
+const drawn = (node: any, testID: string, found: any[] = []): any[] => {
+  if (Array.isArray(node)) node.forEach((child) => drawn(child, testID, found))
+  else if (node?.props?.testID === testIdWithKey(testID)) found.push(node)
+  else node?.children?.forEach((child: any) => drawn(child, testID, found))
+  return found
+}
+
+const expectRows = async (tree: RenderAPI, rows: { card: string; email: string }[]) => {
+  for (let index = 0; index < tree.queryAllByTestId(testIdWithKey('ShowHide')).length; index++) {
+    fireEvent.press(tree.getAllByTestId(testIdWithKey('ShowHide'))[index])
+    await settle()
+  }
+  const json = tree.toJSON()
+  const values = drawn(json, 'AttributeValue').map(textOf)
+
+  expect(drawn(json, 'HideAll')).toHaveLength(rows.length)
+  expect(drawn(json, 'CredentialName').map(textOf)).toEqual(rows.map(({ card }) => card))
+  expect(values.map((value) => /test2?@email\.com/.exec(value)?.[0])).toEqual(rows.map(({ email }) => email))
+}
 
 describe('OpenIDProofPresentation: what is selected and sent', () => {
   let moves: ReturnType<typeof routeNavigation>
@@ -90,6 +122,8 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
 
   afterEach(() => {
     mdocParsing.mockRestore()
+    testW3cCredentialRecord.metadata.delete(openID4VcCredentialMetadataKey)
+    testW3cCredentialRecord2.metadata.delete(openID4VcCredentialMetadataKey)
     hook.restore()
     apis.remove()
     raised.stop()
@@ -174,16 +208,17 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
     })
   })
 
-  test('#68: the same credential selected for three entries gives three rows and a duplicate-key error from React', async () => {
+  test('#68: each row on the proof request screen has its own key when three entries select the same credential', async () => {
     const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
     const firstMatch = { claimFormat: ClaimFormat.LdpVc, credentialRecord: testW3cCredentialRecord }
     const secondMatch = { claimFormat: ClaimFormat.LdpVc, credentialRecord: testW3cCredentialRecord2 }
+    const one = { card: 'First card', email: 'test@email.com' }
+    const two = { card: 'Second card', email: 'test2@email.com' }
+    nameCard(testW3cCredentialRecord, one.card)
+    nameCard(testW3cCredentialRecord2, two.card)
     const tree = await renderRequest(repeatedCredentialRequest())
 
-    expect(consoleError.mock.calls.map(([message]) => String(message))).toContainEqual(
-      expect.stringContaining('Encountered two children with the same key')
-    )
-    expect(attributeNames(tree)).toHaveLength(3)
+    await expectRows(tree, [one, one, one])
 
     await pressDifferentCard(tree, 1)
     expect(moves.navigate.mock.calls).toEqual([
@@ -202,8 +237,13 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
     ])
     const [, { inputDescriptorID }] = moves.navigate.mock.calls[0]
     await choose(inputDescriptorID, testW3cCredentialRecord2.id, ClaimFormat.LdpVc)
+    await expectRows(tree, [one, two, one])
 
-    expect(attributeNames(tree)).toHaveLength(3)
+    await choose(inputDescriptorID, testW3cCredentialRecord.id, ClaimFormat.LdpVc)
+    await expectRows(tree, [one, one, one])
+
+    await choose(inputDescriptorID, testW3cCredentialRecord2.id, ClaimFormat.LdpVc)
+    await expectRows(tree, [one, two, one])
     expect(apis.acceptPresentation).not.toHaveBeenCalled()
     await press(tree, 'AcceptCredentialOffer')
     await expectNowAndLater(() => {
@@ -212,7 +252,26 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
       ])
     })
     expectNothingElse(moves.navigate)
+    expect(consoleError.mock.calls.map(([message]) => String(message))).not.toContainEqual(
+      expect.stringContaining('Encountered two children with the same key')
+    )
     consoleError.mockRestore()
+  })
+
+  test('each row on the proof request screen has its own key when its credential changes', async () => {
+    // Its own name, or the card reads the same as the placeholder.
+    nameCard(testW3cCredentialRecord, 'Identity card')
+    const tree = await renderRequest(pexRequest())
+    expect(cardNames(tree)).toEqual(['Employee Card', 'Identity card'])
+    await pressDifferentCard(tree)
+    // Held, so a row new to this credential has only the placeholder card.
+    const mapping = jest.spyOn(mapToCard, 'mapCredentialTypeToCard').mockReturnValue(new Promise(() => {}))
+
+    await choose('employment', contractorCard.id, ClaimFormat.SdJwtW3cVc)
+
+    expect(cardNames(tree)).toEqual(['Credential', 'Identity card'])
+    expect(mapping).toHaveBeenCalled()
+    mapping.mockRestore()
   })
 
   test('#74: a descriptor named "entries" loads nothing, so only Dismiss is offered', async () => {

@@ -12,11 +12,11 @@ import { routeNavigation } from '../helpers/routeNavigation'
 import {
   collectErrors,
   expectNowAndLater,
+  expectSent,
   navigationDoubles,
   press,
   settle,
   shown,
-  waitForLateCalls,
 } from '../helpers/screen'
 import { contractorCard, employeeCard } from './fixtures/openid-credentials'
 import {
@@ -122,25 +122,88 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
     })
   })
 
-  test('#73: Send runs a second time after the decline confirmation is opened and cancelled while the first is in progress', async () => {
-    const payload = () => pexPayload({ employment: employeeMatch(), identity: identityMatch() })
-    apis.acceptPresentation.mockReturnValueOnce(new Promise(() => {}))
+  const button = (tree: RenderAPI, key: 'AcceptCredentialOffer' | 'DeclineCredentialOffer') =>
+    tree.getByTestId(testIdWithKey(key))
+
+  const payload = () => pexPayload({ employment: employeeMatch(), identity: identityMatch() })
+
+  test('#73: Send shares once, and Send and Decline are off while it does', async () => {
+    let finishSharing = () => {}
+    apis.acceptPresentation.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishSharing = () => resolve({ serverResponse: { status: 200, body: {} } })
+      })
+    )
     const tree = await renderRequest()
 
     expect(apis.acceptPresentation).not.toHaveBeenCalled()
     await press(tree, 'AcceptCredentialOffer')
     await press(tree, 'AcceptCredentialOffer')
-    await waitForLateCalls()
-    expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]])
-
     await press(tree, 'DeclineCredentialOffer')
-    await press(tree, 'CancelDeclineButton')
-    await expectNowAndLater(() => expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]]))
+
+    await expectNowAndLater(() => {
+      expect(button(tree, 'AcceptCredentialOffer')).toBeDisabled()
+      expect(button(tree, 'DeclineCredentialOffer')).toBeDisabled()
+      expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
+      expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]])
+      expectNothingElse()
+    })
+
+    finishSharing()
+    await settle()
+
+    await expectNowAndLater(() => {
+      expectSent(tree)
+      expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]])
+      expectNothingElse()
+    })
+  })
+
+  test('a failed share turns Send and Decline on again, and each works', async () => {
+    apis.acceptPresentation.mockRejectedValueOnce(new Error('stub'))
+    const tree = await renderRequest()
+
     await press(tree, 'AcceptCredentialOffer')
 
     await expectNowAndLater(() => {
+      expect(raised.errors).toHaveLength(1)
+      expect(button(tree, 'AcceptCredentialOffer')).toBeEnabled()
+      expect(button(tree, 'DeclineCredentialOffer')).toBeEnabled()
+    })
+    expect(raised.errors[0]).toMatchObject({ code: 1027 })
+
+    await press(tree, 'DeclineCredentialOffer')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
+    await press(tree, 'CancelDeclineButton')
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expectSent(tree)
       expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()], [payload()]])
     })
-    expectNothingElse()
+    expect(raised.errors).toHaveLength(1)
+    moves.expectNoOtherMoves()
+    hook.expectWentNowhere()
+  })
+
+  test('after Cancel, Decline asks again and Send sends once', async () => {
+    const tree = await renderRequest()
+    await press(tree, 'DeclineCredentialOffer')
+    await press(tree, 'CancelDeclineButton')
+
+    await press(tree, 'DeclineCredentialOffer')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(true)
+    await press(tree, 'CancelDeclineButton')
+    expect(shown(tree, 'ConfirmDeclineButton')).toBe(false)
+
+    await press(tree, 'AcceptCredentialOffer')
+
+    await expectNowAndLater(() => {
+      expectSent(tree)
+      expect(apis.acceptPresentation.mock.calls).toStrictEqual([
+        [pexPayload({ employment: employeeMatch(), identity: identityMatch() })],
+      ])
+      expectNothingElse()
+    })
   })
 })

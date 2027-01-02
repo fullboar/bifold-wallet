@@ -111,6 +111,8 @@ const OpenIDProofCredentialSelect: React.FC<Props> = ({ route, navigation }: Pro
     <ScreenLayout screen={Screens.OpenIDProofCredentialSelect}>
       <FlatList
         data={credentialsRequested}
+        // One credential can be listed more than once, so its id alone is not unique.
+        keyExtractor={({ credential }, index) => `${credential.id}:${index}`}
         ListHeaderComponent={listHeader}
         renderItem={({ item }) => {
           return (
