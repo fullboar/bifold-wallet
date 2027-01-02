@@ -126,6 +126,8 @@ const useLoadFailureReport = (
       onFailed({ operation: 'load', error })
     }
   }, [status, thrown, operation, isConfirmationOpen, onFailed, t])
+
+  return isSettled
 }
 
 const useDeclineOffer = (
@@ -170,7 +172,8 @@ const useDeclineOffer = (
 const useAcceptOffer = (
   { credential, services, onAccepted, onFailed }: OpenIDCredentialOfferViewModelArgs,
   operation: MutableRefObject<Operation>,
-  isAllowed: boolean
+  isAllowed: boolean,
+  isLoadReportSettled: MutableRefObject<boolean>
 ) => {
   const { t } = useTranslation()
   // Also turns Decline off: on iOS an open confirmation can keep the result view from appearing.
@@ -185,6 +188,8 @@ const useAcceptOffer = (
     }
 
     operation.current = 'accepting'
+    // The app's error window holds one error, so a later 1053 would replace this save's 1024.
+    isLoadReportSettled.current = true
     setSaveHeld(true)
     try {
       await saveCredential(credential)
@@ -200,7 +205,7 @@ const useAcceptOffer = (
     operation.current = 'accepted'
     setAcceptViewVisible(true)
     onAccepted({ credentialId: credential.id })
-  }, [credential, operation, isAllowed, saveCredential, onAccepted, onFailed, t])
+  }, [credential, operation, isAllowed, isLoadReportSettled, saveCredential, onAccepted, onFailed, t])
 
   return { isSaveHeld, isAcceptViewVisible, handleAccept }
 }
@@ -217,8 +222,8 @@ export const useOpenIDCredentialOfferViewModel = (
   const decline = useDeclineOffer(args, operation, logger)
   const { isDeclineConfirmationVisible } = decline
   const isAcceptAllowed = canAccept(offer.status)
-  const { isSaveHeld, ...accept } = useAcceptOffer(args, operation, isAcceptAllowed)
-  useLoadFailureReport(onFailed, offer, operation, isDeclineConfirmationVisible)
+  const isLoadReportSettled = useLoadFailureReport(onFailed, offer, operation, isDeclineConfirmationVisible)
+  const { isSaveHeld, ...accept } = useAcceptOffer(args, operation, isAcceptAllowed, isLoadReportSettled)
 
   const issuerName = offer.display?.display.issuer.name
 

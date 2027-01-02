@@ -256,14 +256,14 @@ type OpenIDCredentialOfferActions = {
 | `onAccepted`         | The save has resolved. For a replacement, the older credential has been removed too, if it was found.                                             | The credential is in the wallet, and the offer can no longer be declined. The accept view shows from now, as a confirmation. | No navigation.                                        |
 | `onDeclined`         | The user confirmed Decline. For a replacement, its notification has been cleared first, which is local work. It still fires if clearing it fails. | The offered credential is not saved, and the offer is gone. For a replacement, the older credential stays. Final.            | Home.                                                 |
 | `onDone`             | The user pressed Done on the accept view.                                                                                                         | The credential is in the wallet.                                                                                             | `useNavigation().getParent()` to the credential list. |
-| `onFailed`, `load`   | The offer couldn't be prepared for display (1053, a new code).                                                                                    | Nothing changed. The offer can't be accepted, and can still be declined.                                                     | Emits the error.                                      |
+| `onFailed`, `load`   | The offer couldn't be prepared for display (1053, a new code), and no save has been started.                                                      | Nothing changed. The offer can't be accepted, and can still be declined.                                                     | Emits the error.                                      |
 | `onFailed`, `accept` | The save rejected (1024).                                                                                                                         | Not final. The offer stays, with Accept and Decline. For a replacement, the new credential may already be saved.             | Emits the error.                                      |
 
 **Order.**
 
 - After each press of Accept that starts a save: `onAccepted`, or `onFailed` for `accept`, once. While a save is running, Accept and Decline do nothing.
 - While the decline confirmation is open, Accept does nothing, although neither button looks disabled. Pressing Decline again closes it. Confirm does nothing unless it is open.
-- `onFailed` for `load` fires at most once for one mounting. It waits while the decline confirmation is open, and is dropped if the user confirms. A failure that arrives during a save, or after one has worked, is only logged.
+- `onFailed` for `load` fires at most once for one mounting. It waits while the decline confirmation is open, and is dropped if the user confirms. Once Accept has started a save, a failure to prepare is only logged, even if that save then fails, so it can't replace the save's own error. Accept still goes off. A press of Accept that starts no save changes nothing.
 - `onDone` follows `onAccepted` only.
 - After Decline: `onDeclined`, and nothing follows. It never follows `onAccepted`, and `onAccepted` never follows it.
 

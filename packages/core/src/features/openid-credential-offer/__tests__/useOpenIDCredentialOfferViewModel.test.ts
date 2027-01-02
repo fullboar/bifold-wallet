@@ -121,6 +121,8 @@ describe('useOpenIDCredentialOfferViewModel', () => {
   }
 
   const lookupFailure = new TypeError('private detail')
+  const lookupFailureLog = [['Failed to prepare the OpenID credential offer for display', { errorName: 'TypeError' }]]
+  const saveFailureReport = [{ operation: 'accept', error: expect.objectContaining({ code: 1024 }) }]
 
   describe('the offer', () => {
     test('gives the display, the fields and the issuer', async () => {
@@ -366,24 +368,28 @@ describe('useOpenIDCredentialOfferViewModel', () => {
       expect(onDeclined).not.toHaveBeenCalled()
     })
 
-    test.each([
-      { end: 'works', finish: (save: ReturnType<typeof deferred<void>>) => save.resolve(), accepted: 1, failed: 0 },
-      {
-        end: 'fails',
-        finish: (save: ReturnType<typeof deferred<void>>) => save.reject(new Error('stub')),
-        accepted: 0,
-        failed: 1,
-      },
-    ])('reports a save that $end once, although the feature is removed', async ({ finish, accepted, failed }) => {
+    test('reports accepted for a save that works after the feature is removed', async () => {
       const save = holdSave()
       const hook = await render()
       await accept(hook)
 
       hook.unmount()
-      await act(async () => finish(save))
+      await act(async () => save.resolve())
 
-      expect(onAccepted).toHaveBeenCalledTimes(accepted)
-      expect(onFailed).toHaveBeenCalledTimes(failed)
+      expect(onAccepted.mock.calls).toEqual([[result]])
+      expect(onFailed).not.toHaveBeenCalled()
+    })
+
+    test('reports 1024 for a save that fails after the feature is removed', async () => {
+      const save = holdSave()
+      const hook = await render()
+      await accept(hook)
+
+      hook.unmount()
+      await act(async () => save.reject(new Error('stub')))
+
+      expect(onFailed.mock.calls).toEqual([saveFailureReport])
+      expect(onAccepted).not.toHaveBeenCalled()
     })
 
     test('reports a decline once, although the feature is removed', async () => {
@@ -528,6 +534,57 @@ describe('useOpenIDCredentialOfferViewModel', () => {
       expect(onFailed.mock.calls.map(([failure]) => failure.operation)).toEqual(['accept'])
       expect(error).toHaveBeenCalledTimes(1)
       expectEnabled(hook, false, true)
+    })
+
+    test.each(['lookup', 'save'] as const)(
+      'reports only the save when both fail in one tick, the %s first',
+      async (first) => {
+        const lookup = holdLookup()
+        const save = holdSave()
+        const rejections = { lookup: () => lookup.reject(lookupFailure), save: () => save.reject(new Error('stub')) }
+        const error = jest.spyOn(logger, 'error')
+        const hook = await render()
+        await accept(hook)
+
+        await act(async () => {
+          rejections[first]()
+          rejections[first === 'lookup' ? 'save' : 'lookup']()
+        })
+
+        expect(onFailed.mock.calls).toEqual([saveFailureReport])
+        expect(error.mock.calls).toEqual(lookupFailureLog)
+        expectEnabled(hook, false, true)
+      }
+    )
+
+    test('only logs a failure that arrives after a save has failed', async () => {
+      const lookup = holdLookup()
+      const save = holdSave()
+      const error = jest.spyOn(logger, 'error')
+      const hook = await render()
+      await accept(hook)
+      await act(async () => save.reject(new Error('stub')))
+
+      await act(async () => lookup.reject(lookupFailure))
+
+      expect(onFailed.mock.calls).toEqual([saveFailureReport])
+      expect(error.mock.calls).toEqual(lookupFailureLog)
+      expectEnabled(hook, false, true)
+    })
+
+    test('still reports 1053 after a press of Accept that started no save', async () => {
+      const lookup = holdLookup()
+      const error = jest.spyOn(logger, 'error')
+      const hook = await render()
+      await toggle(hook)
+      await accept(hook)
+      await act(async () => lookup.reject(lookupFailure))
+
+      await toggle(hook)
+
+      expectLoadFailure('TypeError')
+      expect(error.mock.calls).toEqual(lookupFailureLog)
+      expect(services.saveCredential).not.toHaveBeenCalled()
     })
 
     test('waits for the confirmation to close before it reports', async () => {
