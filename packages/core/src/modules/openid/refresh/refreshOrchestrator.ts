@@ -199,6 +199,11 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
   }
 
   // ---- internals ----
+  private readHardwareBackedHolderBinding(): boolean | undefined {
+    const read = this.opts.isHardwareBackedHolderBindingEnabled
+    return read ? read() : true
+  }
+
   private async checkRecordStatus(rec: OpenIDCredentialRecord) {
     const { shouldSkip, markRefreshing, clearRefreshing, clearExpired, upsert, markInvalid, setLastSweep } =
       credentialRegistry.getState()
@@ -308,13 +313,12 @@ export class RefreshOrchestrator implements IRefreshOrchestrator {
       })
 
       this.logger.info(`♻️ [Refresh] invalid, attempting re-issue → ${id}`)
-      const isHardwareBacked = this.opts.isHardwareBackedHolderBindingEnabled
       const newRecord = await refreshAndQueueReplacement({
         agent: this.agent,
         logger: this.logger,
         record: rec,
         toLite: this.opts.toLite,
-        enableHardwareBackedHolderBinding: isHardwareBacked ? isHardwareBacked() : true,
+        enableHardwareBackedHolderBinding: this.readHardwareBackedHolderBinding(),
       })
 
       if (!newRecord) {

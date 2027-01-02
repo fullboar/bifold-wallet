@@ -98,29 +98,30 @@ describe('reissueCredentialWithAccessToken', () => {
     ).rejects.toThrow('No access token found in the token response for re-issuance.')
   })
 
+  const resolvedCredentialOffer = {
+    offeredCredentialConfigurations: {
+      employee_card: {
+        display: [{ name: 'Employee Card' }],
+      },
+    },
+    metadata: {
+      credentialIssuer: {
+        credential_issuer: 'https://issuer.example',
+        display: [{ name: 'Issuer Example' }],
+      },
+    },
+  }
+  const refreshMetaData = {
+    credentialConfigurationId: 'employee_card',
+    refreshToken: 'old-refresh-token',
+    resolvedCredentialOffer,
+  }
+
   test.each([
     { given: 'on', setting: true, allowed: ['ES256'] },
     { given: 'off', setting: false, allowed: ['EdDSA', 'ES256'] },
   ])('requests a new credential and copies OpenID refresh metadata, setting $given', async ({ setting, allowed }) => {
     const newRecord = { id: 'new-cred-1' }
-    const resolvedCredentialOffer = {
-      offeredCredentialConfigurations: {
-        employee_card: {
-          display: [{ name: 'Employee Card' }],
-        },
-      },
-      metadata: {
-        credentialIssuer: {
-          credential_issuer: 'https://issuer.example',
-          display: [{ name: 'Issuer Example' }],
-        },
-      },
-    }
-    const refreshMetaData = {
-      credentialConfigurationId: 'employee_card',
-      refreshToken: 'old-refresh-token',
-      resolvedCredentialOffer,
-    }
     const agent = {
       openid4vc: {
         holder: {
