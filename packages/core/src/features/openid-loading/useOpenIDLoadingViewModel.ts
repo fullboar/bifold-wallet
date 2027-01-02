@@ -63,7 +63,8 @@ export const useOpenIDLoadingViewModel = (args: OpenIDLoadingViewModelArgs): voi
           return
         }
         const { t, onFailed } = latest.current
-        // An offer carries the accept failure's text until #254 chooses its own.
+        // An offer carries the accept failure's text until its own is chosen:
+        // https://github.com/fullboar/bifold-wallet/issues/254
         const text = openIDUri !== undefined ? '1024' : '1043'
         const error = toBifoldError(thrown, t(`Error.Title${text}`), t(`Error.Message${text}`), 1043)
         onFailed({ operation: 'load', error })
@@ -76,7 +77,7 @@ export const useOpenIDLoadingViewModel = (args: OpenIDLoadingViewModelArgs): voi
       }
     }
 
-    // A ref, not the effect's lifetime: React runs an effect twice in strict mode.
+    // A ref, not the effect's lifetime, so one mounting loads one link, once.
     if (!hasStarted.current) {
       hasStarted.current = true
       load()

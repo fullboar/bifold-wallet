@@ -18,7 +18,6 @@ type OpenIDContextProps = {
   openIDPresentationUri?: string
 }
 
-/** Nothing until the agent is ready. */
 export const useOpenIDLoadingServices = (agent: BifoldAgent | undefined): OpenIDLoadingServices | undefined => {
   const [{ enableAttestation, enableHardwareBackedHolderBinding }] = useServices([TOKENS.CONFIG])
   const { retrieveAttestationJWT } = useAttestation()

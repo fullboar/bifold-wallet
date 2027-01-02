@@ -101,7 +101,6 @@ describe('useOpenIDLoadingViewModel', () => {
     expect(onProofRequestReady.mock.calls[0][0].request).toBe(request)
   })
 
-  // An offer carries the text of 1024 until https://github.com/fullboar/bifold-wallet/issues/254
   test.each([
     ['an offer', offerArgs, () => openOffer, '1024'],
     ['a request', requestArgs, () => openPresentationRequest, '1043'],
