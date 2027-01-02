@@ -472,6 +472,7 @@ Each line is what the wrapper or view still does that differs from the tables.
 - **[#73](https://github.com/fullboar/bifold-wallet/issues/73):** on the OpenID offer and proof request, Accept or Send can run a second time while the first is in progress.
 - **[#196](https://github.com/fullboar/bifold-wallet/issues/196):** a failed OpenID credential removal reports 1025 in place of 1032, and Remove then does nothing.
 - **[#181](https://github.com/fullboar/bifold-wallet/issues/181):** OpenID credential details reports a missing credential as 1035 and one that can't be shown as 1034, both with 1033's text.
+- **[#216](https://github.com/fullboar/bifold-wallet/issues/216):** accepting a replacement OpenID credential can fail after the new one is saved. Accepting again then fails, and declining doesn't remove the saved credential.
 
 ## Checklist
 
