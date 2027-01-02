@@ -86,7 +86,7 @@ const OpenIDProofRequestBody: React.FC<OpenIDProofRequestBodyProps> = ({
         const fields = buildFieldsFromW3cCredsCredential(credentialDisplay, requestedAttributes, i18n.language)
 
         return (
-          <View key={credentialSimplified.id}>
+          <View key={`${inputDescriptorId}:${credentialSimplified.id}`}>
             <View style={styles.cardContainer}>
               {isSatisfied && requestedAttributes && (
                 <CredentialCardGen credential={credential} hasAltCredentials={hasMultipleCreds} />

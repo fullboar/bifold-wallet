@@ -8,6 +8,7 @@ import OpenIDProofChangeCredential from '../../src/modules/openid/screens/OpenID
 import { CredentialDisplay } from '../../src/modules/openid/types'
 import { bifoldTheme } from '../../src/theme'
 import { testIdWithKey } from '../../src/utils/testable'
+import * as mapToCard from '../../src/wallet/map-to-card'
 import { BasicAppContext } from '../helpers/app'
 import { addOpenIdApis } from '../helpers/openid'
 import { routeNavigation } from '../helpers/routeNavigation'
@@ -35,16 +36,20 @@ describe('OpenIDProofChangeCredential', () => {
   let mdocParsing: ReturnType<typeof stubMdocParsing>
   let onCredChange: jest.Mock
 
-  const renderScreen = (route: object) =>
-    render(
-      <BasicAppContext>
-        <OpenIDProofChangeCredential navigation={moves.navigation as never} route={route as never} />
-      </BasicAppContext>
-    )
+  const screen = (route: object) => (
+    <BasicAppContext>
+      <OpenIDProofChangeCredential navigation={moves.navigation as never} route={route as never} />
+    </BasicAppContext>
+  )
 
-  const renderPicker = async () => {
-    const params = { inputDescriptorID: 'employment', selectedCredID: employeeCard.id, altCredIDs, onCredChange }
-    const tree = renderScreen({ params })
+  const renderScreen = (route: object) => render(screen(route))
+
+  const routeListing = (listed: typeof altCredIDs) => ({
+    params: { inputDescriptorID: 'employment', selectedCredID: employeeCard.id, altCredIDs: listed, onCredChange },
+  })
+
+  const renderPicker = async (listed = altCredIDs) => {
+    const tree = renderScreen(routeListing(listed))
     await settle()
     return tree
   }
@@ -106,6 +111,35 @@ describe('OpenIDProofChangeCredential', () => {
       expect(moves.goBack).toHaveBeenCalledTimes(1)
       expectNothingElse(moves.goBack)
     })
+  })
+
+  test('each row on the change-credential screen has its own key when the list changes', async () => {
+    const [licence, employee] = altCredIDs
+    const tree = await renderPicker([licence, employee])
+    // Held, so a row new to this credential has only the placeholder card.
+    const mapping = jest.spyOn(mapToCard, 'mapCredentialTypeToCard').mockReturnValue(new Promise(() => {}))
+
+    tree.rerender(screen(routeListing([employee])))
+    await settle()
+
+    const rows = tree.getAllByTestId(new RegExp(testIdWithKey('select:')))
+    expect(rows.map((row) => row.props.testID)).toEqual([testIdWithKey(`select:${employee.id}`)])
+    expect(within(rows[0]).getByTestId(testIdWithKey('CredentialName')).props.children).toBe('Credential')
+    expect(mapping).toHaveBeenCalled()
+    mapping.mockRestore()
+  })
+
+  test('each row on the change-credential screen has its own key when a credential is listed twice', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const [licence] = altCredIDs
+
+    const tree = await renderPicker([licence, licence])
+
+    expect(tree.getAllByTestId(testIdWithKey(`select:${licence.id}`))).toHaveLength(2)
+    expect(consoleError.mock.calls.map(([message]) => String(message))).not.toContainEqual(
+      expect.stringContaining('Encountered two children with the same key')
+    )
+    consoleError.mockRestore()
   })
 
   test('without route params it throws', () => {
