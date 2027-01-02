@@ -114,7 +114,7 @@ describe('createOpenIDLoadingServices', () => {
     expect(holder.resolveCredentialOffer).not.toHaveBeenCalled()
   })
 
-  test("Bifold's own log lines carry neither the offer link nor the request link", async () => {
+  test('Bifold writes no OpenID link to the log', async () => {
     await services().openOffer(OFFER)
     await services().openPresentationRequest(REQUEST)
 
