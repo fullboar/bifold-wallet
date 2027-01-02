@@ -116,6 +116,7 @@ const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
       if (!agent || !selectedCredentialsSubmission) {
         return
       }
+      if (declineModalVisible) return
       // Also turns Decline off: on iOS an open confirmation can keep the result view from appearing.
       setButtonsVisible(false)
       await shareProof({
@@ -197,6 +198,8 @@ const OpenIDProofPresentation: React.FC<OpenIDProofPresentationProps> = ({
         <Text style={TextTheme.headerTitle}>{t('ProofRequest.OID4VCTitle')}</Text>
       </View>
       <OpenIdProofRequestDisplay
+        // Removes an open image, which on iOS would keep the result view from appearing.
+        key={String(acceptModalVisible)}
         buttonsVisible={buttonsVisible}
         credential={credential}
         credentialsRequested={credentialsRequested}
