@@ -43,15 +43,6 @@ describe('accepting an OpenID credential offer', () => {
     return tree
   }
 
-  const replaced = {
-    byId: { [offered.id]: toOpenIDCredentialLite(offered) },
-    expired: [],
-    checked: [held.id],
-    replacements: {},
-    refreshing: {},
-    blocked: [held.id],
-  }
-
   beforeEach(() => {
     jest.clearAllMocks()
     jest.useFakeTimers()
@@ -70,7 +61,19 @@ describe('accepting an OpenID credential offer', () => {
   })
 
   describe('that replaces a held credential', () => {
+    // Queued first, for another credential, so choosing a replacement by position shows.
+    const unrelated = { ...toOpenIDCredentialLite(offered), id: 'unrelated-new' }
+    const replaced = {
+      byId: { [offered.id]: toOpenIDCredentialLite(offered) },
+      expired: ['unrelated-old'],
+      checked: ['unrelated-old', held.id],
+      replacements: { 'unrelated-old': unrelated },
+      refreshing: {},
+      blocked: [held.id],
+    }
+
     beforeEach(() => {
+      credentialRegistry.getState().markExpiredWithReplacement('unrelated-old', unrelated)
       credentialRegistry.getState().markExpiredWithReplacement(held.id, toOpenIDCredentialLite(offered))
     })
 
@@ -88,6 +91,39 @@ describe('accepting an OpenID credential offer', () => {
       expect(raised.errors).toEqual([])
       expect(nav.parentNavigate).not.toHaveBeenCalled()
       hook.expectWentNowhere()
+    })
+
+    test('keeps the held credential and its replacement unless the new one is stored', async () => {
+      const waiting = registryNow()
+      const tree = await openOffer()
+      let failStoring = () => {}
+      apis.store.mockReturnValueOnce(
+        new Promise<undefined>((_, reject) => {
+          failStoring = () => reject(new Error('stub'))
+        })
+      )
+      const expectKept = () => {
+        expect(apis.deleteById.w3c).not.toHaveBeenCalled()
+        expect(registryNow()).toEqual(waiting)
+        expect(shown(tree, 'CredentialAddedToYourWallet')).toBe(false)
+      }
+
+      await press(tree, 'AcceptCredentialOffer')
+
+      await expectNowAndLater(() => {
+        expectKept()
+        expect(raised.errors).toEqual([])
+      })
+
+      failStoring()
+      await settle()
+
+      await expectNowAndLater(() => {
+        expectKept()
+        expect(raised.errors).toHaveLength(1)
+      })
+      expect(apis.store.mock.calls).toEqual([[{ record: offered }]])
+      expect(raised.errors[0]).toMatchObject({ code: 1024, title: 'Error.Title1024' })
     })
 
     test('ends the replacement when the old one is already gone', async () => {

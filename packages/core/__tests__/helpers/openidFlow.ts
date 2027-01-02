@@ -36,12 +36,13 @@ export const addIssuerAndVerifier = (
   const resolveOffer = jest.fn<Promise<unknown>, [uri: string]>(async () => resolvedOffer(notificationEndpoint))
   const resolveRequest = jest.fn<Promise<unknown>, [uri: string]>(async () => resolvedRequest)
 
-  Object.assign(agent.openid4vc.holder, {
+  // Credo exposes one holder through both paths, so a call made through either is seen.
+  agent.modules.openid4vc.holder = Object.assign(agent.openid4vc.holder, agent.modules.openid4vc.holder, {
     resolveCredentialOffer: resolveOffer,
+    resolveOpenId4VpAuthorizationRequest: resolveRequest,
     requestToken: jest.fn(async () => ({ accessToken: 'token' })),
-    requestCredentials: jest.fn(async () => ({ credentials: [{ record: issues }] })),
+    requestCredentials: jest.fn(async () => ({ credentials: [{ record: issues, notificationId: 'notification-1' }] })),
   })
-  agent.modules.openid4vc.holder.resolveOpenId4VpAuthorizationRequest = resolveRequest
 
   return { resolveOffer, resolveRequest }
 }
@@ -64,8 +65,9 @@ export const takeAgentAway = () => {
   }
 }
 
+// A copy, so a snapshot taken earlier can't change along with the registry.
 export const registryNow = () => {
   const { byId, expired, checked, replacements, refreshing, blocked } = credentialRegistry.getState()
 
-  return { byId, expired, checked, replacements, refreshing, blocked: Object.keys(blocked) }
+  return structuredClone({ byId, expired, checked, replacements, refreshing, blocked: Object.keys(blocked) })
 }

@@ -100,6 +100,9 @@ describe('declining an OpenID credential offer', () => {
   })
 
   test('confirming drops a waiting replacement but keeps the held credential', async () => {
+    // Queued first, for another credential, so choosing a replacement by position shows.
+    const unrelated = { ...toOpenIDCredentialLite(offered), id: 'unrelated-new' }
+    credentialRegistry.getState().markExpiredWithReplacement('unrelated-old', unrelated)
     credentialRegistry.getState().markExpiredWithReplacement(held.id, toOpenIDCredentialLite(offered))
     credentialRegistry.getState().markRefreshing(held.id)
     const tree = await openOffer()
@@ -110,9 +113,9 @@ describe('declining an OpenID credential offer', () => {
     await expectNowAndLater(() => {
       expect(registryNow()).toEqual({
         byId: {},
-        expired: [held.id],
-        checked: [],
-        replacements: {},
+        expired: ['unrelated-old', held.id],
+        checked: ['unrelated-old'],
+        replacements: { 'unrelated-old': unrelated },
         refreshing: {},
         blocked: [],
       })

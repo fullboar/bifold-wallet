@@ -89,6 +89,8 @@ describe('OpenID loading screen', () => {
     })
     expect(remote.resolveOffer.mock.calls).toEqual([[OFFER_URI]])
     expect(remote.resolveRequest).not.toHaveBeenCalled()
+    expect(apis.store).not.toHaveBeenCalled()
+    expect(apis.acceptPresentation).not.toHaveBeenCalled()
     expect(errorShown(tree)).toBe(false)
     expect(nav.navigation.navigate).not.toHaveBeenCalled()
     expect(nav.parentNavigate).not.toHaveBeenCalled()
@@ -114,6 +116,8 @@ describe('OpenID loading screen', () => {
     })
     expect(remote.resolveRequest.mock.calls).toEqual([[REQUEST_URI]])
     expect(remote.resolveOffer).not.toHaveBeenCalled()
+    expect(apis.store).not.toHaveBeenCalled()
+    expect(apis.acceptPresentation).not.toHaveBeenCalled()
     expect(errorShown(tree)).toBe(false)
     expect(nav.parentNavigate).not.toHaveBeenCalled()
   })
@@ -140,6 +144,7 @@ describe('OpenID loading screen', () => {
       expect(tree.queryByText(title)).not.toBeNull()
       expect(raised.errors).toEqual([])
       expect(nav.navigation.replace).not.toHaveBeenCalled()
+      expect(nav.navigation.navigate).not.toHaveBeenCalled()
       expect(nav.parentNavigate).not.toHaveBeenCalled()
     })
     expect(resolve()).toHaveBeenCalledTimes(1)
@@ -212,6 +217,7 @@ describe('OpenID loading screen', () => {
 
     await expectNowAndLater(() => {
       expect(nav.navigation.replace).not.toHaveBeenCalled()
+      expect(nav.navigation.navigate).not.toHaveBeenCalled()
       expect(nav.parentNavigate).not.toHaveBeenCalled()
     })
   })
