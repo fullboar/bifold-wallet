@@ -76,7 +76,7 @@ const OpenIDConnection: React.FC<ConnectionProps> = ({ navigation, route }) => {
       {loading()}
       <FullScreenErrorModal
         errorTitle={failure?.title ?? ''}
-        errorDescription={failure?.message ?? ''}
+        errorDescription={failure?.description ?? ''}
         visible={Boolean(failure)}
         onPressCTA={() => {
           navigation.getParent()?.navigate(TabStacks.HomeStack, { screen: Screens.Home })

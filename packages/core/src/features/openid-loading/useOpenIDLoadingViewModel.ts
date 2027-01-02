@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { TOKENS, useServices } from '../../container-api'
 import { OpenIDCredentialRecord } from '../../modules/openid/credentialRecord'
 import { OpenId4VPRequestRecord } from '../../modules/openid/types'
-import { errorName, Failure, toBifoldError } from '../failure'
+import { BifoldError } from '../../types/error'
+import { errorName, Failure } from '../failure'
 
 export type OpenIDLoadingActions = {
   onOfferReady: (result: { credential: OpenIDCredentialRecord }) => void
@@ -66,7 +67,12 @@ export const useOpenIDLoadingViewModel = (args: OpenIDLoadingViewModelArgs): voi
         // An offer carries the accept failure's text until its own is chosen:
         // https://github.com/fullboar/bifold-wallet/issues/254
         const text = openIDUri !== undefined ? '1024' : '1043'
-        const error = toBifoldError(thrown, t(`Error.Title${text}`), t(`Error.Message${text}`), 1043)
+        const error = new BifoldError(
+          t(`Error.Title${text}`),
+          t(`Error.Message${text}`),
+          errorName(thrown) || 'Error',
+          1043
+        )
         onFailed({ operation: 'load', error })
         return
       }

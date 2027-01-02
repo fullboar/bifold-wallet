@@ -4,9 +4,11 @@ import React from 'react'
 import { DeviceEventEmitter } from 'react-native'
 
 import { EventTypes } from '../../src/constants'
+import { StoreContext } from '../../src/contexts/store'
 import OpenIDConnection from '../../src/modules/openid/screens/OpenIDConnection'
 import { Screens } from '../../src/types/navigators'
 import { BifoldError } from '../../src/types/error'
+import { testDefaultState } from '../contexts/store'
 import { BasicAppContext } from '../helpers/app'
 import { addOpenIdApis } from '../helpers/openid'
 import { addIssuerAndVerifier, OFFER_URI, REQUEST_URI, screenNavigation } from '../helpers/openidFlow'
@@ -14,6 +16,14 @@ import { expectNowAndLater, settle, shown } from '../helpers/screen'
 import { testW3cCredentialRecord } from './fixtures/w3c-proof-request'
 
 type Params = { openIDUri?: string; openIDPresentationUri?: string }
+
+const genericErrorsOff = [
+  { ...testDefaultState, preferences: { ...testDefaultState.preferences, genericErrorMessages: false } },
+  jest.fn(),
+] as never
+const WithGenericErrorsOff = ({ children }: React.PropsWithChildren) => (
+  <StoreContext.Provider value={genericErrorsOff}>{children}</StoreContext.Provider>
+)
 
 describe('OpenID loading screen, its links', () => {
   let apis: ReturnType<typeof addOpenIdApis>
@@ -111,4 +121,20 @@ describe('OpenID loading screen, its links', () => {
     })
     listeners.forEach((listener) => listener.remove())
   })
+
+  test.each([
+    ['an offer', { openIDUri: OFFER_URI }, () => remote.resolveOffer, 'Error.Message1024'],
+    ['a request', { openIDPresentationUri: REQUEST_URI }, () => remote.resolveRequest, 'Error.Message1043'],
+  ])(
+    'with generic error messages off, %s that fails to load shows the translated text, not the technical one',
+    async (_, params, resolve, translated) => {
+      resolve().mockRejectedValueOnce(new Error('marker text'))
+      const tree = await open(params, WithGenericErrorsOff)
+
+      await expectNowAndLater(() => {
+        expect(tree.queryByText(translated)).not.toBeNull()
+        expect(tree.queryByText(/marker text/)).toBeNull()
+      })
+    }
+  )
 })

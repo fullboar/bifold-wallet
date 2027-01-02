@@ -101,21 +101,36 @@ describe('useOpenIDLoadingViewModel', () => {
     expect(onProofRequestReady.mock.calls[0][0].request).toBe(request)
   })
 
-  test.each([
-    ['an offer', offerArgs, () => openOffer, '1024'],
-    ['a request', requestArgs, () => openPresentationRequest, '1043'],
-  ])('%s that cannot be opened reports 1043 once and nothing else', async (_, args, open, text) => {
-    open().mockRejectedValue(new Error('refused'))
-    await mount(args())
-
+  const expectFixedError = (text: '1024' | '1043', message: string) => {
     expect(reports()).toHaveLength(1)
-    expect(onFailed.mock.calls[0][0]).toMatchObject({
-      operation: 'load',
-      error: { code: 1043, title: `Error.Title${text}`, description: `Error.Message${text}`, message: 'refused' },
+    const [[failure]] = onFailed.mock.calls
+    const { error } = failure
+
+    expect(failure.operation).toBe('load')
+    expect(error).toBeInstanceOf(BifoldError)
+    expect(error).toMatchObject({
+      code: 1043,
+      title: `Error.Title${text}`,
+      description: `Error.Message${text}`,
+      message,
     })
-    expect(onFailed.mock.calls[0][0].error).toBeInstanceOf(BifoldError)
-    expect(open()).toHaveBeenCalledTimes(1)
-  })
+    expect(error).not.toHaveProperty('cause')
+    expect([JSON.stringify(failure), error.message, error.stack].join()).not.toContain('marker text')
+  }
+
+  test.each([
+    ['an offer', offerArgs, () => openOffer, '1024' as const],
+    ['a request', requestArgs, () => openPresentationRequest, '1043' as const],
+  ])(
+    '%s that cannot be opened reports 1043 once, with a fixed message, and nothing else',
+    async (_, args, open, text) => {
+      open().mockRejectedValue(new Error('marker text'))
+      await mount(args())
+
+      expectFixedError(text, 'Error')
+      expect(open()).toHaveBeenCalledTimes(1)
+    }
+  )
 
   test('an error thrown by a callback is not reported as a failed load', async () => {
     const thrown = new Error('app')
@@ -149,14 +164,13 @@ describe('useOpenIDLoadingViewModel', () => {
     expect(reports()).toEqual([[{ operation: 'load', error: expect.objectContaining({ code: 1043 }) }]])
   })
 
-  test('a thrown BifoldError is passed on', async () => {
-    const error = new BifoldError('title', 'description', 'message', 2000)
-    openOffer.mockRejectedValue(error)
+  test('a thrown BifoldError is reported with the fixed error too', async () => {
+    const thrown = new BifoldError('marker text', 'marker text', 'marker text', 2000)
+    openOffer.mockRejectedValue(thrown)
     await mount(offerArgs())
 
-    expect(onFailed.mock.calls).toEqual([[{ operation: 'load', error }]])
-    // `toEqual` compares errors by their message alone.
-    expect(onFailed.mock.calls[0][0].error).toBe(error)
+    expectFixedError('1024', 'BifoldError')
+    expect(onFailed.mock.calls[0][0].error).not.toBe(thrown)
   })
 
   test('in strict mode one mounting still loads one link, once', async () => {
