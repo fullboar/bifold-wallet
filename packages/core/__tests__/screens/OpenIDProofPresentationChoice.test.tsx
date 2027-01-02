@@ -126,6 +126,7 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
       expect(cardNames(tree)).toEqual(['Employee Card', 'Credential'])
       expect(attributeNames(tree)).toEqual(['Employee Number', otherName])
       expect(tree.queryByText('E-1001')).toBeNull()
+      expect(apis.acceptPresentation).not.toHaveBeenCalled()
       await press(tree, 'AcceptCredentialOffer')
 
       await expectNowAndLater(() => {
@@ -162,6 +163,7 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
       await pressDifferentCard(tree)
       expect(moves.navigate.mock.calls).toEqual([picker(employeeCard.id), picker(contractorCard.id)])
 
+      expect(apis.acceptPresentation).not.toHaveBeenCalled()
       await press(tree, 'AcceptCredentialOffer')
       await expectNowAndLater(() => {
         expect(apis.acceptPresentation.mock.calls).toStrictEqual([
@@ -184,9 +186,25 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
     expect(attributeNames(tree)).toHaveLength(3)
 
     await pressDifferentCard(tree, 1)
-    await choose('email', testW3cCredentialRecord2.id, ClaimFormat.LdpVc)
+    expect(moves.navigate.mock.calls).toEqual([
+      [
+        Screens.OpenIDProofCredentialSelect,
+        {
+          inputDescriptorID: 'email',
+          selectedCredID: testW3cCredentialRecord.id,
+          altCredIDs: [
+            { id: testW3cCredentialRecord.id, claimFormat: ClaimFormat.LdpVc },
+            { id: testW3cCredentialRecord2.id, claimFormat: ClaimFormat.LdpVc },
+          ],
+          onCredChange: expect.any(Function),
+        },
+      ],
+    ])
+    const [, { inputDescriptorID }] = moves.navigate.mock.calls[0]
+    await choose(inputDescriptorID, testW3cCredentialRecord2.id, ClaimFormat.LdpVc)
 
     expect(attributeNames(tree)).toHaveLength(3)
+    expect(apis.acceptPresentation).not.toHaveBeenCalled()
     await press(tree, 'AcceptCredentialOffer')
     await expectNowAndLater(() => {
       expect(apis.acceptPresentation.mock.calls).toStrictEqual([
@@ -203,6 +221,7 @@ describe('OpenIDProofPresentation: what is selected and sent', () => {
     await expectNowAndLater(() => {
       Object.values(apis.lookups).forEach((lookup) => expect(lookup).not.toHaveBeenCalled())
       expect(shown(tree, 'AcceptCredentialOffer')).toBe(false)
+      expect(shown(tree, 'DeclineCredentialOffer')).toBe(false)
       expect(shown(tree, 'HeaderText')).toBe(false)
       expect(shown(tree, 'AttributeName')).toBe(false)
       expect(shown(tree, 'DismissCredentialOffer')).toBe(true)

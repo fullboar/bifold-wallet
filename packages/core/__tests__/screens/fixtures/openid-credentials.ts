@@ -1,4 +1,4 @@
-import { Mdoc, MdocRecord, SdJwtVcRecord } from '@credo-ts/core'
+import { Hasher, Mdoc, MdocRecord, SdJwtVcRecord, TypedArrayEncoder } from '@credo-ts/core'
 
 import { setOpenId4VcCredentialMetadata } from '../../../src/modules/openid/metadata'
 import { CredentialDisplay } from '../../../src/modules/openid/types'
@@ -14,15 +14,26 @@ export const sdJwtPayload = (vct: string, claims: Record<string, string>) => ({
   ...claims,
 })
 
-// Unsigned and with no disclosures: these screens decode it and verify nothing.
+// Unsigned: these screens decode it and verify nothing.
 const sdJwtRecord = (id: string, compactSdJwtVc: string) =>
   new SdJwtVcRecord({ id, createdAt, credentialInstances: [{ compactSdJwtVc }] })
 
-const compact = (payload: object) => `${segment({ alg: 'EdDSA', typ: 'dc+sd-jwt' })}.${segment(payload)}.c2ln~`
+const compact = (payload: object, disclosures: string[] = []) =>
+  `${segment({ alg: 'EdDSA', typ: 'dc+sd-jwt' })}.${segment(payload)}.c2ln~${disclosures.map((d) => `${d}~`).join('')}`
+
+// Selectively disclosable, so a proof request that doesn't ask for it leaves it out.
+const department = segment(['salt', 'department', 'Forestry'])
 
 export const employeeCard = sdJwtRecord(
   'employee-card',
-  compact(sdJwtPayload('EmployeeCard', { employee_number: 'E-1001', department: 'Forestry' }))
+  compact(
+    {
+      ...sdJwtPayload('EmployeeCard', { employee_number: 'E-1001' }),
+      _sd: [TypedArrayEncoder.toBase64Url(Hasher.hash(department, 'sha-256'))],
+      _sd_alg: 'sha-256',
+    },
+    [department]
+  )
 )
 
 setOpenId4VcCredentialMetadata(employeeCard, {

@@ -180,6 +180,7 @@ describe('OpenIDCredentialDetails', () => {
 
   test('confirming removal deletes the credential from its store, clears its registry entry and pops the screen', async () => {
     credentialRegistry.getState().markInvalid(employeeCard.id)
+    credentialRegistry.getState().markInvalid('unrelated')
     const tree = await renderEmployeeCard()
     // Another lookup during the removal would report the credential as missing.
     apis.lookups.sdJwt.mockRejectedValue(new Error('no record'))
@@ -192,7 +193,8 @@ describe('OpenIDCredentialDetails', () => {
       expect(apis.deleteById.w3cV2).not.toHaveBeenCalled()
       expect(apis.deleteById.mdoc).not.toHaveBeenCalled()
       expectInRegistry(employeeCard.id, false)
-      expect(moves.pop).toHaveBeenCalledTimes(1)
+      expectInRegistry('unrelated', true)
+      expect(moves.pop.mock.calls).toEqual([[]])
       expectNoMovesBut(moves.pop)
       expect(raised.errors).toEqual([])
     })
@@ -214,6 +216,7 @@ describe('OpenIDCredentialDetails', () => {
 
   test('#196: a failed removal is reported with code 1025, and Remove then does nothing', async () => {
     credentialRegistry.getState().markInvalid(employeeCard.id)
+    credentialRegistry.getState().markInvalid('unrelated')
     apis.deleteById.sdJwt.mockRejectedValueOnce(new Error('delete failed'))
     const tree = await renderEmployeeCard()
 
@@ -227,8 +230,18 @@ describe('OpenIDCredentialDetails', () => {
       message: 'delete failed',
     })
     expectInRegistry(employeeCard.id, false)
+    expectInRegistry('unrelated', true)
+
     await press(tree, 'RemoveFromWallet')
-    expect(shown(tree, 'ConfirmRemoveButton')).toBe(false)
-    expectNoMovesBut()
+
+    await expectNowAndLater(() => {
+      expect(shown(tree, 'ConfirmRemoveButton')).toBe(false)
+      expect(apis.deleteById.sdJwt.mock.calls).toEqual([[employeeCard.id]])
+      expect(apis.deleteById.w3c).not.toHaveBeenCalled()
+      expect(apis.deleteById.w3cV2).not.toHaveBeenCalled()
+      expect(apis.deleteById.mdoc).not.toHaveBeenCalled()
+      expect(raised.errors).toHaveLength(1)
+      expectNoMovesBut()
+    })
   })
 })

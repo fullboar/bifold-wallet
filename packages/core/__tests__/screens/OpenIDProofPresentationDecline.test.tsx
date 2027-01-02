@@ -127,6 +127,7 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
     apis.acceptPresentation.mockReturnValueOnce(new Promise(() => {}))
     const tree = await renderRequest()
 
+    expect(apis.acceptPresentation).not.toHaveBeenCalled()
     await press(tree, 'AcceptCredentialOffer')
     await press(tree, 'AcceptCredentialOffer')
     await waitForLateCalls()
@@ -134,6 +135,7 @@ describe('OpenIDProofPresentation: declining, dismissing and sending twice', () 
 
     await press(tree, 'DeclineCredentialOffer')
     await press(tree, 'CancelDeclineButton')
+    await expectNowAndLater(() => expect(apis.acceptPresentation.mock.calls).toStrictEqual([[payload()]]))
     await press(tree, 'AcceptCredentialOffer')
 
     await expectNowAndLater(() => {

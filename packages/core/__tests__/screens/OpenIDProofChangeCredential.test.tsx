@@ -3,7 +3,9 @@ import { useNavigation } from '@react-navigation/native'
 import { render, within } from '@testing-library/react-native'
 import React from 'react'
 
+import { setOpenId4VcCredentialMetadata } from '../../src/modules/openid/metadata'
 import OpenIDProofChangeCredential from '../../src/modules/openid/screens/OpenIDProofChangeCredential'
+import { CredentialDisplay } from '../../src/modules/openid/types'
 import { bifoldTheme } from '../../src/theme'
 import { testIdWithKey } from '../../src/utils/testable'
 import { BasicAppContext } from '../helpers/app'
@@ -12,6 +14,12 @@ import { routeNavigation } from '../helpers/routeNavigation'
 import { collectErrors, expectNowAndLater, navigationDoubles, press, settle } from '../helpers/screen'
 import { drivingLicence, employeeCard, stubMdocParsing } from './fixtures/openid-credentials'
 import { testW3cCredentialRecord } from './fixtures/w3c-proof-request'
+
+// Without a name of its own, the licence's card reads the same as the identity card's.
+setOpenId4VcCredentialMetadata(drivingLicence, {
+  credential: { display: [{ name: 'Driving Licence' } as CredentialDisplay] },
+  issuer: { id: 'https://licensing.example' },
+})
 
 const altCredIDs = [
   { id: drivingLicence.id, claimFormat: 'first-format' },
@@ -72,7 +80,7 @@ describe('OpenIDProofChangeCredential', () => {
     const rows = tree.getAllByTestId(new RegExp(testIdWithKey('select:')))
     expect(rows.map((row) => row.props.testID)).toEqual(altCredIDs.map(({ id }) => testIdWithKey(`select:${id}`)))
     expect(rows.map((row) => within(row).getByTestId(testIdWithKey('CredentialName')).props.children)).toEqual([
-      'Credential',
+      'Driving Licence',
       'Employee Card',
       'Credential',
     ])

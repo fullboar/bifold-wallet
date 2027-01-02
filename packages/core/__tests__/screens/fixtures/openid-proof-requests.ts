@@ -76,7 +76,15 @@ export const dcqlRequest = () => ({
     queryResult: {
       can_be_satisfied: true,
       credentials: [
-        { id: 'employment', format: 'dc+sd-jwt', claims: [{ path: ['employee_number'] }] },
+        {
+          id: 'employment',
+          format: 'dc+sd-jwt',
+          claims: [
+            { id: 'employee', path: ['employee_number'] },
+            { id: 'contractor', path: ['contract_number'] },
+          ],
+          claim_sets: [['employee'], ['contractor']],
+        },
         { id: 'licence', format: 'mso_mdoc', claims: [{ path: ['org.iso.18013.5.1', 'family_name'] }] },
       ],
       credential_matches: {
