@@ -1,4 +1,4 @@
-import { Field, OCABundleResolverType } from '@bifold/oca/build/legacy'
+import { Field } from '@bifold/oca/build/legacy'
 import { TFunction } from 'i18next'
 import { RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +9,7 @@ import { getCredentialForDisplay } from '../../modules/openid/display'
 import { OpenIDCredentialType, W3cCredentialDisplay } from '../../modules/openid/types'
 import { BifoldLogger } from '../../services/logger'
 import { BifoldError } from '../../types/error'
-import { buildOverlayFromW3cCredential } from '../../utils/oca'
+import { buildFieldsFromW3cCredsCredential } from '../../utils/oca'
 import { errorName, Failure, toBifoldError } from '../failure'
 
 export type OpenIDCredentialDetailsActions = {
@@ -27,7 +27,6 @@ export type OpenIDCredentialDetailsServices = {
   getCredential: (credentialId: string, type: OpenIDCredentialType) => Promise<OpenIDCredentialRecord>
   /** Deletes the credential, then clears its refresh notifications. */
   removeCredential: (credential: OpenIDCredentialRecord) => Promise<void>
-  resolveOcaBundle: OCABundleResolverType['resolveAllBundles']
 }
 
 /** One mounting handles one credential. For another id or type, mount again: the default view does this with a key. */
@@ -109,35 +108,22 @@ const useCredentialDisplay = (credential: OpenIDCredentialRecord | undefined, la
 }
 
 const useCredentialFields = (credentialDisplay: W3cCredentialDisplay | undefined, language: string, latest: Latest) => {
-  const [fields, setFields] = useState<Field[]>([])
+  const built = useMemo((): { fields: Field[]; failure?: string } => {
+    try {
+      const fields = credentialDisplay ? buildFieldsFromW3cCredsCredential(credentialDisplay, undefined, language) : []
+      return { fields }
+    } catch (thrown) {
+      return { fields: [], failure: errorName(thrown) }
+    }
+  }, [credentialDisplay, language])
 
   useEffect(() => {
-    if (!credentialDisplay?.display) {
-      return
+    if (built.failure) {
+      latest.current.logger.warn('Failed to build the fields of an OpenID credential', { errorName: built.failure })
     }
+  }, [built, latest])
 
-    let isCurrent = true
-    const { services, logger } = latest.current
-    buildOverlayFromW3cCredential({
-      credentialDisplay,
-      language,
-      resolver: { resolveAllBundles: services.resolveOcaBundle },
-    })
-      .then(({ presentationFields = [] }) => {
-        if (isCurrent) {
-          setFields(presentationFields)
-        }
-      })
-      .catch((thrown) => {
-        logger.warn('Failed to resolve the bundle of an OpenID credential', { errorName: errorName(thrown) })
-      })
-
-    return () => {
-      isCurrent = false
-    }
-  }, [credentialDisplay, language, latest])
-
-  return fields
+  return built.fields
 }
 
 const useRemoveCredential = (
@@ -176,7 +162,12 @@ const useRemoveCredential = (
     } catch (thrown) {
       // Before `onFailed`, so a handler that throws can't leave Remove off.
       isRemovalStarted.current = false
-      const error = toBifoldError(thrown, t('Error.Title1032'), t('Error.Message1032'), 1032)
+      const error = toBifoldError(
+        thrown instanceof BifoldError ? thrown : errorName(thrown) || 'Error',
+        t('Error.Title1032'),
+        t('Error.Message1032'),
+        1032
+      )
       onFailed({ operation: 'remove', error })
       return
     }
@@ -193,7 +184,7 @@ export const useOpenIDCredentialDetailsViewModel = (
   const { credentialId, type, services, onFailed } = args
   const { t, i18n } = useTranslation()
   const [logger] = useServices([TOKENS.UTIL_LOGGER])
-  // The newest values. A change in one is no reason to read, resolve or report again.
+  // The newest values. A change in one is no reason to read or report again.
   const latest = useRef({ services, onFailed, t, logger })
   latest.current = { services, onFailed, t, logger }
 

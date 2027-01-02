@@ -210,7 +210,7 @@ describe('OpenIDCredentialDetails', () => {
   test('a failed removal is reported with code 1032, keeps its registry entry, and can be tried again', async () => {
     credentialRegistry.getState().markInvalid(employeeCard.id)
     credentialRegistry.getState().markInvalid('unrelated')
-    apis.deleteById.sdJwt.mockRejectedValueOnce(new Error('delete failed'))
+    apis.deleteById.sdJwt.mockRejectedValueOnce(new Error('marker-text'))
     const tree = await renderEmployeeCard()
 
     await confirmRemoval(tree)
@@ -220,8 +220,9 @@ describe('OpenIDCredentialDetails', () => {
       code: 1032,
       title: 'Error.Title1032',
       description: 'Error.Message1032',
-      message: 'delete failed',
+      message: 'Error',
     })
+    expect(JSON.stringify(raised.errors[0], Object.getOwnPropertyNames(raised.errors[0]))).not.toContain('marker-text')
     expectInRegistry(employeeCard.id, true)
     expectInRegistry('unrelated', true)
     expectNoMovesBut()
