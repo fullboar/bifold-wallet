@@ -1,5 +1,8 @@
-import { BifoldLogger, Container, TokenMapping } from '@bifold/core'
+import { BifoldLogger, Container, TokenMapping, TOKENS } from '@bifold/core'
 import { DependencyContainer } from 'tsyringe'
+
+import ScanScreen from './src/openid/ScanScreen'
+import TrialStack from './src/openid/TrialStack'
 
 export class AppContainer implements Container {
   private _container: DependencyContainer
@@ -17,6 +20,8 @@ export class AppContainer implements Container {
   public init(): Container {
     // eslint-disable-next-line no-console
     this.log?.info(`Initializing App container`)
+    this.container.registerInstance(TOKENS.SCREEN_SCAN, ScanScreen)
+    this.container.registerInstance(TOKENS.CUSTOM_NAV_STACK_1, TrialStack)
     // Here you can register any component to override components in core package
     // Example: Replacing button in core with custom button
     // this.container.registerInstance(TOKENS.COMP_BUTTON, Button)
