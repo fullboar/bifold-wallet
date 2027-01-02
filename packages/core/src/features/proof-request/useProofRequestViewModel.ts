@@ -15,7 +15,9 @@ import {
   arePredicatesSatisfied,
   getCredentialFields,
   getShareBlockers,
+  hasKeyForEveryField,
   hasMatchForEveryItem,
+  hasRecordForEveryDescriptor,
   isShareBlocked,
   ShareBlockers,
 } from '../../state/proof-request/rules'
@@ -71,12 +73,19 @@ export type ShareFormats = NonNullable<AcceptProofRequestOptions['proofFormats']
 
 type RequestFormatData = { request?: { anoncreds?: unknown; indy?: unknown; presentationExchange?: unknown } }
 
+type KeyedCard = CredentialDataForProof['groupedProof'][number] &
+  ({ attributes?: undefined } | { attributeKeys: string[] }) &
+  ({ predicates?: undefined } | { predicateKeys: string[] })
+
+/** What a lookup resolves with: the request's key for each item on a card. */
+export type KeyedCredentialData = Omit<CredentialDataForProof, 'groupedProof'> & { groupedProof: KeyedCard[] }
+
 export type ProofRequestServices = {
   /** Resolves with nothing for a record that isn't `request-received`. Throws when the credentials can't be read. A new identity starts a new lookup. */
   getCredentialsForRequest: (
     proof: DidCommProofExchangeRecord,
     walletCredentials: DidCommCredentialExchangeRecord[]
-  ) => Promise<CredentialDataForProof | undefined>
+  ) => Promise<KeyedCredentialData | undefined>
   /** Credo's `getFormatData`. */
   getRequestFormatData: (proofId: string) => Promise<RequestFormatData>
   acceptRequest: (proofId: string, proofFormats: ShareFormats) => Promise<unknown>
@@ -182,11 +191,15 @@ const useShareBlock = (
   {
     retrievedCredentials,
     activeCredentials,
+    descriptorMetadata,
     hasRevocationOffense,
+    lookupCards,
   }: {
     retrievedCredentials: AnonCredsCredentialsForProofRequest | undefined
     activeCredentials: ProofCredentialItems[]
+    descriptorMetadata: CredentialDataForProof['descriptorMetadata']
     hasRevocationOffense: boolean
+    lookupCards: ProofCredentialItems[]
   }
 ) => {
   const { t } = useTranslation()
@@ -195,7 +208,10 @@ const useShareBlock = (
   const handleHideShareBlockedDetails = useCallback(() => setShareBlockedDetailsVisible(false), [])
 
   const blockers = getShareBlockers({
-    hasMatchForEveryItem: hasMatchForEveryItem(retrievedCredentials),
+    hasMatchForEveryItem:
+      hasMatchForEveryItem(retrievedCredentials) &&
+      hasKeyForEveryField(lookupCards) &&
+      hasRecordForEveryDescriptor(descriptorMetadata, activeCredentials, retrievedCredentials),
     arePredicatesSatisfied: arePredicatesSatisfied(activeCredentials, getCredentialFields(retrievedCredentials)),
     hasRevocationOffense,
     proofState,

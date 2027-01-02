@@ -29,7 +29,8 @@ jest.mock('react-i18next', () => {
   return { useTranslation: () => translation, initReactI18next: { type: '3rdParty', init: jest.fn() } }
 })
 
-const { RequestReceived, Declined, Abandoned, PresentationSent, Done } = DidCommProofState
+const { RequestReceived, PresentationSent, PresentationReceived, Declined, Abandoned, Done } = DidCommProofState
+const { ProposalSent, ProposalReceived, RequestSent } = DidCommProofState
 
 const marker = 'private-marker'
 
@@ -319,24 +320,94 @@ describe('useProofRequestViewModel', () => {
       ])
     })
 
-    test('any other state shows the state error, which stays through declined and hides for a new request', async () => {
+    test.each([ProposalSent, ProposalReceived, RequestSent, PresentationReceived])(
+      'a record that moves to %s shows the state error',
+      async (state) => {
+        const hook = await mount()
+        expect(hook.result.current.isStateErrorVisible).toBe(false)
+
+        await moveTo(hook, state)
+
+        expect(hook.result.current.isStateErrorVisible).toBe(true)
+        expect(hook.result.current.stateErrorMessage).toBe(`ProofRequest.ProofRequestStateError {"state":"${state}"}`)
+      }
+    )
+
+    test('an open state error stays through states that raise none, and hides for a new request', async () => {
       const hook = await mount()
-      expect(hook.result.current.isStateErrorVisible).toBe(false)
+      await moveTo(hook, PresentationReceived)
 
-      await moveTo(hook, Done)
-      expect(hook.result.current.isStateErrorVisible).toBe(true)
-      expect(hook.result.current.stateErrorMessage).toBe('ProofRequest.ProofRequestStateError {"state":"done"}')
-
-      await moveTo(hook, Declined)
-      expect(hook.result.current.isStateErrorVisible).toBe(true)
+      for (const state of [PresentationSent, Done, Declined]) {
+        await moveTo(hook, state)
+        expect(hook.result.current.isStateErrorVisible).toBe(true)
+      }
 
       await moveTo(hook, RequestReceived)
       expect(hook.result.current.isStateErrorVisible).toBe(false)
     })
 
+    test.each([PresentationSent, Done])('a record already %s when opened shows no state error', async (state) => {
+      proof = proofRecord(state)
+
+      const { result: hook } = await mount()
+
+      expect(hook.current).toMatchObject({ isStateErrorVisible: false, isShareBlocked: true })
+    })
+
+    test.each([PresentationSent, Done])('a record answered elsewhere as %s shows no state error', async (state) => {
+      const hook = await mount()
+
+      await moveTo(hook, state)
+
+      expect(hook.result.current).toMatchObject({ isStateErrorVisible: false, isShareBlocked: true })
+    })
+
+    test('a share that succeeded shows no state error as the record is sent, then done', async () => {
+      const hook = await mount()
+      await run(hook, press.share)
+
+      for (const state of [PresentationSent, Done]) {
+        await moveTo(hook, state)
+        expect(hook.result.current.isStateErrorVisible).toBe(false)
+      }
+
+      expect(callbacks.onFailed).not.toHaveBeenCalled()
+    })
+
+    test.each([PresentationSent, Done])(
+      'a share that fails after the record has moved to %s shows error 1027 alone',
+      async (state) => {
+        const held = deferred()
+        services.acceptRequest.mockReturnValue(held.promise)
+        const hook = await mount()
+        const pending = await start(hook, press.share)
+        await moveTo(hook, state)
+
+        held.reject(new Error('no route'))
+        await pending.settled()
+
+        expect(failure()).toMatchObject({ operation: 'share', error: { code: 1027 } })
+        expect(hook.result.current.isStateErrorVisible).toBe(false)
+      }
+    )
+
+    test.each([PresentationSent, Done])(
+      'a record that moves to %s after a share failed adds no state error to 1027',
+      async (state) => {
+        services.acceptRequest.mockRejectedValueOnce(new Error('no route'))
+        const hook = await mount()
+        await run(hook, press.share)
+
+        await moveTo(hook, state)
+
+        expect(failure()).toMatchObject({ operation: 'share', error: { code: 1027 } })
+        expect(hook.result.current.isStateErrorVisible).toBe(false)
+      }
+    )
+
     test('the state error button hides the error and cancels', async () => {
       const hook = await mount()
-      await moveTo(hook, PresentationSent)
+      await moveTo(hook, PresentationReceived)
 
       await run(hook, (model) => model.handleRetryAfterStateError())
 
@@ -1844,7 +1915,7 @@ describe('useProofRequestViewModel', () => {
     test('after a share that succeeded, it hides the error and starts no cancel', async () => {
       const hook = await mount()
       await run(hook, press.share)
-      await moveTo(hook, PresentationSent)
+      await moveTo(hook, PresentationReceived)
       expect(hook.result.current.isStateErrorVisible).toBe(true)
 
       await run(hook, (model) => model.handleRetryAfterStateError())
@@ -1860,7 +1931,7 @@ describe('useProofRequestViewModel', () => {
       services.acceptRequest.mockRejectedValueOnce(new Error('no route'))
       const hook = await mount()
       await run(hook, press.share)
-      await moveTo(hook, PresentationSent)
+      await moveTo(hook, PresentationReceived)
       expect(hook.result.current.isStateErrorVisible).toBe(true)
 
       await run(hook, (model) => model.handleRetryAfterStateError())
@@ -1876,7 +1947,7 @@ describe('useProofRequestViewModel', () => {
       services.declineRequest.mockReturnValue(held.promise)
       const report = ending === 'success' ? callbacks.onCancelled : callbacks.onFailed
       const hook = await mount()
-      await moveTo(hook, Done)
+      await moveTo(hook, PresentationReceived)
       let reportsWhenSettled: number | undefined
 
       const pending = await start(hook, (model) =>
@@ -1910,7 +1981,7 @@ describe('useProofRequestViewModel', () => {
       await settle()
     }
 
-    test('keeps the credential another group had when the question was asked', async () => {
+    test('a reply changes the card that was asked about', async () => {
       const data = requestData()
       const library = data.groupedProof[2]
       const ticket = (credId: string, altCredentials: string[]) => ({
@@ -1921,9 +1992,17 @@ describe('useProofRequestViewModel', () => {
         predicates: undefined,
         credExchangeRecord: walletCredential(credId),
       })
+      const { attributes, predicates } = data.retrievedCredentials!
       const withTickets = (order: string[]) => ({
         ...data,
         groupedProof: [...data.groupedProof, ticket('ticket-a', order), ticket('ticket-b', order)],
+        retrievedCredentials: {
+          attributes: {
+            ...attributes,
+            ticket: order.map((credentialId) => ({ ...attributes.colour[0], credentialId })),
+          },
+          predicates,
+        },
       })
       services.getCredentialsForRequest.mockResolvedValue(withTickets(['ticket-a', 'ticket-b']))
       const hook = await mount()
@@ -1934,7 +2013,7 @@ describe('useProofRequestViewModel', () => {
       expect(heldIds(hook)).toEqual(['paint-new', 'library', 'ticket-b'])
       await answer()
 
-      expect(heldIds(hook)).toEqual(['paint-old', 'library', 'ticket-a'])
+      expect(heldIds(hook)).toEqual(['paint-old', 'library', 'ticket-b'])
     })
 
     test('asks during the press', async () => {
@@ -2131,12 +2210,13 @@ describe('useProofRequestViewModel', () => {
       expect(failure()).toMatchObject({ operation: 'load', error: { code: 1043 } })
     })
 
-    test('loads again after another credential is chosen, once the choice has rendered', async () => {
+    test('shows another chosen credential without loading again', async () => {
       const { hook, since } = await mountRecording()
 
       const seen = await since(() => run(hook, ask))
 
-      expect(seen).toEqual(['Share and Decline', 'loading', 'Share and Decline'])
+      expect(seen).toEqual(['Share and Decline'])
+      expect(heldIds(hook)).toEqual(['paint-old', 'library'])
     })
 
     test('is loading from the first render after the wallet changes, until the new lookup answers', async () => {
@@ -2387,14 +2467,22 @@ describe('useProofRequestViewModel', () => {
       expect(callbacks.onFailed).not.toHaveBeenCalled()
     })
 
-    test('is reported for a record that was sent or done by someone else, and its error box is not shown', async () => {
+    test('is reported for a record that was sent or done by someone else', async () => {
       const hook = await mount()
       await moveTo(hook, Done)
-      expect(hook.result.current.isStateErrorVisible).toBe(true)
 
       await recordGoes(hook)
 
       expect(codes()).toEqual(['load 1034'])
+    })
+
+    test('takes an open state error with it', async () => {
+      const hook = await mount()
+      await moveTo(hook, PresentationReceived)
+      expect(hook.result.current.isStateErrorVisible).toBe(true)
+
+      await recordGoes(hook)
+
       expect(hook.result.current.isStateErrorVisible).toBe(false)
     })
 

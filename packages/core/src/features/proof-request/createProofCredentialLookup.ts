@@ -3,7 +3,7 @@ import { TFunction } from 'i18next'
 import { BifoldAgent } from '../../utils/agent'
 import { findCredentialsForProof } from '../../utils/helpers'
 
-import type { ProofRequestServices } from './useProofRequestViewModel'
+import type { KeyedCredentialData, ProofRequestServices } from './useProofRequestViewModel'
 
 /**
  * The lookup resolves with nothing without an agent, and emits nothing when it rejects: the feature reports that.
@@ -20,4 +20,9 @@ export const createProofCredentialLookup =
     groupByReferent: boolean
   }): ProofRequestServices['getCredentialsForRequest'] =>
   async (proof, walletCredentials) =>
-    agent ? findCredentialsForProof(agent, proof, walletCredentials, t, groupByReferent) : undefined
+    // This lookup gives the request's key for each item on a card, which its declared type doesn't say.
+    agent
+      ? (findCredentialsForProof(agent, proof, walletCredentials, t, groupByReferent) as Promise<
+          KeyedCredentialData | undefined
+        >)
+      : undefined

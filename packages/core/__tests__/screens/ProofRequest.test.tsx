@@ -947,8 +947,7 @@ describe('displays a proof request screen', () => {
         expectNoNavigation()
       })
 
-      // Pins #41: one failed share should not show a second error.
-      test('a failed share whose record has moved on shows two errors', async () => {
+      test('a failed share whose record has moved on shows one error', async () => {
         acceptRequest.mockRejectedValueOnce(new Error('share failed'))
         const tree = await renderRequest(oneTimeProofRequest)
 
@@ -962,16 +961,17 @@ describe('displays a proof request screen', () => {
         await showRecord(tree, inState(oneTimeProofRequest, DidCommProofState.PresentationSent))
 
         expect(errors).toHaveLength(1)
-        expect(shown(tree, 'Global.TryAgain')).toBe(true)
-        expect(tree.getByText('Error.Title1027')).toBeTruthy()
+        expect(shown(tree, 'Global.TryAgain')).toBe(false)
+        expect(tree.queryByText('Error.Title1027')).toBeNull()
+        expect(shown(tree, 'Share')).toBe(false)
+        expect(shown(tree, 'Cancel')).toBe(true)
         expect(acceptRequest).toHaveBeenCalledTimes(1)
         expect(acceptRequest).toHaveBeenCalledWith(shareOf(oneTimeProofRequest))
         expectNoOperation(acceptRequest)
         expectNoNavigation()
       })
 
-      // Pins #41: a successful share should not draw an error box.
-      test('after a share, the sent record shows the sent message over an error box', async () => {
+      test('after a share, the sent record shows the sent message and no error box', async () => {
         const tree = await renderRequest()
 
         await press(tree, 'Share')
@@ -980,7 +980,8 @@ describe('displays a proof request screen', () => {
 
         expect(shown(tree, 'SentProofRequest')).toBe(true)
         expect(shown(tree, 'SendingProofRequest')).toBe(false)
-        expect(shown(tree, 'Global.TryAgain')).toBe(true)
+        expect(shown(tree, 'Global.TryAgain')).toBe(false)
+        expect(tree.queryByText('Error.Title1027')).toBeNull()
         expect(errors).toHaveLength(0)
         expect(acceptRequest).toHaveBeenCalledTimes(1)
         expect(acceptRequest).toHaveBeenCalledWith(shareOf(testProofRequest))
