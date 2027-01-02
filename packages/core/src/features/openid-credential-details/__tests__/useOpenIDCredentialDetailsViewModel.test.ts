@@ -25,6 +25,22 @@ jest.mock('react-i18next', () => ({
   initReactI18next: { type: '3rdParty', init: jest.fn() },
 }))
 
+// Gives the display an attribute that can't be turned into a field.
+let mockUnbuildable = false
+jest.mock('../../../modules/openid/display', () => {
+  const actual = jest.requireActual('../../../modules/openid/display')
+
+  return {
+    ...actual,
+    getCredentialForDisplay: (record: unknown) => {
+      const display = actual.getCredentialForDisplay(record)
+      const loop: Record<string, unknown> = {}
+      loop.self = loop
+      return mockUnbuildable ? { ...display, attributes: { ...display.attributes, loop } } : display
+    },
+  }
+})
+
 // The display helper takes the language from here, not from the hook.
 jest.mock('../../../localization', () => ({
   ...jest.requireActual('../../../localization'),
@@ -101,7 +117,6 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
   let services: {
     getCredential: jest.Mock
     removeCredential: jest.Mock
-    resolveOcaBundle: jest.Mock
   }
   let onRemoved: jest.Mock
   let onFailed: jest.Mock
@@ -125,7 +140,6 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
       services: {
         getCredential: (...params) => services.getCredential(...params),
         removeCredential: (...params) => services.removeCredential(...params),
-        resolveOcaBundle: (...params) => services.resolveOcaBundle(...params),
       },
       onRemoved: (result) => onRemoved(result),
       onFailed: (failure) => onFailed(failure),
@@ -175,13 +189,13 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
     jest.useFakeTimers()
     mockLanguage = 'en'
     mockTranslate = translateToKey
+    mockUnbuildable = false
     record = employeeCard()
     logger = new MockLogger()
     jest.mocked(useServices).mockReturnValue([logger] as never)
     services = {
       getCredential: jest.fn(async () => record),
       removeCredential: jest.fn(async () => undefined),
-      resolveOcaBundle: jest.fn(async () => ({ presentationFields: [] })),
     }
     onRemoved = jest.fn()
     onFailed = jest.fn()
@@ -576,33 +590,35 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
     expect(onFailed).not.toHaveBeenCalled()
   })
 
-  test('resolves the bundle for the credential, and keeps the fields built from its display', async () => {
-    services.resolveOcaBundle.mockResolvedValue({ presentationFields: [{ name: 'from the resolver' }] })
-
+  test('builds the fields from the credential’s display, and keeps the same array', async () => {
     const hook = await renderSettled()
 
     const { credential, credentialDisplay, fields, issuerName } = hook.result.current
     expect(credential).toBe(record)
     expect(issuerName).toBe('Example Issuer')
-    expect(services.resolveOcaBundle.mock.calls).toEqual([
-      [
-        {
-          identifiers: { schemaId: '', credentialDefinitionId: 'sd-jwt-vc-employee-card' },
-          meta: { alias: 'Example Issuer', credConnectionId: undefined, credName: 'Employee Card' },
-          attributes: fields,
-          language: 'en',
-        },
-      ],
-    ])
     expect(credentialDisplay?.id).toBe('sd-jwt-vc-employee-card')
-    expect(fields.map(({ name }) => name)).toEqual(['Employee Number'])
+    expect(fields).toEqual([expect.objectContaining({ name: 'Employee Number', value: 'E-1001' })])
 
     hook.rerender(rebuiltArgs())
     await settle()
 
     // Revealed values stay revealed while the screen is open.
     expect(hook.result.current.fields).toBe(fields)
-    expect(services.resolveOcaBundle).toHaveBeenCalledTimes(1)
+  })
+
+  test('has the fields in the same render as the display', async () => {
+    const renders: [string | undefined, string[]][] = []
+    renderHook(
+      (props: OpenIDCredentialDetailsViewModelArgs) => {
+        const { credentialDisplay, fields } = useOpenIDCredentialDetailsViewModel(props)
+        renders.push([credentialDisplay?.display.name, fields.map(({ name }) => name)])
+      },
+      { initialProps: args() }
+    )
+    await settle()
+
+    expect(renders).toContainEqual(['Employee Card', ['Employee Number']])
+    expect(renders.filter(([name, fieldNames]) => name && fieldNames.length === 0)).toEqual([])
   })
 
   test('names an issuer with an empty name as a contact', async () => {
@@ -614,50 +630,64 @@ describe('useOpenIDCredentialDetailsViewModel', () => {
     expect(hook.result.current.issuerName).toBe('ContactDetails.AContact')
   })
 
-  test('logs a bundle that can’t be resolved by its error’s class, and reports nothing', async () => {
-    services.resolveOcaBundle.mockRejectedValue(new TypeError('E-1001 is private'))
+  test('logs fields that can’t be built by their error’s class, once, and reports nothing', async () => {
+    mockUnbuildable = true
 
-    const hook = await renderSettled()
+    const hook = renderViewModel({ wrapper: React.StrictMode })
+    await settle()
+    hook.rerender(rebuiltArgs())
+    await settle()
 
     expect(logger.warn.mock.calls).toEqual([
-      ['Failed to resolve the bundle of an OpenID credential', { errorName: 'TypeError' }],
+      ['Failed to build the fields of an OpenID credential', { errorName: 'TypeError' }],
     ])
     expect(onFailed).not.toHaveBeenCalled()
     expect(hook.result.current.credentialDisplay?.display.name).toBe('Employee Card')
     expect(hook.result.current.fields).toEqual([])
   })
 
-  test('follows a language change without reading again, and drops the older answer', async () => {
-    const older = deferred<object>()
-    services.resolveOcaBundle.mockReturnValueOnce(older.promise)
+  test('logs again when the next language fails with the same class of error', async () => {
+    mockUnbuildable = true
+    const hook = await renderSettled()
+
+    mockLanguage = 'fr'
+    hook.rerender(args())
+    await settle()
+
+    expect(logger.warn).toHaveBeenCalledTimes(2)
+  })
+
+  test('follows a language change without reading again', async () => {
     const hook = await renderSettled()
     expect(hook.result.current.credentialDisplay?.display.name).toBe('Employee Card')
 
     mockLanguage = 'fr'
     hook.rerender(args())
     await settle()
-    await act(async () => older.resolve({}))
 
     expect(hook.result.current.credentialDisplay?.display.name).toBe('Carte d’employé')
     expect(hook.result.current.fields.map(({ name }) => name)).toEqual(['Numéro d’employé'])
-    expect(services.resolveOcaBundle.mock.calls.map(([{ language, meta }]) => [language, meta.credName])).toEqual([
-      ['en', 'Employee Card'],
-      ['fr', 'Carte d’employé'],
-    ])
     expect(services.getCredential).toHaveBeenCalledTimes(1)
   })
 
-  test('keeps the earlier fields when the bundle can’t be resolved after a language change', async () => {
+  test('empties the fields when they can’t be built after a language change, until they can', async () => {
     const hook = await renderSettled()
-    const { fields } = hook.result.current
-    services.resolveOcaBundle.mockRejectedValue(new Error('no bundle'))
+    const fieldNamesIn = async (language: string) => {
+      mockLanguage = language
+      hook.rerender(args())
+      await settle()
+      return hook.result.current.fields.map(({ name }) => name)
+    }
 
-    mockLanguage = 'fr'
-    hook.rerender(args())
-    await settle()
+    mockUnbuildable = true
+    await expect(fieldNamesIn('fr')).resolves.toEqual([])
 
+    mockUnbuildable = false
+    await expect(fieldNamesIn('en')).resolves.toEqual(['Employee Number'])
     expect(logger.warn).toHaveBeenCalledTimes(1)
-    expect(fields.map(({ name }) => name)).toEqual(['Employee Number'])
-    expect(hook.result.current.fields).toBe(fields)
+
+    mockUnbuildable = true
+    await expect(fieldNamesIn('fr')).resolves.toEqual([])
+    expect(logger.warn).toHaveBeenCalledTimes(2)
   })
 })

@@ -12,7 +12,7 @@ export const DefaultScreenLayoutOptions: ScreenLayoutConfig = {
   },
   [Screens.OpenIDProofPresentation]: {
     safeArea: true,
-    customEdges: ['left', 'right', 'bottom', 'top'],
+    customEdges: ['left', 'right', 'bottom'],
   },
   //TODO: Add more screens here
 }

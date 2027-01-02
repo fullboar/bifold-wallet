@@ -72,8 +72,8 @@ export const DefaultScreenOptionsDictionary: ScreenOptionsType = {
     headerShown: true,
   },
   [Screens.OpenIDProofPresentation]: {
-    headerShown: false,
-    headerRight: () => false,
+    headerShown: true,
+    title: '',
   },
 }
 

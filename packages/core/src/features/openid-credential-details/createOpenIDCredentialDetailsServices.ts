@@ -7,9 +7,7 @@ import { OpenIDCredentialType } from '../../modules/openid/types'
 import { OpenIDCredentialDetailsServices } from './useOpenIDCredentialDetailsViewModel'
 
 /** Call inside `useMemo`. */
-export const createOpenIDCredentialDetailsServices = (
-  agent: Agent
-): Omit<OpenIDCredentialDetailsServices, 'resolveOcaBundle'> => ({
+export const createOpenIDCredentialDetailsServices = (agent: Agent): OpenIDCredentialDetailsServices => ({
   getCredential: (credentialId, type) => {
     if (type === OpenIDCredentialType.SdJwtVc) {
       return agent.sdJwtVc.getById(credentialId)
